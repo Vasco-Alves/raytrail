@@ -7,6 +7,7 @@
 #include <raytrail/render/gpu_types.hpp>
 #include <raytrail/render/path_record.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -200,19 +201,38 @@ namespace raytrail::systems {
 		// on, or the sky or a light it sees. Bounce k is what the k-th bounce ray
 		// finds, as Max Bounces counts them, so the image is the sum of bounces 0
 		// to Max Bounces. Shows the bounces up to light_bounce (the image as it
-		// builds up), or light_bounce alone (what that bounce adds).
-		int  light_bounce = 1;
-		bool light_bounce_only = false;
+		// builds up), or light_bounce alone (what that bounce adds). Between
+		// two whole bounces (an animation going from one to the next) the next
+		// one fades in: up to 1.25 is bounces 0 and 1 and a quarter of bounce
+		// 2's light, and 1.25 alone three quarters of bounce 1's and a quarter
+		// of bounce 2's.
+		float light_bounce = 1.0f;
+		bool  light_bounce_only = false;
 		// The views that show the image's light, tonemapped: the image, and
 		// some of its bounces.
 		static bool shows_light(DebugView view) { return view == DebugView::Image || view == DebugView::LightByBounce; }
-		// The bounces whose light the render adds: all of them (0 to Max
-		// Bounces), but in LightByBounce.
-		int first_bounce_shown() const {
-			return debug_view == DebugView::LightByBounce && light_bounce_only ? std::clamp(light_bounce, 0, std::max(0, max_bounces)) : 0;
-		}
-		int last_bounce_shown() const {
-			return debug_view == DebugView::LightByBounce ? std::clamp(light_bounce, 0, std::max(0, max_bounces)) : max_bounces;
+
+		// The bounces whose light the render adds, and how much of each: all of
+		// them, whole (0 to Max Bounces), but in LightByBounce. None before the
+		// first, none after the last; the first can be fading out and the last
+		// fading in.
+		struct ShownBounces {
+			int first = 0, last = 0;
+			float first_weight = 1.0f, last_weight = 1.0f;
+			float weight(int k) const {
+				if (k < first || k > last) return 0.0f;
+				return k == last ? last_weight : k == first ? first_weight : 1.0f;
+			}
+		};
+		ShownBounces shown_bounces() const {
+			const int top = std::max(0, max_bounces);
+			if (debug_view != DebugView::LightByBounce) return { 0, top, 1.0f, 1.0f };
+			float b = std::clamp(light_bounce, 0.0f, static_cast<float>(top));
+			if (std::abs(b - std::round(b)) < 1e-3f) b = std::round(b); // a whole bounce, near enough
+			const int k = static_cast<int>(b);
+			const float f = b - static_cast<float>(k); // how far into the next bounce
+			if (f <= 0.0f) return { light_bounce_only ? k : 0, k, 1.0f, 1.0f };
+			return light_bounce_only ? ShownBounces{ k, k + 1, 1.0f - f, f } : ShownBounces{ 0, k + 1, 1.0f, f };
 		}
 
 		// --- Feature toggles (shared by both backends and exported games) ---
@@ -306,11 +326,13 @@ namespace raytrail::systems {
 		Vector3 trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, bool allow_emissive = true,
 			Vector3 throughput = Vector3{ 1.0f, 1.0f, 1.0f }, raytrail::raytracing::PathRecord* record = nullptr,
 			int* rays = nullptr);
-		// The bounces whose light trace_ray adds: it traces no deeper than the
-		// last, and leaves out the light found before the first. All of them
-		// but while rendering LightByBounce (set around the image's trace).
+		// The bounces whose light trace_ray adds, and how much of each: it
+		// traces no deeper than the last, and leaves out the light found before
+		// the first. All of them, whole, but while rendering LightByBounce
+		// (set around the image's trace: the inspector's paths keep all theirs).
 		static constexpr int kAllBounces = 1 << 30;
-		int m_FirstBounce = 0, m_LastBounce = kAllBounces;
+		static ShownBounces all_bounces() { return { 0, kAllBounces, 1.0f, 1.0f }; }
+		ShownBounces m_Shown{ 0, kAllBounces, 1.0f, 1.0f };
 
 		// One sample after the firefly clamp (the path inspector's records).
 		Vector3 clamp_firefly(const Vector3& sample) const;
@@ -449,7 +471,7 @@ namespace raytrail::systems {
 			int exposure = -1, aperture = -1, focus_distance = -1, firefly_clamp = -1;
 			int soft_shadows = -1, enable_reflections = -1, enable_refraction = -1, enable_indirect = -1;
 			int specular_albedo_lut = -1;
-			int first_bounce = -1;                 // the image's kernel only
+			int first_bounce = -1, first_weight = -1, last_weight = -1; // the image's kernel only
 			int debug_view = -1, debug_scale = -1; // the debug build only
 		};
 		GpuUniformLocs m_Loc{};

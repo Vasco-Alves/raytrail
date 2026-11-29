@@ -137,6 +137,7 @@ namespace editor {
 				if (proj.depth(m.p) < PathProjector::kNear) continue;
 				const Vector2 p = proj.screen(m.p);
 				const float r = (m.hot ? 6.0f : 4.5f) * s;
+				if (m.glow > 0) DrawCircleV(p, r + 5.0f * s, with_alpha(path_colours::glow, m.glow));
 				DrawCircleV(p, r, { 20, 20, 24, 230 });
 				DrawRing(p, r - 0.75f * s, r + 0.75f * s, 0.0f, 360.0f, 24, { 255, 255, 255, 255 });
 				char num[16];

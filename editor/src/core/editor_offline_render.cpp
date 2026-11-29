@@ -151,6 +151,8 @@ namespace editor {
 			apply_keyframe(m_Animation.evaluate(t), m_EditorCameraTransform, m_EditorCamera, m_Raytracer);
 		if (!m_Animation.env_keys.empty())
 			apply_environment(m_Animation.evaluate_env(t), m_Raytracer);
+		if (!m_Animation.light_keys.empty())
+			apply_light_bounce(m_Animation.evaluate_light(t), m_Raytracer);
 		apply_inspector_tracks(m_Animation, t, inspector_targets());
 
 		if (m_Animation.entity_tracks.empty()) {
@@ -327,6 +329,17 @@ namespace editor {
 			dim_text(m_AnimTrailView
 				? "Renders every frame of the timeline in the Trail View (the scene rasterized, with the inspected paths in 3D), as numbered PNGs."
 				: "Renders every frame of the timeline with the path tracer, as numbered PNGs.");
+			// The frames show the View (Raytracer Settings), as an image export does.
+			if (!m_AnimTrailView) {
+				if (!m_Animation.light_keys.empty())
+					ImGui::TextColored(col::info, ICON_FA_CIRCLE_INFO "  The Light by Bounce track sets the View: each frame shows "
+						"the light of the bounces it keys there.");
+				else if (m_Raytracer.debug_view == raytrail::systems::DebugView::LightByBounce)
+					ImGui::TextColored(col::info, ICON_FA_CIRCLE_INFO "  The View shows the light of some bounces only (Light by "
+						"bounce): that is what gets saved.");
+				else if (m_Raytracer.debug_view != raytrail::systems::DebugView::Image)
+					ImGui::TextColored(col::info, ICON_FA_CIRCLE_INFO "  The View is a debug view: it is what gets saved, not the image.");
+			}
 			ImGui::PopTextWrapPos();
 			ImGui::Spacing();
 

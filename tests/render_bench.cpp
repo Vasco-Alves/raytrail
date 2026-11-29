@@ -34,7 +34,8 @@
 //                        (the BVH Cost view), bounces or light (Light by bounce),
 //                        as Render mode's View
 //     --cost-max N       the BVH Cost view's scale: the cost shown brightest
-//     --bounce N         Light by bounce: the light of bounces 0 to N (default 1)
+//     --bounce N         Light by bounce: the light of bounces 0 to N (default 1); between
+//                        two whole bounces (2.25) the next one fades in, as the animation does
 //     --only             Light by bounce: of bounce N alone
 //
 // The GPU backend needs a GL 4.3 context, so the tool opens a hidden window and
@@ -116,7 +117,7 @@ int main(int argc, char** argv) {
 	unsigned int seed = 0;
 	DebugView view = DebugView::Image;
 	int cost_max = 0; // 0: keep the default
-	int light_bounce = 1;
+	float light_bounce = 1.0f;
 	bool light_bounce_only = false;
 	std::string game_dir;
 
@@ -166,7 +167,7 @@ int main(int argc, char** argv) {
 			else { usage(); return 2; }
 		}
 		else if (!std::strcmp(a, "--cost-max")) cost_max = std::atoi(next());
-		else if (!std::strcmp(a, "--bounce")) light_bounce = std::atoi(next());
+		else if (!std::strcmp(a, "--bounce")) light_bounce = static_cast<float>(std::atof(next()));
 		else if (!std::strcmp(a, "--only")) light_bounce_only = true;
 		else { usage(); return 2; }
 	}

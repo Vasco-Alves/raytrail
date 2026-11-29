@@ -56,8 +56,8 @@ namespace editor {
 		void stop_preview() { m_Previewing = false; }
 
 	private:
-		// Moves the whole animation (camera + environment + entity tracks, and
-		// the path inspector's) to t.
+		// Moves the whole animation (camera + environment + Light by bounce +
+		// entity tracks, and the path inspector's) to t.
 		void apply(SceneAnimation& anim, float t,
 			raytrail::components::TransformComponent& cam_transform,
 			raytrail::components::CameraComponent& camera,
@@ -85,6 +85,7 @@ namespace editor {
 		static constexpr int kSelTrail = -4;
 		static constexpr int kSelPlayback = -5;
 		static constexpr int kSelSamples = -6;
+		static constexpr int kSelLight = -7;
 		int  m_SelTrack = kSelNone;
 		int  m_SelKey = -1;
 

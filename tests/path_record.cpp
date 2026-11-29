@@ -513,6 +513,42 @@ int main() {
 				check(hover.id.sample == 2 && hover.id.vertex == 0 && hover.colour.a == 255, "a faint ray under the mouse shows opaque");
 			}
 
+			// A vertex selected: the rays that bring it light (its shadow rays and
+			// its bounce ray) drawn again on top, and its dot with a glow ring.
+			sel.selected_ray = { editor::RayId::Kind::Vertex, -1, 0 };
+			const PathOverlay point_lit = editor::build_path_overlay(sel);
+			const size_t brings = r.vertices[0].shadows.size() + (r.vertices.size() > 1 ? 1 : 0);
+			check(point_lit.lines.size() == plain.lines.size() + 2 * brings, "a vertex selected: the rays that bring it light, again");
+			bool bounce_lit = false, shadows_lit = true;
+			for (size_t j = plain.lines.size(); j < point_lit.lines.size(); ++j) {
+				const editor::RayId& id = point_lit.lines[j].id;
+				if (id.kind == editor::RayId::Kind::Path) bounce_lit = bounce_lit || (id.vertex == 1 && id.sample == -1);
+				else shadows_lit = shadows_lit && id.kind == editor::RayId::Kind::Shadow && id.vertex == 0;
+			}
+			check((r.vertices.size() < 2 || bounce_lit) && shadows_lit, "its shadow rays and the bounce ray that leaves it");
+			check(!point_lit.markers.empty() && point_lit.markers[0].glow == 200 && point_lit.markers[0].hot
+				&& (point_lit.markers.size() < 2 || point_lit.markers[1].glow == 0), "and its dot, bold, with a glow");
+			sel.selected_ray = {};
+
+			// What arrives at each vertex of the path, and what it sends back: its
+			// own light (its lights' and the ambient fill) plus what its bounce ray
+			// brings back, weighed by the bounce.
+			bool arrives = true, sends = true;
+			for (int i = 0; i + 1 < static_cast<int>(r.vertices.size()); ++i) {
+				const editor::ArrivingLight a = editor::arriving_light(r, i);
+				const PathVertex& v = r.vertices[static_cast<size_t>(i)];
+				if (v.hit != PathVertex::Hit::Surface || v.roulette_stop) continue;
+				Vector3 lights{};
+				for (const ShadowSample& s : v.shadows) lights = Vector3Add(lights, s.radiance);
+				arrives = arrives && near(Vector3Add(a.lights, a.ambient), v.emitted) && near(a.lights, lights);
+				const float survival = v.survival > 0.0f ? v.survival : 1.0f;
+				const Vector3 weighed = Vector3Scale(Vector3Multiply(v.weight, a.bounce_in), 1.0f / survival);
+				sends = sends && near(a.bounce, weighed) && near(Vector3Add(v.emitted, a.bounce), a.sent_back);
+			}
+			check(arrives, "a surface's own light: its lights' and the ambient fill");
+			check(sends, "it sends back its own light plus the bounce ray's, times the bounce weight");
+			check(near(editor::arriving_light(r, 0).sent_back, editor::radiance_along(r, 0)), "all of it: the radiance along the ray that reached it");
+
 			// What a ray brings back: the camera ray, the whole sample; a bounce,
 			// what the vertices after it add; and the radiance along it, that
 			// before the path's weight on it.
@@ -535,7 +571,7 @@ int main() {
 				return k < static_cast<int>(r.vertices.size())
 					? Vector3Multiply(r.vertices[static_cast<size_t>(k)].throughput, r.vertices[static_cast<size_t>(k)].emitted) : Vector3{};
 			};
-			bool sums = true, layers = true, up_to = true, deep = false;
+			bool sums = true, layers = true, up_to = true, fading = true, deep = false;
 			for (int y = 2; y < h; y += 6) {
 				for (int x = 3; x < w; x += 9) {
 					for (int k = 0; k < 3; ++k) {
@@ -547,25 +583,36 @@ int main() {
 						rt.light_bounce_only = true;
 						Vector3 sum{};
 						for (int b = 0; b <= rt.max_bounces; ++b) {
-							rt.light_bounce = b;
+							rt.light_bounce = static_cast<float>(b);
 							const Vector3 layer = rt.sample_pixel(camera, eye, x, y, w, h, k);
 							sum = Vector3Add(sum, layer);
 							layers = layers && near(layer, added(rec, b));
 						}
 						sums = sums && near(sum, image);
 						rt.light_bounce_only = false;
-						rt.light_bounce = 1;
+						rt.light_bounce = 1.0f;
 						up_to = up_to && near(rt.sample_pixel(camera, eye, x, y, w, h, k), Vector3Add(added(rec, 0), added(rec, 1)));
+						// Between two whole bounces (the animation going from one to
+						// the next), the next one fades in.
+						rt.light_bounce = 1.25f;
+						fading = fading && near(rt.sample_pixel(camera, eye, x, y, w, h, k),
+							Vector3Add(Vector3Add(added(rec, 0), added(rec, 1)), Vector3Scale(added(rec, 2), 0.25f)));
+						rt.light_bounce_only = true;
+						fading = fading && near(rt.sample_pixel(camera, eye, x, y, w, h, k),
+							Vector3Add(Vector3Scale(added(rec, 1), 0.75f), Vector3Scale(added(rec, 2), 0.25f)));
+						rt.light_bounce_only = false;
+						rt.light_bounce = 1.0f;
 					}
 				}
 			}
 			rt.debug_view = DebugView::Image;
-			rt.light_bounce = 1;
+			rt.light_bounce = 1.0f;
 			rt.firefly_clamp = clamp_before;
 			check(deep, "some of those paths bounce twice or more");
 			check(sums, "the image is the sum of its bounces");
 			check(layers, "bounce k is the light vertex k of the inspector's path adds");
 			check(up_to, "up to a bounce: every bounce before it too");
+			check(rt.max_bounces >= 2 && fading, "between two bounces, the next one fades in: up to 1.25 and 1.25 alone");
 
 			// The same split from the inspector's records, averaged over samples.
 			std::vector<PathRecord> pixel;
@@ -605,6 +652,12 @@ int main() {
 			close.lines.push_back({ at(100.0f, 102.0f), at(300.0f, 102.0f), ::Color{ 255, 255, 255, 60 }, 1.0f, faint_ray });
 			check(editor::ray_at(close, proj, { 200.0f, 102.0f }, 6.0f) == path_ray, "a faint ray a little nearer than the path's doesn't take it");
 			check(editor::ray_at(close, proj, { 200.0f, 107.0f }, 6.0f) == faint_ray, "one clearly nearer does");
+
+			// A numbered vertex comes before the rays that meet there.
+			o.markers.push_back({ b, 2, false });
+			check(editor::ray_at(o, proj, { 297.0f, 101.0f }, 6.0f) == editor::RayId{ editor::RayId::Kind::Vertex, -1, 1 },
+				"a vertex's dot before the rays meeting there");
+			check(editor::ray_at(o, proj, { 285.0f, 101.0f }, 6.0f) == path_ray, "a ray, a little way from it");
 		}
 
 		// A point's samples share their first ray (the path draws it), and each

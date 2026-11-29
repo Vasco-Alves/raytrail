@@ -168,6 +168,8 @@ namespace raytrail::systems {
 		l.enable_indirect = loc("enable_indirect");
 		l.specular_albedo_lut = loc("specular_albedo_lut");
 		l.first_bounce = loc("first_bounce");
+		l.first_weight = loc("first_weight");
+		l.last_weight = loc("last_weight");
 		l.debug_view = loc("debug_view");
 		l.debug_scale = loc("debug_scale");
 	}
@@ -469,11 +471,9 @@ namespace raytrail::systems {
 		const uint32_t k = static_cast<uint32_t>(std::max(0, sample));
 		uint32_t seed = static_cast<uint32_t>(y * width + x) ^ pcg_mix(k + seed_salt * 1000003u);
 		const raytrail::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, k + 1, seed);
-		m_FirstBounce = first_bounce_shown();
-		m_LastBounce = debug_view == DebugView::LightByBounce ? last_bounce_shown() : kAllBounces;
+		m_Shown = shown_bounces();
 		const Vector3 light = trace_ray(ray, 0, seed);
-		m_FirstBounce = 0;
-		m_LastBounce = kAllBounces;
+		m_Shown = all_bounces();
 		return clamp_firefly(light);
 	}
 
@@ -566,8 +566,7 @@ namespace raytrail::systems {
 			const float heat_scale = debug_scale();
 			// The bounces the image adds (all of them, but in LightByBounce),
 			// for this trace only: the inspector's paths keep all their light.
-			m_FirstBounce = first_bounce_shown();
-			m_LastBounce = view == DebugView::LightByBounce ? last_bounce_shown() : kAllBounces;
+			m_Shown = shown_bounces();
 
 			std::for_each(std::execution::par_unseq, rows.begin(), rows.end(), [&](int y) {
 				for (int x = 0; x < m_Width; ++x) {
@@ -637,8 +636,7 @@ namespace raytrail::systems {
 					};
 				}
 				});
-			m_FirstBounce = 0;
-			m_LastBounce = kAllBounces;
+			m_Shown = all_bounces();
 
 			// CPU path: upload the pixel buffer to the texture.
 			UpdateTexture(m_OutputTexture, m_PixelData.data());
@@ -921,14 +919,15 @@ namespace raytrail::systems {
 		// Hits 0..max_bounces are shaded, as in the GPU loop (bounce <= max_bounces):
 		// "Max Bounces = N" means N bounces after the camera ray's hit.
 		// Rendering some bounces only (LightByBounce), the path goes no deeper
-		// than the last, and the light it finds before the first is left out
-		// (it is traced all the same: the later bounces start from there).
-		if (depth > std::min(max_bounces, m_LastBounce)) {
+		// than the last, the light it finds before the first is left out (it
+		// is traced all the same: the later bounces start from there), and a
+		// bounce fading in or out adds part of its light.
+		if (depth > std::min(max_bounces, m_Shown.last)) {
 			if (record) record->max_bounces = true;
 			return { 0.0f, 0.0f, 0.0f };
 		}
 		if (rays) ++*rays;
-		const bool adds = depth >= m_FirstBounce;
+		const float shown = m_Shown.weight(depth); // how much of the light found here the render adds
 
 		// The inspector's vertex for this ray, by index (deeper rays append theirs).
 		size_t vi = 0;
@@ -960,7 +959,7 @@ namespace raytrail::systems {
 				vertex().hit = PathVertex::Hit::Sky;
 				vertex().emitted = sky;
 			}
-			return adds ? sky : Vector3{ 0.0f, 0.0f, 0.0f };
+			return Vector3Scale(sky, shown);
 		}
 
 		// Mutable copy: refraction-disabled glass is rewritten to a matte solid.
@@ -996,7 +995,7 @@ namespace raytrail::systems {
 				vertex().emitted = e;
 				vertex().counted = allow_emissive;
 			}
-			return adds ? e : Vector3{ 0.0f, 0.0f, 0.0f };
+			return Vector3Scale(e, shown);
 		}
 
 		// --- RUSSIAN ROULETTE (Arvo & Kirk 1990, as in PBRT and Mitsuba) ---
@@ -1095,7 +1094,7 @@ namespace raytrail::systems {
 			vertex().hit = PathVertex::Hit::Surface;
 			vertex().emitted = local;
 		}
-		if (!adds) local = { 0.0f, 0.0f, 0.0f }; // a bounce before the first shown
+		local = Vector3Scale(local, shown); // none before the first bounce shown, part of one fading
 
 		// ==========================================
 		// 5. BOUNCE (GI + reflections), gated by the feature toggles
@@ -1471,11 +1470,16 @@ namespace raytrail::systems {
 		Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, up));
 		Vector3 true_up = Vector3CrossProduct(right, fwd);
 		// Keep the GPU in sync with the CPU / UI setting. Rendering some bounces
-		// only, the paths go no deeper than the last one shown, and the light
-		// found before the first is left out.
-		int max_b = last_bounce_shown();
-		const int first_b = first_bounce_shown();
-		if (!debug) rlSetUniform(loc.first_bounce, &first_b, RL_SHADER_UNIFORM_INT, 1);
+		// only, the paths go no deeper than the last one shown, the light found
+		// before the first is left out, and a bounce fading in or out adds part
+		// of its light.
+		const ShownBounces shown = shown_bounces();
+		int max_b = shown.last;
+		if (!debug) {
+			rlSetUniform(loc.first_bounce, &shown.first, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.first_weight, &shown.first_weight, RL_SHADER_UNIFORM_FLOAT, 1);
+			rlSetUniform(loc.last_weight, &shown.last_weight, RL_SHADER_UNIFORM_FLOAT, 1);
+		}
 
 		rlSetUniform(loc.cam_pos, &eye, RL_SHADER_UNIFORM_VEC3, 1);
 		rlSetUniform(loc.cam_fwd, &fwd, RL_SHADER_UNIFORM_VEC3, 1);

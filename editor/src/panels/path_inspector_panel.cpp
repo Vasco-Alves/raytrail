@@ -224,6 +224,7 @@ namespace editor {
 		if (!s || s.vertex < 0 || s.vertex >= static_cast<int>(m_Record.vertices.size())) return {};
 		if (s.kind == RayId::Kind::Shadow
 			&& (s.shadow < 0 || s.shadow >= static_cast<int>(m_Record.vertices[static_cast<size_t>(s.vertex)].shadows.size()))) return {};
+		if (s.kind == RayId::Kind::Vertex && m_Record.vertices[static_cast<size_t>(s.vertex)].hit == PathVertex::Hit::Sky) return {};
 		return s;
 	}
 
@@ -469,17 +470,24 @@ namespace editor {
 			ui::end_properties();
 		}
 
-		// The ray clicked in a view, with all its properties.
+		// The ray or the vertex clicked in a view: all the ray's properties, or
+		// the light arriving at the vertex.
 		ImGui::Spacing();
-		if (selected_ray()) {
+		if (const RayId selected = selected_ray()) {
 			if (m_RevealRay) ImGui::SetScrollHereY(0.0f);
-			if (ui::section_header("##Ray", ICON_FA_ARROW_RIGHT_LONG, "Ray")) {
+			if (selected.kind == RayId::Kind::Vertex) {
+				if (ui::section_header("##Arriving", ICON_FA_ARROWS_TO_DOT, "Light Arriving")) {
+					draw_arriving(raytracer);
+					ImGui::Spacing();
+				}
+			} else if (ui::section_header("##Ray", ICON_FA_ARROW_RIGHT_LONG, "Ray")) {
 				draw_ray(raytracer);
 				ImGui::Spacing();
 			}
 		} else {
 			ImGui::PushTextWrapPos(0.0f);
-			ui::dim_text("Click a ray in the view or the Trail View to see all its properties.");
+			ui::dim_text("Click a ray in the view or the Trail View to see all its properties, or a numbered point to see the "
+				"light that arrives there.");
 			ImGui::PopTextWrapPos();
 			ImGui::Spacing();
 		}
@@ -702,7 +710,7 @@ namespace editor {
 				: "The pixel's light, split by where it comes from: the direct light the camera ray finds (bounce 0), then "
 				"what each bounce ray brings back. Each adds less, as every surface absorbs part of the light. "
 				"Raytracer Settings > View > Light by bounce shows it over the whole image.");
-			draw_light_by_bounce(light_by_bounce(m_Samples), raytracer.first_bounce_shown(), raytracer.last_bounce_shown());
+			draw_light_by_bounce(light_by_bounce(m_Samples), raytracer);
 		}
 	}
 
@@ -986,7 +994,140 @@ namespace editor {
 		ui::end_properties();
 	}
 
-	void PathInspectorPanel::draw_light_by_bounce(const std::vector<Vector3>& layers, int first_shown, int last_shown, float bar_width) {
+	void PathInspectorPanel::draw_arriving(const raytrail::systems::RaytracerSystem& raytracer) {
+		const RayId id = selected_ray();
+		if (id.kind != RayId::Kind::Vertex) return;
+		const int i = id.vertex;
+		const PathVertex& v = m_Record.vertices[static_cast<size_t>(i)];
+		const ArrivingLight a = arriving_light(m_Record, i);
+		const bool point = m_Mode == Mode::Point;
+		using raytrail::raytracing::luminance;
+		// A colour, its swatch, and its share of what the point sends back (in luminance).
+		const float sent = luminance(a.sent_back);
+		const auto value = [&](const char* swatch_id, const Vector3& c, bool share) {
+			swatch(swatch_id, c, raytracer.exposure);
+			ImGui::SameLine();
+			ImGui::TextUnformatted(rgb(c).c_str());
+			if (share && sent > 0.0f) ImGui::TextColored(ui::col::text_dim, "%.0f%% of what it sends back", 100.0f * luminance(c) / sent);
+		};
+		const auto angle = [](float c) { ImGui::Text("%.1f\xC2\xB0 from the normal  (cos %.3f)", degrees(c), c); };
+
+		// What it is, and a button to let it go.
+		char title[160];
+		std::snprintf(title, sizeof(title), "Vertex %d, %s", i + 1,
+			v.hit == PathVertex::Hit::Emitter ? ("emitter " + entity_name(v.entity)).c_str() : entity_name(v.entity).c_str());
+		const float b = ImGui::GetFrameHeight();
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextColored(ui::col::accent_text, "%s", title);
+		ImGui::SameLine();
+		ImGui::TextColored(ui::col::text_dim, "of sample %d", m_Sample);
+		ImGui::SameLine();
+		ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - b));
+		if (ui::icon_button(ICON_FA_XMARK, false, b)) {
+			m_Selected = {};
+			return;
+		}
+		ui::tooltip("Let go of the point (so does a click where there is nothing)");
+
+		ImGui::PushTextWrapPos(0.0f);
+		ui::dim_text(v.hit == PathVertex::Hit::Emitter
+			? "An emitter: the path ends here, on its light."
+			: "The light this sample finds arriving here: from each light, through a shadow ray, from all around (the ambient "
+			"fill), and back along the bounce ray from what it hits. The surface sends part of it back along the ray that "
+			"reached it, toward the camera: the rendering equation, estimated with one sample.");
+		ImGui::PopTextWrapPos();
+
+		if (!ui::begin_properties("##arriving")) return;
+		ui::property("Where");
+		ImGui::TextUnformatted(xyz(v.position).c_str());
+		if (v.hit == PathVertex::Hit::Emitter) {
+			ui::property("Its light", v.counted ? "The emitter's radiance, seen directly or in a reflection."
+				: "Not counted: the vertex before already took this emitter's light by sampling it.");
+			if (v.counted) value("##own", a.own, false);
+			else ImGui::TextUnformatted("already counted");
+		} else {
+			ui::property("Surface");
+			swatch("##base", v.base_color, 1.0f);
+			ImGui::SameLine();
+			ImGui::Text("rough %.2f  metal %.2f%s", v.roughness, v.metallic, v.transmission > 0.0f ? "  glass" : "");
+
+			// From the lights: what each sends back, through its shadow ray.
+			if (v.hit == PathVertex::Hit::Glass) {
+				ui::property("From the lights", "Glass samples no lights: all its light comes along the bounce ray.");
+				ImGui::TextUnformatted("none sampled");
+			}
+			for (size_t k = 0; k < v.shadows.size(); ++k) {
+				const ShadowSample& s = v.shadows[k];
+				ImGui::PushID(static_cast<int>(k));
+				char name[64];
+				std::snprintf(name, sizeof(name), "%s %d", light_name(s.light), s.index + 1);
+				ui::property(name, "A light sampled here (next event estimation): whether its shadow ray reaches it, the angle its "
+					"light arrives at, and what that light sends back toward the camera (light x BRDF x cosine).");
+				const float vis = std::max({ s.visibility.x, s.visibility.y, s.visibility.z });
+				if (vis <= 0.0f) {
+					ImGui::TextColored(ui::col::danger, "blocked: none of its light arrives");
+				} else {
+					ImGui::TextUnformatted(vis < 0.999f ? "arrives through glass, tinted" : "arrives");
+					angle(Vector3DotProduct(v.normal, s.direction));
+					value("##light", s.radiance, true);
+				}
+				ImGui::PopID();
+			}
+			if (v.hit == PathVertex::Hit::Surface) {
+				ui::property("Ambient fill", "Light from all around, the sky's, approximated (Raytracer Settings > Environment > "
+					"Ambient Fill): what it sends back.");
+				value("##ambient", a.ambient, true);
+			}
+
+			// From the bounce ray: the light coming back along it.
+			ui::property("Bounce ray", "The one direction this sample draws from the surface's lobe: the light found that way "
+				"comes back along it, and arrives here.");
+			if (v.next == PathVertex::Next::None) {
+				ImGui::TextWrapped("none: %s", no_bounce(v));
+			} else if (v.roulette_stop) {
+				ImGui::TextWrapped("none: the Russian roulette stopped the path here");
+			} else if (i + 1 >= static_cast<int>(m_Record.vertices.size())) {
+				ImGui::TextWrapped("none: the next ray would go past Max Bounces");
+			} else {
+				const PathVertex& next = m_Record.vertices[static_cast<size_t>(i + 1)];
+				const std::string from = next.hit == PathVertex::Hit::Sky ? std::string("from the sky")
+					: "from vertex " + std::to_string(i + 2) + ", " + entity_name(next.entity);
+				ImGui::TextWrapped("%s, %s", bounce_name(v.next), from.c_str());
+				ui::property("Arrives", "The radiance coming back along the bounce ray, as this sample estimates it: what the "
+					"rest of the path finds.");
+				value("##bounce_in", a.bounce_in, false);
+				ui::property("At", "The angle between the bounce ray and the normal: its cosine weighs the light arriving.");
+				angle(std::abs(Vector3DotProduct(v.normal, next.ray_direction)));
+				ui::property("Sends back", "What that light sends back toward the camera: it, times the bounce weight "
+					"(f x cos / pdf, and the roulette's).");
+				value("##bounce", a.bounce, true);
+			}
+		}
+
+		// All of it, and what reaches the pixel.
+		ui::property("In all", "What this point sends back along the ray that reached it: the light arriving here that it "
+			"reflects toward the camera, as this sample estimates it (the radiance along that ray).");
+		value("##sent", a.sent_back, false);
+		ui::property("To the pixel", "Times the path's weight on arrival: what reaches the pixel from this point on.");
+		const Vector3 to_pixel = brought_back(m_Record, i);
+		swatch("##pixel", to_pixel, raytracer.exposure);
+		ImGui::SameLine();
+		ImGui::TextUnformatted(rgb(to_pixel).c_str());
+		if (const float sample = luminance(m_Record.radiance); sample > 0.0f)
+			ImGui::TextColored(ui::col::text_dim, "%.0f%% of the sample's value", 100.0f * luminance(to_pixel) / sample);
+		ui::end_properties();
+
+		// The same point over many samples: what arrives from every direction.
+		const bool surface = v.hit == PathVertex::Hit::Surface || v.hit == PathVertex::Hit::Glass;
+		if (surface && !(point && i == 0)) {
+			if (ui::button(ICON_FA_LOCATION_DOT "  Inspect this point", ui::Kind::Ghost)) inspect_point({ v.ray_origin, v.ray_direction });
+			ui::tooltip("One sample takes one direction. See the paths that leave this point along this ray, many samples: "
+				"the light arriving from all around, and the Monte Carlo estimate of what it sends back.");
+		}
+	}
+
+	void PathInspectorPanel::draw_light_by_bounce(const std::vector<Vector3>& layers, const raytrail::systems::RaytracerSystem& raytracer,
+		float bar_width) {
 		float total = 0.0f;
 		for (const Vector3& l : layers) total += std::max(0.0f, raytrail::raytracing::luminance(l));
 		if (total <= 0.0f) {
@@ -1000,11 +1141,15 @@ namespace editor {
 		if (bar_width <= 0.0f)
 			bar_width = std::max(40.0f * s, ImGui::GetContentRegionAvail().x - label_w - ImGui::CalcTextSize("100%").x - 3.0f * gap);
 		ImDrawList* dl = ImGui::GetWindowDrawList();
+		const raytrail::systems::RaytracerSystem::ShownBounces shown_bounces = raytracer.shown_bounces();
+		const auto mix = [](const ImVec4& a, const ImVec4& b, float t) {
+			return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
+		};
 		for (size_t k = 0; k < layers.size(); ++k) {
 			const int b = static_cast<int>(k);
 			const float share = std::max(0.0f, raytrail::raytracing::luminance(layers[k])) / total;
-			const bool shown = b >= first_shown && b <= last_shown;
-			const ImVec4 colour = shown ? ui::col::text : ui::col::text_faint;
+			const float shown = shown_bounces.weight(b); // 1: shown, 0: not, between: fading
+			const ImVec4 colour = mix(ui::col::text_faint, ui::col::text, shown);
 			const float x0 = ImGui::GetCursorPosX();
 			if (b == 0) ImGui::TextColored(colour, "Direct");
 			else ImGui::TextColored(colour, "Bounce %d", b);
@@ -1013,7 +1158,7 @@ namespace editor {
 			dl->AddRectFilled(p, ImVec2(p.x + bar_width, p.y + h), ImGui::GetColorU32(ui::col::field), 2.0f * s);
 			if (share > 0.0f)
 				dl->AddRectFilled(p, ImVec2(p.x + std::max(1.0f, bar_width * share), p.y + h),
-					ImGui::GetColorU32(shown ? ui::col::accent : ui::col::alpha(ui::col::text_dim, 0.45f)), 2.0f * s);
+					ImGui::GetColorU32(mix(ui::col::alpha(ui::col::text_dim, 0.45f), ui::col::accent, shown)), 2.0f * s);
 			ImGui::Dummy(ImVec2(bar_width, h));
 			ImGui::SameLine();
 			ImGui::TextColored(colour, "%.0f%%", share * 100.0f);
@@ -1040,6 +1185,7 @@ namespace editor {
 			if (proj.depth(m.p) < PathProjector::kNear) continue;
 			const ImVec2 p = im(proj.screen(m.p));
 			const float r = (m.hot ? 6.0f : 4.5f) * scale;
+			if (m.glow > 0) dl->AddCircleFilled(p, r + 5.0f * scale, imcol(with_alpha(path_colours::glow, m.glow)));
 			dl->AddCircleFilled(p, r, IM_COL32(20, 20, 24, 230));
 			dl->AddCircle(p, r, IM_COL32(255, 255, 255, 255), 0, 1.5f * scale);
 			char num[16];

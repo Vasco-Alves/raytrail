@@ -66,9 +66,11 @@ namespace editor {
 		// draws them itself), dots, labels and numbered vertices.
 		static void draw_projected(ImDrawList* draw_list, const PathProjector& projection, const PathOverlay& overlay, bool lines);
 		// Light by bounce (light_by_bounce's entries): a bar per bounce with its
-		// share of the light, the bounces from first_shown to last_shown in the
-		// accent (those a Light by bounce view shows). bar_width 0 fills the row.
-		static void draw_light_by_bounce(const std::vector<Vector3>& layers, int first_shown, int last_shown, float bar_width = 0.0f);
+		// share of the light, the bounces the raytracer's view shows in the
+		// accent (a bounce fading in or out, as far as it has). bar_width 0
+		// fills the row.
+		static void draw_light_by_bounce(const std::vector<Vector3>& layers, const raytrail::systems::RaytracerSystem& raytracer,
+			float bar_width = 0.0f);
 
 		// Forgets the pixel or point (Render mode ended).
 		void clear();
@@ -114,7 +116,10 @@ namespace editor {
 		// The selected ray: where it goes, how it was drawn, what it carries
 		// and what it brings back.
 		void draw_ray(const raytrail::systems::RaytracerSystem& raytracer);
-		// The selected ray, while the path shown has it (none otherwise).
+		// The selected vertex: the light arriving there (from each light, the
+		// ambient fill and back along its bounce ray) and what it sends back.
+		void draw_arriving(const raytrail::systems::RaytracerSystem& raytracer);
+		// The selected ray or vertex, while the path shown has it (none otherwise).
 		RayId selected_ray() const;
 		// What a step of the playback does, in a sentence or two.
 		std::string step_caption(int step) const;

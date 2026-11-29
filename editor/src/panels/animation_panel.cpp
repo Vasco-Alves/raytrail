@@ -40,6 +40,7 @@ namespace editor {
 		const ImU32 kColPlayhead = IM_COL32(255, 180, 60, 255);
 		const ImU32 kColCamKey = IM_COL32(255, 170, 70, 255);
 		const ImU32 kColEnvKey = IM_COL32(110, 220, 170, 255);
+		const ImU32 kColLightKey = IM_COL32(255, 140, 120, 255);
 		const ImU32 kColTrailKey = IM_COL32(175, 145, 255, 255);
 		const ImU32 kColPlaybackKey = IM_COL32(235, 235, 245, 255);
 		const ImU32 kColSamplesKey = IM_COL32(255, 210, 90, 255);
@@ -120,6 +121,17 @@ namespace editor {
 			put_key(anim.env_keys, k);
 		}
 
+		// Capture the View, as the Light by bounce track keys it, at time t: the
+		// bounces it shows, or the whole image (every bounce, up to Max Bounces).
+		void capture_light_key(SceneAnimation& anim, float t, const raytrail::systems::RaytracerSystem& raytracer) {
+			LightBounceKeyframe k;
+			k.time = t;
+			const bool by_bounce = raytracer.debug_view == raytrail::systems::DebugView::LightByBounce;
+			k.bounce = by_bounce ? raytracer.light_bounce : static_cast<float>(std::max(0, raytracer.max_bounces));
+			k.only = by_bounce && raytracer.light_bounce_only;
+			put_key(anim.light_keys, k);
+		}
+
 		// Capture the path inspector's state into its tracks' keys at time t.
 		// The Trail View's camera goes (back) on its keys: it's on the one just
 		// captured, so it stays where it is.
@@ -169,6 +181,7 @@ namespace editor {
 			const char* capture_tip = "";
 			ImU32 colour = 0;
 			bool can_capture = true;   // what it captures is there to capture
+			const char* disabled_tip = ""; // and how to get it there when it isn't
 			std::function<int()> count;
 			std::function<float& (int)> time;
 			std::function<int& (int)> easing;
@@ -179,13 +192,14 @@ namespace editor {
 
 		template <class Key>
 		FixedTrack fixed_track(int id, const char* name, const char* tip, ImU32 colour, std::vector<Key>& keys,
-			std::function<void(float)> capture, bool can_capture = true) {
+			std::function<void(float)> capture, bool can_capture = true, const char* disabled_tip = "") {
 			FixedTrack f;
 			f.id = id;
 			f.name = name;
 			f.capture_tip = tip;
 			f.colour = colour;
 			f.can_capture = can_capture;
+			f.disabled_tip = disabled_tip;
 			f.count = [&keys] { return static_cast<int>(keys.size()); };
 			f.time = [&keys](int i) -> float& { return keys[i].time; };
 			f.easing = [&keys](int i) -> int& { return keys[i].easing; };
@@ -217,6 +231,8 @@ namespace editor {
 			apply_keyframe(anim.evaluate(t), cam_transform, camera, raytracer);
 		if (!anim.env_keys.empty())
 			apply_environment(anim.evaluate_env(t), raytracer);
+		if (!anim.light_keys.empty())
+			apply_light_bounce(anim.evaluate_light(t), raytracer);
 		apply_entity_tracks(anim, t, raytrail::get_registry());
 		apply_inspector_tracks(anim, t, targets);
 
@@ -287,20 +303,29 @@ namespace editor {
 		// The tracks with a fixed row, in their order on the timeline; entity
 		// tracks follow. The path inspector's capture what its panels show, so
 		// they can only be captured while those are there (Render mode, with
-		// the Path Inspector; the Trail View for its camera).
+		// the Path Inspector; the Trail View for its camera). Light by Bounce
+		// captures the View: the image, or its Light by bounce.
+		const bool view_shows_light = raytrail::systems::RaytracerSystem::shows_light(raytracer.debug_view);
 		const std::vector<FixedTrack> fixed = {
 			fixed_track(kSelCamera, "Camera", "Capture a camera + lens key at the playhead", kColCamKey, anim.keys,
 				[&](float t) { capture_camera_key(anim, t, cam_transform, camera, raytracer); }),
 			fixed_track(kSelEnv, "Environment", "Capture the sky + ambient (Raytracer Settings > Environment) at the playhead",
 				kColEnvKey, anim.env_keys, [&](float t) { capture_env_key(anim, t, raytracer); }),
+			fixed_track(kSelLight, "Light by Bounce", "Capture the bounces the View shows (Raytracer Settings > View > Light by "
+				"bounce; the image is every bounce) at the playhead. Between two keys the next bounce fades in.",
+				kColLightKey, anim.light_keys, [&](float t) { capture_light_key(anim, t, raytracer); }, view_shows_light,
+				"Show the image or Light by bounce (Raytracer Settings > View) to capture it"),
 			fixed_track(kSelTrail, "Trail View", "Capture the Trail View's camera at the playhead", kColTrailKey, anim.trail_keys,
-				[&](float t) { if (targets.trail) capture_trail_key(anim, t, *targets.trail); }, targets.trail != nullptr),
+				[&](float t) { if (targets.trail) capture_trail_key(anim, t, *targets.trail); }, targets.trail != nullptr,
+				"Open the Trail View (Render mode, Path Inspector) to capture its camera"),
 			fixed_track(kSelPlayback, "Path Playback", "Capture how far the inspected path has played back, at the playhead",
 				kColPlaybackKey, anim.playback_keys,
-				[&](float t) { if (targets.inspector) capture_playback_key(anim, t, *targets.inspector); }, targets.inspector != nullptr),
+				[&](float t) { if (targets.inspector) capture_playback_key(anim, t, *targets.inspector); }, targets.inspector != nullptr,
+				"Open the Path Inspector (Render mode) to capture it"),
 			fixed_track(kSelSamples, "Path Samples", "Capture how many samples the Path Inspector draws, at the playhead",
 				kColSamplesKey, anim.samples_keys,
-				[&](float t) { if (targets.inspector) capture_samples_key(anim, t, *targets.inspector); }, targets.inspector != nullptr),
+				[&](float t) { if (targets.inspector) capture_samples_key(anim, t, *targets.inspector); }, targets.inspector != nullptr,
+				"Open the Path Inspector (Render mode) to capture it"),
 		};
 		const int fixed_rows = static_cast<int>(fixed.size());
 		const auto find_fixed = [&](int id) -> const FixedTrack* {
@@ -664,9 +689,7 @@ namespace editor {
 			}
 			if (!f.can_capture) ImGui::EndDisabled();
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-				ImGui::SetTooltip("%s", f.can_capture ? f.capture_tip
-					: f.id == kSelTrail ? "Open the Trail View (Render mode, Path Inspector) to capture its camera"
-					: "Open the Path Inspector (Render mode) to capture it");
+				ImGui::SetTooltip("%s", f.can_capture ? f.capture_tip : f.disabled_tip);
 			ImGui::PopID();
 		}
 
@@ -809,6 +832,20 @@ namespace editor {
 					ImGui::ColorEdit3("Sky Horizon", &k.sky_horizon.x);  track_value_edit();
 					ImGui::ColorEdit3("Sky Zenith", &k.sky_zenith.x);    track_value_edit();
 					ImGui::DragFloat("Sky Intensity", &k.sky_intensity, 0.02f, 0.0f, 2.0f);  track_value_edit();
+					ImGui::TreePop();
+				}
+			} else if (m_SelTrack == kSelLight && m_SelKey >= 0 && m_SelKey < (int)anim.light_keys.size()) {
+				if (ImGui::TreeNode("Key Values")) {
+					auto& k = anim.light_keys[m_SelKey];
+					const float top = static_cast<float>(std::max(1, raytracer.max_bounces));
+					ImGui::SliderFloat(k.only ? "Bounce" : "Up to bounce", &k.bounce, 0.0f, top, "%.2f");
+					track_value_edit();
+					ui::tooltip("0 is the direct light; Max Bounces (Raytracer Settings > Sampling), the whole image. "
+						"Between two whole bounces, the next one shows in part.");
+					bool only = k.only;
+					if (ImGui::Checkbox("This one only", &only)) undoable([&] { anim.light_keys[m_SelKey].only = only; });
+					ui::tooltip("Off: every bounce up to this one, the image as it builds up. On: this bounce alone, the light "
+						"it adds. It holds until the next key.");
 					ImGui::TreePop();
 				}
 			} else if (m_SelTrack == kSelTrail && m_SelKey >= 0 && m_SelKey < (int)anim.trail_keys.size()) {

@@ -84,11 +84,22 @@ namespace editor {
 			const ImU32 text = ImGui::GetColorU32(ui::col::text);
 			const ImU32 dim = ImGui::GetColorU32(ui::col::text_dim);
 
-			char light_title[96] = "";
+			char light_title[128] = "";
 			const bool by_bounce = view == DebugView::LightByBounce;
+			const raytrail::systems::RaytracerSystem::ShownBounces shown = rt.shown_bounces();
 			if (by_bounce) {
-				const int b = rt.last_bounce_shown();
-				if (b == 0) std::snprintf(light_title, sizeof(light_title), "Light by bounce: the direct light (bounce 0)");
+				const int b = shown.last;
+				// Between two whole bounces (the animation going from one to the
+				// next), the next one fades in.
+				const int in = static_cast<int>(std::lround(shown.last_weight * 100.0f));
+				if (shown.last_weight < 1.0f && rt.light_bounce_only)
+					std::snprintf(light_title, sizeof(light_title), "Light by bounce: bounce %d fading out (%d%%), bounce %d in (%d%%)",
+						shown.first, 100 - in, b, in);
+				else if (shown.last_weight < 1.0f && b == 1)
+					std::snprintf(light_title, sizeof(light_title), "Light by bounce: the direct light, bounce 1 fading in (%d%%)", in);
+				else if (shown.last_weight < 1.0f)
+					std::snprintf(light_title, sizeof(light_title), "Light by bounce: bounces 0 to %d, bounce %d fading in (%d%%)", b - 1, b, in);
+				else if (b == 0) std::snprintf(light_title, sizeof(light_title), "Light by bounce: the direct light (bounce 0)");
 				else if (rt.light_bounce_only) std::snprintf(light_title, sizeof(light_title), "Light by bounce: bounce %d alone", b);
 				else std::snprintf(light_title, sizeof(light_title), "Light by bounce: bounces 0 to %d", b);
 			}
@@ -98,7 +109,8 @@ namespace editor {
 				: view == DebugView::BvhCost ? "BVH Cost: tests per camera ray"
 				: "Bounces per path, on average";
 			const bool heat = view == DebugView::BvhCost || view == DebugView::Bounces;
-			// Light by bounce: a box per bounce up to Max Bounces, the ones shown filled.
+			// Light by bounce: a box per bounce up to Max Bounces, the ones shown
+			// filled (one fading, as far as it has).
 			const int bounces = std::max(0, rt.max_bounces);
 			const float box = line;
 
@@ -162,14 +174,18 @@ namespace editor {
 			} else if (by_bounce) {
 				float x = c.x;
 				for (int k = 0; k <= bounces; ++k) {
-					const bool shown = k >= rt.first_bounce_shown() && k <= rt.last_bounce_shown();
+					const float weight = shown.weight(k);
 					const ImVec2 b0 = { x, c.y }, b1 = { x + box, c.y + box };
-					if (shown) dl->AddRectFilled(b0, b1, ImGui::GetColorU32(ui::col::accent), 2.0f * s);
-					else dl->AddRect(b0, b1, dim, 2.0f * s);
+					if (weight >= 1.0f) {
+						dl->AddRectFilled(b0, b1, ImGui::GetColorU32(ui::col::accent), 2.0f * s);
+					} else {
+						if (weight > 0.0f) dl->AddRectFilled({ b0.x, b1.y - box * weight }, b1, ImGui::GetColorU32(ui::col::accent), 2.0f * s);
+						dl->AddRect(b0, b1, dim, 2.0f * s);
+					}
 					char num[16];
 					std::snprintf(num, sizeof(num), "%d", k);
 					const ImVec2 ts = ImGui::CalcTextSize(num);
-					dl->AddText({ x + (box - ts.x) * 0.5f, c.y + (box - ts.y) * 0.5f }, shown ? text : dim, num);
+					dl->AddText({ x + (box - ts.x) * 0.5f, c.y + (box - ts.y) * 0.5f }, weight >= 0.5f ? text : dim, num);
 					x += box + gap;
 				}
 				char top[32];
@@ -231,8 +247,7 @@ namespace editor {
 				records.reserve(paths);
 				for (int k = 0; k < paths; ++k) records.push_back(rt.inspect_pixel(camera, cam_transform, x, y, w, h, k));
 				ImGui::TextColored(ui::col::text_dim, "Its light by bounce, over %d paths", paths);
-				PathInspectorPanel::draw_light_by_bounce(light_by_bounce(records), rt.first_bounce_shown(), rt.last_bounce_shown(),
-					140.0f * ui::ui_scale());
+				PathInspectorPanel::draw_light_by_bounce(light_by_bounce(records), rt, 140.0f * ui::ui_scale());
 				break;
 			}
 			default:

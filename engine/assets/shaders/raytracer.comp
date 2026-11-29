@@ -94,8 +94,17 @@ uniform int   row_offset;     // first image row of this dispatch — the host s
 // Light by bounce (RaytracerSystem's LightByBounce view): the light found
 // before this bounce is left out (0, the image: none). Bounce 0 is what the
 // camera ray finds, bounce k what the k-th bounce ray finds; the host passes
-// the last bounce shown as max_bounces.
+// the last bounce shown as max_bounces. Between two whole bounces the first
+// shown can be fading out and the last fading in: their weights (1 for the
+// image, which then adds exactly what it did without them).
 uniform int   first_bounce;
+uniform float first_weight;
+uniform float last_weight;
+
+// How much of the light found at a bounce the view adds.
+float bounce_weight(int bounce) {
+    return bounce == max_bounces ? last_weight : bounce == first_bounce ? first_weight : 1.0;
+}
 
 // --- Debug views ---
 // Besides the image's kernel (this file as is), the host builds two more from
@@ -826,7 +835,7 @@ void main() {
     for (; bounce <= max_bounces; bounce++) {
         HitInfo hit;
         if (!traverse_scene(ray, 1e38, hit)) {
-            if (bounce >= first_bounce) final_color += throughput * sample_sky(ray.direction);
+            if (bounce >= first_bounce) final_color += throughput * (sample_sky(ray.direction) * bounce_weight(bounce));
             break;
         }
 
@@ -841,7 +850,7 @@ void main() {
 
         // Emissive — early out (gated to avoid double-counting NEE)
         if (mat.emission > 0.0) {
-            if (allow_emissive && bounce >= first_bounce) final_color += throughput * mat.base_color * mat.emission;
+            if (allow_emissive && bounce >= first_bounce) final_color += throughput * mat.base_color * (mat.emission * bounce_weight(bounce));
             break;
         }
 
@@ -883,7 +892,7 @@ void main() {
             vec3  f0  = specular_f0(mat.base_color, mat.metallic);
             float n_v = max(dot(hit.normal, view), 1e-4);
             local += sample_sky(hit.normal) * ambient_strength * diffuse_albedo(mat.base_color, mat.metallic, f0, n_v, mat.roughness);
-            if (bounce >= first_bounce) final_color += throughput * local;
+            if (bounce >= first_bounce) final_color += throughput * (local * bounce_weight(bounce));
 
             // The bounce, gated by the feature toggles. Both on: a direction drawn
             // from the BRDF, the specular lobe through GGX's visible normals or the

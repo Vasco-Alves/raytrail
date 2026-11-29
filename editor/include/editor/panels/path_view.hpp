@@ -298,14 +298,15 @@ namespace editor {
 		return Vector3Add(from, Vector3Scale(d, std::min(1.0f, z * e / std::max(1e-3f, 1.0f - e) / length)));
 	}
 
-	// A ray the inspector draws, to point at with the mouse: the ray that
-	// reaches a vertex of a path (the path shown, or a faint sample's), or a
-	// shadow ray of the path shown.
+	// What the inspector draws that the mouse can point at: the ray that
+	// reaches a vertex of a path (the path shown, or a faint sample's), a
+	// shadow ray of the path shown, or a vertex of the path shown (its
+	// numbered dot, where its rays meet).
 	struct RayId {
-		enum class Kind : uint8_t { None, Path, Shadow };
+		enum class Kind : uint8_t { None, Path, Shadow, Vertex };
 		Kind kind = Kind::None;
 		int sample = -1; // a faint sample's number, or -1: the path shown
-		int vertex = 0;  // the vertex the ray reaches (Path), or leaves from (Shadow)
+		int vertex = 0;  // the vertex the ray reaches (Path) or leaves from (Shadow), or the vertex (Vertex)
 		int shadow = 0;  // which of that vertex's shadow rays
 		bool operator==(const RayId&) const = default;
 		explicit operator bool() const { return kind != Kind::None; }
@@ -324,7 +325,10 @@ namespace editor {
 			bool halo = false; // the glow around a ray under the mouse or selected, under its line
 		};
 		struct Dot { Vector3 p; ::Color colour; float radius; };
-		struct Marker { Vector3 p; int number; bool hot; };
+		// A numbered vertex: bold while it's the one in the list or the
+		// playback's, and with a glow ring while the mouse is on it or it's
+		// selected (glow: the ring's opacity).
+		struct Marker { Vector3 p; int number; bool hot; unsigned char glow = 0; };
 		struct Label { Vector3 p; const char* text; ::Color colour; };
 		std::vector<Line> lines;     // the faint paths first, then the shadow rays, then the path
 		std::vector<Dot> dots;
@@ -344,8 +348,9 @@ namespace editor {
 	// What the overlay is built from: the path shown and its playback, the
 	// faint samples (or none), whether they all leave one point, the vertex to
 	// draw bold, the rays under the mouse and selected (drawn again on top,
-	// with a glow), and the render camera's eye (how far open rays have grown,
-	// how big a point's lobe is drawn).
+	// with a glow; for a vertex, the rays that bring it light), and the render
+	// camera's eye (how far open rays have grown, how big a point's lobe is
+	// drawn).
 	struct PathOverlayInput {
 		const raytrail::raytracing::PathRecord* record = nullptr;
 		const std::vector<raytrail::raytracing::PathRecord>* samples = nullptr;
@@ -467,8 +472,20 @@ namespace editor {
 				return;
 			}
 		};
-		if (!(in.hovered_ray == in.selected_ray)) highlight(in.hovered_ray, 110, 0.5f);
-		highlight(in.selected_ray, 200, 1.5f);
+		// A vertex: the rays that bring it light, its shadow rays and the
+		// bounce ray that leaves it (light comes back along it).
+		const auto light_up = [&](const RayId& id, unsigned char glow, float wider) {
+			if (id.kind != RayId::Kind::Vertex) {
+				highlight(id, glow, wider);
+				return;
+			}
+			if (id.vertex < 0 || id.vertex >= static_cast<int>(rec.vertices.size())) return;
+			const std::vector<ShadowSample>& shadows = rec.vertices[static_cast<size_t>(id.vertex)].shadows;
+			for (size_t k = 0; k < shadows.size(); ++k) highlight({ RayId::Kind::Shadow, -1, id.vertex, static_cast<int>(k) }, glow, wider);
+			highlight({ RayId::Kind::Path, -1, id.vertex + 1 }, glow, wider);
+		};
+		if (!(in.hovered_ray == in.selected_ray)) light_up(in.hovered_ray, 110, 0.5f);
+		light_up(in.selected_ray, 200, 1.5f);
 
 		for (const PathVertex& v : rec.vertices)
 			if (v.hit != PathVertex::Hit::Sky) o.vertices.push_back(v.position);
@@ -485,13 +502,16 @@ namespace editor {
 				: ray_end(v);
 		}
 
-		// The vertices the path has reached, numbered.
+		// The vertices the path has reached, numbered; the one under the mouse
+		// or selected with a glow.
+		const auto pointed = [&](const RayId& id, int vi) { return id.kind == RayId::Kind::Vertex && id.vertex == vi; };
 		for (size_t i = 0; i < rec.vertices.size(); ++i) {
 			if (playback.reveal(ray_step[i], n) < 1.0f) break;
 			const PathVertex& v = rec.vertices[i];
 			if (v.hit == PathVertex::Hit::Sky) continue;
 			const int vi = static_cast<int>(i);
-			o.markers.push_back({ v.position, vi + 1, vi == in.hovered || vi == on_vertex });
+			const unsigned char glow = pointed(in.selected_ray, vi) ? 200 : pointed(in.hovered_ray, vi) ? 110 : 0;
+			o.markers.push_back({ v.position, vi + 1, vi == in.hovered || vi == on_vertex || glow > 0, glow });
 		}
 		return o;
 	}
@@ -504,13 +524,26 @@ namespace editor {
 		return Vector2Distance(p, Vector2Add(a, Vector2Scale(ab, t)));
 	}
 
-	// The ray drawn under `mouse` (screen pixels) in an overlay seen through
-	// `projection`: the nearest within `radius` pixels, the one drawn last when
-	// two are as near. The path shown comes first: a faint sample's ray takes
-	// it only when it is nearer by half the radius (a pixel's camera rays all
-	// but overlap, and pointing at the path's shouldn't switch samples). None
-	// when no ray is that close.
+	// What is drawn under `mouse` (screen pixels) in an overlay seen through
+	// `projection`, within `radius` pixels: a numbered vertex first (its rays
+	// all meet there), the nearest; else the nearest ray, the one drawn last
+	// when two are as near. The path shown comes first: a faint sample's ray
+	// takes it only when it is nearer by half the radius (a pixel's camera
+	// rays all but overlap, and pointing at the path's shouldn't switch
+	// samples). None when nothing is that close.
 	inline RayId ray_at(const PathOverlay& o, const PathProjector& projection, Vector2 mouse, float radius) {
+		RayId vertex{};
+		float vertex_distance = radius;
+		for (const PathOverlay::Marker& m : o.markers) {
+			if (projection.depth(m.p) < PathProjector::kNear) continue;
+			const float d = Vector2Distance(mouse, projection.screen(m.p));
+			if (d <= vertex_distance) {
+				vertex_distance = d;
+				vertex = { RayId::Kind::Vertex, -1, m.number - 1 };
+			}
+		}
+		if (vertex) return vertex;
+
 		RayId best{};
 		float best_score = std::numeric_limits<float>::max();
 		for (const PathOverlay::Line& l : o.lines) {
@@ -545,6 +578,33 @@ namespace editor {
 		const Vector3 back = brought_back(r, i), weight = r.vertices[static_cast<size_t>(i)].throughput;
 		const auto over = [](float x, float y) { return y > 0.0f ? x / y : 0.0f; };
 		return { over(back.x, weight.x), over(back.y, weight.y), over(back.z, weight.z) };
+	}
+
+	// The light arriving at vertex i of a path, and what the vertex sends back
+	// of it along the ray that reached it, as this one sample estimates it.
+	// What it sends back is its own light (the lights it samples, each through
+	// a shadow ray, and the ambient fill; or an emitter's or the sky's light)
+	// plus what its bounce ray brings back to it, weighed by the bounce.
+	struct ArrivingLight {
+		Vector3 own{};         // its own light (PathVertex::emitted): a surface's lights and ambient fill, or an emitter's or the sky's
+		Vector3 lights{};      // of a surface's, what comes through its shadow rays (each one's: ShadowSample::radiance)
+		Vector3 ambient{};     // and the ambient fill, the rest of it
+		Vector3 bounce_in{};   // the radiance arriving along its bounce ray (none when the path stopped)
+		Vector3 bounce{};      // what that adds to what it sends back: bounce_in x the bounce weight
+		Vector3 sent_back{};   // all it sends back along the ray that reached it (radiance_along)
+	};
+	inline ArrivingLight arriving_light(const raytrail::raytracing::PathRecord& r, int i) {
+		using raytrail::raytracing::PathVertex;
+		ArrivingLight a;
+		if (i < 0 || i >= static_cast<int>(r.vertices.size())) return a;
+		const PathVertex& v = r.vertices[static_cast<size_t>(i)];
+		a.own = v.emitted;
+		for (const raytrail::raytracing::ShadowSample& s : v.shadows) a.lights = Vector3Add(a.lights, s.radiance);
+		if (v.hit == PathVertex::Hit::Surface) a.ambient = Vector3Max(Vector3Subtract(v.emitted, a.lights), Vector3{});
+		a.sent_back = radiance_along(r, i);
+		a.bounce_in = radiance_along(r, i + 1);
+		a.bounce = Vector3Max(Vector3Subtract(a.sent_back, v.emitted), Vector3{});
+		return a;
 	}
 
 	// The light samples bring back, bounce by bounce: entry k is the mean over

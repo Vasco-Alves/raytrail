@@ -18,8 +18,9 @@
 //
 // Three more tracks drive the path inspector (Render mode): the Trail View's
 // camera, how far the inspected path has played back, and how many of its
-// samples show. And the animation has a speed: 0.5 plays, previews and
-// renders it in twice the time.
+// samples show. Another the raytracer's Light by bounce view, for the image
+// building up bounce by bounce. And the animation has a speed: 0.5 plays,
+// previews and renders it in twice the time.
 
 #include "editor/panels/path_view.hpp"
 
@@ -85,6 +86,26 @@ namespace editor {
 		raytracer.sky_horizon_color = k.sky_horizon;
 		raytracer.sky_zenith_color = k.sky_zenith;
 		raytracer.sky_intensity = k.sky_intensity;
+	}
+
+	// =========================================================================
+	// LIGHT BY BOUNCE TRACK — the raytracer's Light by bounce view over time:
+	// the image building up bounce by bounce. Its keys put the View on Light
+	// by bounce. Between two keys the bounce blends, so the next bounce fades
+	// in (or a bounce shown alone fades into the next); whether one bounce
+	// shows alone holds from a key to the next.
+	// =========================================================================
+	struct LightBounceKeyframe {
+		float time = 0.0f;
+		int easing = 1;
+		float bounce = 1.0f;   // up to this bounce, or this bounce alone
+		bool only = false;
+	};
+
+	inline void apply_light_bounce(const LightBounceKeyframe& k, raytrail::systems::RaytracerSystem& raytracer) {
+		raytracer.debug_view = raytrail::systems::DebugView::LightByBounce;
+		raytracer.light_bounce = k.bounce;
+		raytracer.light_bounce_only = k.only;
 	}
 
 	// =========================================================================
@@ -201,12 +222,13 @@ namespace editor {
 		std::vector<TrailCameraKeyframe> trail_keys;   // the Trail View's camera
 		std::vector<PlaybackKeyframe> playback_keys;   // the inspected path's playback
 		std::vector<SamplesKeyframe> samples_keys;     // its faint samples
+		std::vector<LightBounceKeyframe> light_keys;   // the Light by bounce view
 		// How fast it plays, previews and renders: 2 in half the time, 0.5 in twice.
 		float speed = 1.0f;
 
 		bool empty() const {
 			return keys.empty() && env_keys.empty() && entity_tracks.empty()
-				&& trail_keys.empty() && playback_keys.empty() && samples_keys.empty();
+				&& trail_keys.empty() && playback_keys.empty() && samples_keys.empty() && light_keys.empty();
 		}
 
 		// The timeline's length, in timeline seconds.
@@ -218,6 +240,7 @@ namespace editor {
 			if (!trail_keys.empty()) d = std::max(d, trail_keys.back().time);
 			if (!playback_keys.empty()) d = std::max(d, playback_keys.back().time);
 			if (!samples_keys.empty()) d = std::max(d, samples_keys.back().time);
+			if (!light_keys.empty()) d = std::max(d, light_keys.back().time);
 			return d;
 		}
 		// How long it lasts when played, at its speed.
@@ -228,6 +251,7 @@ namespace editor {
 			if (duration() <= 0.0f) return false;
 			if (keys.size() >= 2 || env_keys.size() >= 2) return true;
 			if (trail_keys.size() >= 2 || playback_keys.size() >= 2 || samples_keys.size() >= 2) return true;
+			if (light_keys.size() >= 2) return true;
 			for (const auto& tr : entity_tracks)
 				if (tr.keys.size() >= 2) return true;
 			return false;
@@ -252,6 +276,18 @@ namespace editor {
 			const SamplesKeyframe* b = nullptr;
 			float u = 0.0f;
 			return bracket(samples_keys, t, a, b, u) ? std::lerp(a->count, b->count, u) : 32.0f;
+		}
+		// The Light by bounce view at time t (callers check that the track has keys).
+		LightBounceKeyframe evaluate_light(float t) const {
+			const LightBounceKeyframe* a = nullptr;
+			const LightBounceKeyframe* b = nullptr;
+			float u = 0.0f;
+			if (!bracket(light_keys, t, a, b, u)) return {};
+			LightBounceKeyframe k = *a;
+			k.time = t;
+			k.bounce = std::lerp(a->bounce, b->bounce, u);
+			k.only = u >= 1.0f ? b->only : a->only;
+			return k;
 		}
 
 		void sort_keys() {
@@ -380,9 +416,13 @@ namespace editor {
 			nlohmann::json samples = nlohmann::json::array();
 			for (const auto& k : samples_keys)
 				samples.push_back({ {"time", k.time}, {"easing", k.easing}, {"count", k.count} });
+			nlohmann::json light = nlohmann::json::array();
+			for (const auto& k : light_keys)
+				light.push_back({ {"time", k.time}, {"easing", k.easing}, {"bounce", k.bounce}, {"only", k.only} });
 
 			return nlohmann::json{ {"camera_track", cam}, {"environment_track", env}, {"entity_tracks", tracks},
-				{"trail_track", trail}, {"playback_track", playback}, {"samples_track", samples}, {"speed", speed} };
+				{"trail_track", trail}, {"playback_track", playback}, {"samples_track", samples}, {"light_track", light},
+				{"speed", speed} };
 		}
 
 		void from_json(const nlohmann::json& j) {
@@ -392,6 +432,7 @@ namespace editor {
 			trail_keys.clear();
 			playback_keys.clear();
 			samples_keys.clear();
+			light_keys.clear();
 			speed = std::clamp(j.value("speed", 1.0f), 0.05f, 20.0f);
 
 			if (j.contains("trail_track")) {
@@ -426,6 +467,17 @@ namespace editor {
 					samples_keys.push_back(k);
 				}
 				sort_by_time(samples_keys);
+			}
+			if (j.contains("light_track")) {
+				for (const auto& e : j["light_track"]) {
+					LightBounceKeyframe k;
+					k.time = e.value("time", 0.0f);
+					k.easing = e.value("easing", 1);
+					k.bounce = e.value("bounce", 1.0f);
+					k.only = e.value("only", false);
+					light_keys.push_back(k);
+				}
+				sort_by_time(light_keys);
 			}
 
 			if (j.contains("camera_track")) {

@@ -1,6 +1,7 @@
 // Headless unit tests for the animation evaluator: keyframe interpolation,
-// easing, clamping, JSON lerping and the environment track. Pure math — no
-// window, no GPU, no audio device.
+// easing, clamping, JSON lerping, the environment track, the path
+// inspector's and the Light by bounce track. Pure math — no window, no GPU,
+// no audio device.
 
 #include "editor/core/scene_animation.hpp"
 
@@ -180,6 +181,55 @@ namespace {
 		check(old.trail_keys.empty() && near(old.speed, 1.0f), "an older file reads with no inspector tracks, at speed 1");
 	}
 
+	// The Light by bounce track: the bounce blends (the next one fades in),
+	// "this one only" holds from a key to the next, and a key puts the View
+	// on Light by bounce, with the bounces the raytracer then adds.
+	void test_light_track() {
+		editor::SceneAnimation anim;
+		editor::LightBounceKeyframe l0, l1, l2;
+		l0.time = 0.0f; l0.bounce = 0.0f; l0.easing = 0;
+		l1.time = 2.0f; l1.bounce = 2.0f; l1.easing = 0;
+		l2.time = 3.0f; l2.bounce = 2.0f; l2.only = true; l2.easing = 1;
+		anim.light_keys = { l2, l0, l1 };
+		editor::sort_by_time(anim.light_keys);
+		check(near(anim.duration(), 3.0f) && anim.is_renderable(), "the Light by bounce track counts in the duration, and animates");
+		const editor::LightBounceKeyframe quarter = anim.evaluate_light(1.25f);
+		check(near(quarter.bounce, 1.25f) && !quarter.only, "the bounce blends between keys: bounce 2 a quarter in");
+		check(!anim.evaluate_light(2.5f).only && anim.evaluate_light(3.0f).only && anim.evaluate_light(9.0f).only,
+			"this one only holds until the key that changes it");
+		check(near(anim.evaluate_light(-1.0f).bounce, 0.0f), "clamped before the first key");
+
+		raytrail::systems::RaytracerSystem rt;
+		rt.max_bounces = 3;
+		editor::apply_light_bounce(quarter, rt);
+		check(rt.debug_view == raytrail::systems::DebugView::LightByBounce, "a key puts the View on Light by bounce");
+		const auto up_to = rt.shown_bounces();
+		check(up_to.first == 0 && up_to.last == 2 && near(up_to.weight(0), 1.0f) && near(up_to.weight(1), 1.0f)
+			&& near(up_to.weight(2), 0.25f) && near(up_to.weight(3), 0.0f), "up to 1.25: bounces 0 and 1, and a quarter of bounce 2");
+		rt.light_bounce_only = true;
+		const auto alone = rt.shown_bounces();
+		check(alone.first == 1 && alone.last == 2 && near(alone.weight(0), 0.0f) && near(alone.weight(1), 0.75f)
+			&& near(alone.weight(2), 0.25f), "1.25 alone: three quarters of bounce 1 and a quarter of bounce 2");
+		rt.light_bounce_only = false;
+		rt.light_bounce = 1.9996f;
+		const auto whole = rt.shown_bounces();
+		check(whole.last == 2 && near(whole.weight(2), 1.0f), "a bounce that close to whole is whole");
+		rt.light_bounce = 7.0f;
+		check(rt.shown_bounces().last == 3, "no further than Max Bounces");
+		rt.debug_view = raytrail::systems::DebugView::Image;
+		const auto image = rt.shown_bounces();
+		check(image.first == 0 && image.last == 3 && near(image.weight(0), 1.0f) && near(image.weight(3), 1.0f),
+			"the image: every bounce, whole");
+
+		editor::SceneAnimation back;
+		back.from_json(anim.to_json());
+		check(back.light_keys.size() == 3 && near(back.light_keys[1].bounce, 2.0f) && back.light_keys[2].only
+			&& back.light_keys[2].easing == 1, "the Light by bounce track is saved");
+		editor::SceneAnimation old;
+		old.from_json(nlohmann::json{ {"camera_track", nlohmann::json::array()} });
+		check(old.light_keys.empty(), "an older file reads with no Light by bounce track");
+	}
+
 } // namespace
 
 int main() {
@@ -190,6 +240,7 @@ int main() {
 	test_entity_track();
 	test_environment_track();
 	test_inspector_tracks();
+	test_light_track();
 
 	if (s_failures == 0) {
 		printf("[animation_eval] PASSED\n");

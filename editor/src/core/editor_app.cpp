@@ -2005,12 +2005,16 @@ namespace editor {
 					}
 				}
 				if (m_Raytracer.debug_view == DebugView::LightByBounce) {
-					const int top = std::max(0, m_Raytracer.max_bounces);
-					int bounce = std::clamp(m_Raytracer.light_bounce, 0, top);
+					const float top = static_cast<float>(std::max(0, m_Raytracer.max_bounces));
+					float bounce = std::clamp(m_Raytracer.light_bounce, 0.0f, top);
+					// Whole bounces by hand; the animation's Light by Bounce track
+					// can leave it between two, the next one fading in.
+					const bool whole = bounce == std::round(bounce);
 					property("Bounce", "0: the light the camera ray finds. 1: what the first bounce ray brings back. "
 						"And so on, up to Max Bounces (Sampling).");
-					if (ImGui::SliderInt("##LightBounce", &bounce, 0, top, bounce == 0 ? "%d: direct light" : "bounce %d")) {
-						m_Raytracer.light_bounce = bounce;
+					if (ImGui::SliderFloat("##LightBounce", &bounce, 0.0f, top,
+						!whole ? "bounce %.2f" : bounce == 0.0f ? "%.0f: direct light" : "bounce %.0f")) {
+						m_Raytracer.light_bounce = std::round(bounce);
 						m_Raytracer.reset_accumulation();
 					}
 					property("This one only", "Off: every bounce up to this one, the image as it builds up.\n"
