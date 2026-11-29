@@ -31,8 +31,11 @@
 //                        one seed and the images you compare to it with another,
 //                        or they share their first samples and look less noisy.
 //     --view V           what to render: image (default), normals, albedo, cost
-//                        (the BVH Cost view) or bounces, as Render mode's View
+//                        (the BVH Cost view), bounces or light (Light by bounce),
+//                        as Render mode's View
 //     --cost-max N       the BVH Cost view's scale: the cost shown brightest
+//     --bounce N         Light by bounce: the light of bounces 0 to N (default 1)
+//     --only             Light by bounce: of bounce N alone
 //
 // The GPU backend needs a GL 4.3 context, so the tool opens a hidden window and
 // is not registered with CTest. Time it in the Release build.
@@ -87,7 +90,7 @@ namespace {
 			"       [--no-soft-shadows] [--no-reflections] [--no-refraction] [--game DIR]\n"
 			"       [--aperture X] [--focus D] [--camera X Y Z TX TY TZ [FOV]]\n"
 			"       [--rasterizer [--no-shadows] [--frames N]] [--rebuilds N] [--play N] [--seed N]\n"
-			"       [--view image|normals|albedo|cost|bounces] [--cost-max N]\n");
+			"       [--view image|normals|albedo|cost|bounces|light] [--cost-max N] [--bounce N] [--only]\n");
 	}
 
 	double ms_since(Clock::time_point t0) {
@@ -113,6 +116,8 @@ int main(int argc, char** argv) {
 	unsigned int seed = 0;
 	DebugView view = DebugView::Image;
 	int cost_max = 0; // 0: keep the default
+	int light_bounce = 1;
+	bool light_bounce_only = false;
 	std::string game_dir;
 
 	// The editor's default view (EditorApp::m_EditorCamera / m_EditorCameraTransform).
@@ -157,9 +162,12 @@ int main(int argc, char** argv) {
 			else if (!std::strcmp(v, "albedo")) view = DebugView::Albedo;
 			else if (!std::strcmp(v, "cost")) view = DebugView::BvhCost;
 			else if (!std::strcmp(v, "bounces")) view = DebugView::Bounces;
+			else if (!std::strcmp(v, "light")) view = DebugView::LightByBounce;
 			else { usage(); return 2; }
 		}
 		else if (!std::strcmp(a, "--cost-max")) cost_max = std::atoi(next());
+		else if (!std::strcmp(a, "--bounce")) light_bounce = std::atoi(next());
+		else if (!std::strcmp(a, "--only")) light_bounce_only = true;
 		else { usage(); return 2; }
 	}
 	if (width < 1 || height < 1 || samples < 1 || bounces < 1 || frames < 1) { usage(); return 2; }
@@ -236,6 +244,8 @@ int main(int argc, char** argv) {
 	rt.enable_refraction = refr;
 	rt.debug_view = view;
 	if (cost_max > 0) rt.bvh_cost_max = cost_max;
+	rt.light_bounce = light_bounce;
+	rt.light_bounce_only = light_bounce_only;
 
 	rt.on_start(width, height);
 	if (backend == RenderBackend::GPU && rt.get_texture()->id == 0) {
@@ -301,7 +311,7 @@ int main(int argc, char** argv) {
 	}
 	double render_ms = ms_since(t0);
 	// Without its debug build the GPU leaves the debug views to the CPU.
-	if (backend == RenderBackend::GPU && view != DebugView::Image && !rt.gpu_debug_ready(view)) {
+	if (backend == RenderBackend::GPU && !raytrail::systems::RaytracerSystem::shows_light(view) && !rt.gpu_debug_ready(view)) {
 		std::fprintf(stderr, "the GPU debug views are unavailable (raytracer.comp's DEBUG_VIEWS build failed)\n");
 		return 1;
 	}

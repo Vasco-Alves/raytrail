@@ -91,6 +91,11 @@ uniform sampler2D specular_albedo_lut; // the GGX lobe's albedo table (see specu
 uniform int   row_offset;     // first image row of this dispatch — the host splits
                               // big frames into row bands so no single dispatch can
                               // outlive the OS GPU watchdog (TDR) at export sizes
+// Light by bounce (RaytracerSystem's LightByBounce view): the light found
+// before this bounce is left out (0, the image: none). Bounce 0 is what the
+// camera ray finds, bounce k what the k-th bounce ray finds; the host passes
+// the last bounce shown as max_bounces.
+uniform int   first_bounce;
 
 // --- Debug views ---
 // Besides the image's kernel (this file as is), the host builds two more from
@@ -821,7 +826,7 @@ void main() {
     for (; bounce <= max_bounces; bounce++) {
         HitInfo hit;
         if (!traverse_scene(ray, 1e38, hit)) {
-            final_color += throughput * sample_sky(ray.direction);
+            if (bounce >= first_bounce) final_color += throughput * sample_sky(ray.direction);
             break;
         }
 
@@ -836,7 +841,7 @@ void main() {
 
         // Emissive — early out (gated to avoid double-counting NEE)
         if (mat.emission > 0.0) {
-            if (allow_emissive) final_color += throughput * mat.base_color * mat.emission;
+            if (allow_emissive && bounce >= first_bounce) final_color += throughput * mat.base_color * mat.emission;
             break;
         }
 
@@ -878,7 +883,7 @@ void main() {
             vec3  f0  = specular_f0(mat.base_color, mat.metallic);
             float n_v = max(dot(hit.normal, view), 1e-4);
             local += sample_sky(hit.normal) * ambient_strength * diffuse_albedo(mat.base_color, mat.metallic, f0, n_v, mat.roughness);
-            final_color += throughput * local;
+            if (bounce >= first_bounce) final_color += throughput * local;
 
             // The bounce, gated by the feature toggles. Both on: a direction drawn
             // from the BRDF, the specular lobe through GGX's visible normals or the

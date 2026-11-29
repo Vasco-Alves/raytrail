@@ -690,6 +690,20 @@ namespace editor {
 			ui::dim_text("The mean, sample after sample");
 			draw_convergence(m_Stats);
 		}
+		// What that light is made of: the direct light, then what each bounce
+		// ray brings back (the bounces a Light by bounce view shows stand out).
+		if (m_ShowSamples && !m_Samples.empty()) {
+			ImGui::Spacing();
+			ui::dim_text("Its light, bounce by bounce");
+			ui::tooltip(point
+				? "The light the point sends back, split by where it comes from: its own direct light (bounce 0), then "
+				"what each bounce ray brings back. Each adds less, as every surface absorbs part of the light. "
+				"Raytracer Settings > View > Light by bounce shows it over the whole image."
+				: "The pixel's light, split by where it comes from: the direct light the camera ray finds (bounce 0), then "
+				"what each bounce ray brings back. Each adds less, as every surface absorbs part of the light. "
+				"Raytracer Settings > View > Light by bounce shows it over the whole image.");
+			draw_light_by_bounce(light_by_bounce(m_Samples), raytracer.first_bounce_shown(), raytracer.last_bounce_shown());
+		}
 	}
 
 	void PathInspectorPanel::draw_vertex(const PathVertex& v, int index, bool last, const ImVec4& title_colour) {
@@ -970,6 +984,40 @@ namespace editor {
 			value("##shadow_pixel", Vector3Multiply(v.throughput, sh.radiance), true);
 		}
 		ui::end_properties();
+	}
+
+	void PathInspectorPanel::draw_light_by_bounce(const std::vector<Vector3>& layers, int first_shown, int last_shown, float bar_width) {
+		float total = 0.0f;
+		for (const Vector3& l : layers) total += std::max(0.0f, raytrail::raytracing::luminance(l));
+		if (total <= 0.0f) {
+			ui::dim_text("No light comes back.");
+			return;
+		}
+		const float s = ui::ui_scale();
+		const float h = ImGui::GetTextLineHeight();
+		const float gap = ImGui::GetStyle().ItemSpacing.x;
+		const float label_w = ImGui::CalcTextSize("Bounce 00").x;
+		if (bar_width <= 0.0f)
+			bar_width = std::max(40.0f * s, ImGui::GetContentRegionAvail().x - label_w - ImGui::CalcTextSize("100%").x - 3.0f * gap);
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		for (size_t k = 0; k < layers.size(); ++k) {
+			const int b = static_cast<int>(k);
+			const float share = std::max(0.0f, raytrail::raytracing::luminance(layers[k])) / total;
+			const bool shown = b >= first_shown && b <= last_shown;
+			const ImVec4 colour = shown ? ui::col::text : ui::col::text_faint;
+			const float x0 = ImGui::GetCursorPosX();
+			if (b == 0) ImGui::TextColored(colour, "Direct");
+			else ImGui::TextColored(colour, "Bounce %d", b);
+			ImGui::SameLine(x0 + label_w + gap);
+			const ImVec2 p = ImGui::GetCursorScreenPos();
+			dl->AddRectFilled(p, ImVec2(p.x + bar_width, p.y + h), ImGui::GetColorU32(ui::col::field), 2.0f * s);
+			if (share > 0.0f)
+				dl->AddRectFilled(p, ImVec2(p.x + std::max(1.0f, bar_width * share), p.y + h),
+					ImGui::GetColorU32(shown ? ui::col::accent : ui::col::alpha(ui::col::text_dim, 0.45f)), 2.0f * s);
+			ImGui::Dummy(ImVec2(bar_width, h));
+			ImGui::SameLine();
+			ImGui::TextColored(colour, "%.0f%%", share * 100.0f);
+		}
 	}
 
 	void PathInspectorPanel::draw_projected(ImDrawList* dl, const PathProjector& proj, const PathOverlay& o, bool lines) {

@@ -1920,6 +1920,14 @@ namespace editor {
 				{ "Bounces", "How many times the paths of each pixel bounce before they end, on average: "
 					"at the sky, at a light, by the Russian roulette or at Max Bounces. Glass and "
 					"corners keep the light bouncing; open floors let it escape." },
+				{ "Light by bounce", "The image made of the light some bounces bring back. Bounce 0 is what the "
+					"camera ray finds: the lights' direct light on the surface it lands on, or the sky or a light "
+					"it sees. Bounce 1 is what the first bounce ray brings back from where it lands, and so on up "
+					"to Max Bounces: the image is all of them added up. Up to a bounce, the image builds up as "
+					"each one is added; a bounce alone shows what it adds: reflections, light in the shadows, "
+					"colour bleeding off the walls. Only bounce rays find the sky, so its light on the surfaces "
+					"comes with bounce 1. Each bounce adds less than the one before, as every surface absorbs part "
+					"of the light." },
 			};
 			int current = (int)m_Raytracer.debug_view;
 			if (begin_properties("##ViewProps")) {
@@ -1951,6 +1959,19 @@ namespace editor {
 						m_Raytracer.bvh_cost_max = std::clamp(m_Raytracer.bvh_cost_max, 1, 100000);
 						m_Raytracer.reset_accumulation();
 					}
+				}
+				if (m_Raytracer.debug_view == DebugView::LightByBounce) {
+					const int top = std::max(0, m_Raytracer.max_bounces);
+					int bounce = std::clamp(m_Raytracer.light_bounce, 0, top);
+					property("Bounce", "0: the light the camera ray finds. 1: what the first bounce ray brings back. "
+						"And so on, up to Max Bounces (Sampling).");
+					if (ImGui::SliderInt("##LightBounce", &bounce, 0, top, bounce == 0 ? "%d: direct light" : "bounce %d")) {
+						m_Raytracer.light_bounce = bounce;
+						m_Raytracer.reset_accumulation();
+					}
+					property("This one only", "Off: every bounce up to this one, the image as it builds up.\n"
+						"On: this bounce alone, the light it adds.");
+					if (ImGui::Checkbox("##LightBounceOnly", &m_Raytracer.light_bounce_only)) m_Raytracer.reset_accumulation();
 				}
 				end_properties();
 			}

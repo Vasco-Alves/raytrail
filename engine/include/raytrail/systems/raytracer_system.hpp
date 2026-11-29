@@ -39,7 +39,9 @@ namespace raytrail::systems {
 	// Each accumulates over samples like the image (which smooths its edges)
 	// and shows black where the camera ray hits nothing. The values match
 	// raytracer.comp's DEBUG_ constants.
-	enum class DebugView { Image = 0, Normals = 1, Albedo = 2, BvhCost = 3, Bounces = 4 };
+	//   LightByBounce — the image, made of the light some bounces bring back
+	//             only (see light_bounce); rendered by the image's kernel
+	enum class DebugView { Image = 0, Normals = 1, Albedo = 2, BvhCost = 3, Bounces = 4, LightByBounce = 5 };
 
 	class RaytracerSystem {
 	public:
@@ -65,8 +67,11 @@ namespace raytrail::systems {
 		// it can't, on_update renders on the CPU whatever current_backend says.
 		bool       gpu_ready() const { return m_ComputeShaderProgram != 0; }
 		// The GPU renders a debug view: its build of the compute shader exists
-		// (compiled when on_update first renders the view).
-		bool       gpu_debug_ready(DebugView view) const { return m_DebugPrograms[debug_program_index(view)].id != 0; }
+		// (compiled when on_update first renders the view). The views of the
+		// image's light render with the image's kernel.
+		bool       gpu_debug_ready(DebugView view) const {
+			return shows_light(view) ? gpu_ready() : m_DebugPrograms[debug_program_index(view)].id != 0;
+		}
 		// Returns false (and logs an error) when the file can't be written.
 		bool       export_to_png(const std::string& filepath);
 
@@ -115,6 +120,13 @@ namespace raytrail::systems {
 		};
 		PixelProbe probe_pixel(const raytrail::components::CameraComponent& camera,
 			const raytrail::components::TransformComponent& cam_transform, int x, int y, int width, int height, int paths = 32);
+
+		// Sample `sample` of pixel (x, y) as a fresh accumulation of the image
+		// takes it (inspect_pixel's path), of the light the current view adds
+		// (with LightByBounce, the bounces it shows), after the firefly clamp.
+		// On the CPU, from the scene as last built; changes nothing.
+		Vector3 sample_pixel(const raytrail::components::CameraComponent& camera,
+			const raytrail::components::TransformComponent& cam_transform, int x, int y, int width, int height, int sample = 0);
 
 		// Builds what the CPU tracer reads (the BVH, the flattened lights)
 		// without touching the GPU: for tests and tools that trace on the CPU.
@@ -180,6 +192,27 @@ namespace raytrail::systems {
 		// bvh_cost_max, or max_bounces for Bounces.
 		float debug_scale() const {
 			return static_cast<float>(std::max(1, debug_view == DebugView::Bounces ? max_bounces : bvh_cost_max));
+		}
+
+		// --- Light by bounce (DebugView::LightByBounce) ---
+		// The image made of the light some bounces bring back. Bounce 0 is what
+		// the camera ray finds: the lights' direct light on the surface it lands
+		// on, or the sky or a light it sees. Bounce k is what the k-th bounce ray
+		// finds, as Max Bounces counts them, so the image is the sum of bounces 0
+		// to Max Bounces. Shows the bounces up to light_bounce (the image as it
+		// builds up), or light_bounce alone (what that bounce adds).
+		int  light_bounce = 1;
+		bool light_bounce_only = false;
+		// The views that show the image's light, tonemapped: the image, and
+		// some of its bounces.
+		static bool shows_light(DebugView view) { return view == DebugView::Image || view == DebugView::LightByBounce; }
+		// The bounces whose light the render adds: all of them (0 to Max
+		// Bounces), but in LightByBounce.
+		int first_bounce_shown() const {
+			return debug_view == DebugView::LightByBounce && light_bounce_only ? std::clamp(light_bounce, 0, std::max(0, max_bounces)) : 0;
+		}
+		int last_bounce_shown() const {
+			return debug_view == DebugView::LightByBounce ? std::clamp(light_bounce, 0, std::max(0, max_bounces)) : max_bounces;
 		}
 
 		// --- Feature toggles (shared by both backends and exported games) ---
@@ -273,6 +306,11 @@ namespace raytrail::systems {
 		Vector3 trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, bool allow_emissive = true,
 			Vector3 throughput = Vector3{ 1.0f, 1.0f, 1.0f }, raytrail::raytracing::PathRecord* record = nullptr,
 			int* rays = nullptr);
+		// The bounces whose light trace_ray adds: it traces no deeper than the
+		// last, and leaves out the light found before the first. All of them
+		// but while rendering LightByBounce (set around the image's trace).
+		static constexpr int kAllBounces = 1 << 30;
+		int m_FirstBounce = 0, m_LastBounce = kAllBounces;
 
 		// One sample after the firefly clamp (the path inspector's records).
 		Vector3 clamp_firefly(const Vector3& sample) const;
@@ -411,6 +449,7 @@ namespace raytrail::systems {
 			int exposure = -1, aperture = -1, focus_distance = -1, firefly_clamp = -1;
 			int soft_shadows = -1, enable_reflections = -1, enable_refraction = -1, enable_indirect = -1;
 			int specular_albedo_lut = -1;
+			int first_bounce = -1;                 // the image's kernel only
 			int debug_view = -1, debug_scale = -1; // the debug build only
 		};
 		GpuUniformLocs m_Loc{};

@@ -84,11 +84,23 @@ namespace editor {
 			const ImU32 text = ImGui::GetColorU32(ui::col::text);
 			const ImU32 dim = ImGui::GetColorU32(ui::col::text_dim);
 
-			const char* title = view == DebugView::Normals ? "Normals: the way each surface faces"
+			char light_title[96] = "";
+			const bool by_bounce = view == DebugView::LightByBounce;
+			if (by_bounce) {
+				const int b = rt.last_bounce_shown();
+				if (b == 0) std::snprintf(light_title, sizeof(light_title), "Light by bounce: the direct light (bounce 0)");
+				else if (rt.light_bounce_only) std::snprintf(light_title, sizeof(light_title), "Light by bounce: bounce %d alone", b);
+				else std::snprintf(light_title, sizeof(light_title), "Light by bounce: bounces 0 to %d", b);
+			}
+			const char* title = by_bounce ? light_title
+				: view == DebugView::Normals ? "Normals: the way each surface faces"
 				: view == DebugView::Albedo ? "Albedo: the base colour, without light"
 				: view == DebugView::BvhCost ? "BVH Cost: tests per camera ray"
 				: "Bounces per path, on average";
 			const bool heat = view == DebugView::BvhCost || view == DebugView::Bounces;
+			// Light by bounce: a box per bounce up to Max Bounces, the ones shown filled.
+			const int bounces = std::max(0, rt.max_bounces);
+			const float box = line;
 
 			// The heat scale's ends: the cost at the top is that or more; the
 			// bounces stop at Max Bounces.
@@ -104,6 +116,9 @@ namespace editor {
 				h += gap + bar_h + gap + line;
 			} else if (view == DebugView::Normals) {
 				h += gap + line;
+			} else if (by_bounce) {
+				w = std::max(w, (bounces + 1) * (box + gap) + ImGui::CalcTextSize("Max Bounces 00").x);
+				h += gap + box;
 			}
 
 			const ImVec2 p0 = { origin.x + 10.0f * s, origin.y + size.y - 10.0f * s - h - 2.0f * pad };
@@ -144,6 +159,22 @@ namespace editor {
 					dl->AddText({ x, c.y }, dim, a.name);
 					x += ImGui::CalcTextSize(a.name).x + 3.0f * gap;
 				}
+			} else if (by_bounce) {
+				float x = c.x;
+				for (int k = 0; k <= bounces; ++k) {
+					const bool shown = k >= rt.first_bounce_shown() && k <= rt.last_bounce_shown();
+					const ImVec2 b0 = { x, c.y }, b1 = { x + box, c.y + box };
+					if (shown) dl->AddRectFilled(b0, b1, ImGui::GetColorU32(ui::col::accent), 2.0f * s);
+					else dl->AddRect(b0, b1, dim, 2.0f * s);
+					char num[16];
+					std::snprintf(num, sizeof(num), "%d", k);
+					const ImVec2 ts = ImGui::CalcTextSize(num);
+					dl->AddText({ x + (box - ts.x) * 0.5f, c.y + (box - ts.y) * 0.5f }, shown ? text : dim, num);
+					x += box + gap;
+				}
+				char top[32];
+				std::snprintf(top, sizeof(top), "Max Bounces %d", bounces);
+				dl->AddText({ x + gap, c.y + (box - line) * 0.5f }, dim, top);
 			}
 		}
 
@@ -193,6 +224,17 @@ namespace editor {
 				ImGui::Text("%.2f bounces on average", probe.bounces);
 				ImGui::TextColored(ui::col::text_dim, "over %d paths through this pixel (Max Bounces %d)", probe.paths, rt.max_bounces);
 				break;
+			case DebugView::LightByBounce: {
+				// The pixel's light by bounce, over its first paths (the path inspector's).
+				constexpr int paths = 32;
+				std::vector<raytrail::raytracing::PathRecord> records;
+				records.reserve(paths);
+				for (int k = 0; k < paths; ++k) records.push_back(rt.inspect_pixel(camera, cam_transform, x, y, w, h, k));
+				ImGui::TextColored(ui::col::text_dim, "Its light by bounce, over %d paths", paths);
+				PathInspectorPanel::draw_light_by_bounce(light_by_bounce(records), rt.first_bounce_shown(), rt.last_bounce_shown(),
+					140.0f * ui::ui_scale());
+				break;
+			}
 			default:
 				break;
 			}

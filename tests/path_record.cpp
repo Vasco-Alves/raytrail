@@ -523,6 +523,62 @@ int main() {
 				"a ray brings back its radiance times its weight");
 		}
 
+		// Light by bounce: the image is the sum of its bounces, bounce k is the
+		// light vertex k of the inspector's path adds, and "up to a bounce" is
+		// the bounces before it too. Sample by sample, the same paths.
+		{
+			using raytrail::systems::DebugView;
+			const float clamp_before = rt.firefly_clamp;
+			rt.firefly_clamp = 0.0f; // the clamp isn't linear: sums of bounces wouldn't add up under it
+			const auto added = [](const PathRecord& r, int k) {
+				return k < static_cast<int>(r.vertices.size())
+					? Vector3Multiply(r.vertices[static_cast<size_t>(k)].throughput, r.vertices[static_cast<size_t>(k)].emitted) : Vector3{};
+			};
+			bool sums = true, layers = true, up_to = true, deep = false;
+			for (int y = 2; y < h; y += 6) {
+				for (int x = 3; x < w; x += 9) {
+					for (int k = 0; k < 3; ++k) {
+						rt.debug_view = DebugView::Image;
+						const Vector3 image = rt.sample_pixel(camera, eye, x, y, w, h, k);
+						const PathRecord rec = rt.inspect_pixel(camera, eye, x, y, w, h, k);
+						deep = deep || rec.vertices.size() > 2;
+						rt.debug_view = DebugView::LightByBounce;
+						rt.light_bounce_only = true;
+						Vector3 sum{};
+						for (int b = 0; b <= rt.max_bounces; ++b) {
+							rt.light_bounce = b;
+							const Vector3 layer = rt.sample_pixel(camera, eye, x, y, w, h, k);
+							sum = Vector3Add(sum, layer);
+							layers = layers && near(layer, added(rec, b));
+						}
+						sums = sums && near(sum, image);
+						rt.light_bounce_only = false;
+						rt.light_bounce = 1;
+						up_to = up_to && near(rt.sample_pixel(camera, eye, x, y, w, h, k), Vector3Add(added(rec, 0), added(rec, 1)));
+					}
+				}
+			}
+			rt.debug_view = DebugView::Image;
+			rt.light_bounce = 1;
+			rt.firefly_clamp = clamp_before;
+			check(deep, "some of those paths bounce twice or more");
+			check(sums, "the image is the sum of its bounces");
+			check(layers, "bounce k is the light vertex k of the inspector's path adds");
+			check(up_to, "up to a bounce: every bounce before it too");
+
+			// The same split from the inspector's records, averaged over samples.
+			std::vector<PathRecord> pixel;
+			Vector3 mean{};
+			for (int k = 0; k < 16; ++k) {
+				pixel.push_back(rt.inspect_pixel(camera, eye, w / 2, h - 3, w, h, k));
+				mean = Vector3Add(mean, Vector3Scale(pixel.back().radiance, 1.0f / 16.0f));
+			}
+			const std::vector<Vector3> split = editor::light_by_bounce(pixel);
+			Vector3 total{};
+			for (const Vector3& l : split) total = Vector3Add(total, l);
+			check(!split.empty() && near(total, mean), "a pixel's light by bounce adds up to its samples' mean");
+		}
+
 		// The ray under the mouse: the nearest within reach, the one drawn last
 		// when two are as near, none past the reach or on a line that draws no ray.
 		{

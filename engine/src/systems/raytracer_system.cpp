@@ -167,6 +167,7 @@ namespace raytrail::systems {
 		l.enable_refraction = loc("enable_refraction");
 		l.enable_indirect = loc("enable_indirect");
 		l.specular_albedo_lut = loc("specular_albedo_lut");
+		l.first_bounce = loc("first_bounce");
 		l.debug_view = loc("debug_view");
 		l.debug_scale = loc("debug_scale");
 	}
@@ -461,6 +462,21 @@ namespace raytrail::systems {
 		return probe;
 	}
 
+	Vector3 RaytracerSystem::sample_pixel(const raytrail::components::CameraComponent& camera,
+		const raytrail::components::TransformComponent& cam_transform, int x, int y, int width, int height, int sample) {
+		if (m_BVH.empty() || width < 1 || height < 1 || x < 0 || y < 0 || x >= width || y >= height) return {};
+		// inspect_pixel's sample: the same seed and jitter, so the same path.
+		const uint32_t k = static_cast<uint32_t>(std::max(0, sample));
+		uint32_t seed = static_cast<uint32_t>(y * width + x) ^ pcg_mix(k + seed_salt * 1000003u);
+		const raytrail::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, k + 1, seed);
+		m_FirstBounce = first_bounce_shown();
+		m_LastBounce = debug_view == DebugView::LightByBounce ? last_bounce_shown() : kAllBounces;
+		const Vector3 light = trace_ray(ray, 0, seed);
+		m_FirstBounce = 0;
+		m_LastBounce = kAllBounces;
+		return clamp_firefly(light);
+	}
+
 	void RaytracerSystem::prepare_cpu_scene(raytrail::Registry& registry) {
 		m_BVH.build(registry);
 		flatten_scene(registry);
@@ -539,14 +555,19 @@ namespace raytrail::systems {
 		// The GPU renders the debug views with its debug build of the shader,
 		// or leaves them to the CPU when that build failed.
 		const DebugView view = debug_view;
+		const bool image_light = shows_light(view);
 		if (current_backend == RenderBackend::GPU && m_ComputeShaderProgram != 0 &&
-			(view == DebugView::Image || ensure_debug_program(view))) {
+			(image_light || ensure_debug_program(view))) {
 			render_gpu_path(registry, camera, cam_transform);
 		} else {
 			std::vector<int> rows(m_Height);
 			std::iota(rows.begin(), rows.end(), 0);
 			const uint32_t frame_hash = pcg_mix(static_cast<uint32_t>(m_TotalFramesRendered) + seed_salt * 1000003u);
 			const float heat_scale = debug_scale();
+			// The bounces the image adds (all of them, but in LightByBounce),
+			// for this trace only: the inspector's paths keep all their light.
+			m_FirstBounce = first_bounce_shown();
+			m_LastBounce = view == DebugView::LightByBounce ? last_bounce_shown() : kAllBounces;
 
 			std::for_each(std::execution::par_unseq, rows.begin(), rows.end(), [&](int y) {
 				for (int x = 0; x < m_Width; ++x) {
@@ -561,7 +582,7 @@ namespace raytrail::systems {
 
 					// Trace and accumulate.
 					Vector3 light;
-					if (view == DebugView::Image) {
+					if (image_light) {
 						light = trace_ray(ray, 0, seed);
 
 						// Firefly clamp: cap one sample's brightness so rare ultra-bright paths
@@ -587,7 +608,7 @@ namespace raytrail::systems {
 						m_AccumulationBuffer[index].z / static_cast<float>(m_FrameCount)
 					};
 
-					if (view != DebugView::Image) {
+					if (!image_light) {
 						m_PixelData[index] = debug_color(view, avg, heat_scale);
 						continue;
 					}
@@ -616,6 +637,8 @@ namespace raytrail::systems {
 					};
 				}
 				});
+			m_FirstBounce = 0;
+			m_LastBounce = kAllBounces;
 
 			// CPU path: upload the pixel buffer to the texture.
 			UpdateTexture(m_OutputTexture, m_PixelData.data());
@@ -897,11 +920,15 @@ namespace raytrail::systems {
 
 		// Hits 0..max_bounces are shaded, as in the GPU loop (bounce <= max_bounces):
 		// "Max Bounces = N" means N bounces after the camera ray's hit.
-		if (depth > max_bounces) {
+		// Rendering some bounces only (LightByBounce), the path goes no deeper
+		// than the last, and the light it finds before the first is left out
+		// (it is traced all the same: the later bounces start from there).
+		if (depth > std::min(max_bounces, m_LastBounce)) {
 			if (record) record->max_bounces = true;
 			return { 0.0f, 0.0f, 0.0f };
 		}
 		if (rays) ++*rays;
+		const bool adds = depth >= m_FirstBounce;
 
 		// The inspector's vertex for this ray, by index (deeper rays append theirs).
 		size_t vi = 0;
@@ -933,7 +960,7 @@ namespace raytrail::systems {
 				vertex().hit = PathVertex::Hit::Sky;
 				vertex().emitted = sky;
 			}
-			return sky;
+			return adds ? sky : Vector3{ 0.0f, 0.0f, 0.0f };
 		}
 
 		// Mutable copy: refraction-disabled glass is rewritten to a matte solid.
@@ -969,7 +996,7 @@ namespace raytrail::systems {
 				vertex().emitted = e;
 				vertex().counted = allow_emissive;
 			}
-			return e;
+			return adds ? e : Vector3{ 0.0f, 0.0f, 0.0f };
 		}
 
 		// --- RUSSIAN ROULETTE (Arvo & Kirk 1990, as in PBRT and Mitsuba) ---
@@ -1068,6 +1095,7 @@ namespace raytrail::systems {
 			vertex().hit = PathVertex::Hit::Surface;
 			vertex().emitted = local;
 		}
+		if (!adds) local = { 0.0f, 0.0f, 0.0f }; // a bounce before the first shown
 
 		// ==========================================
 		// 5. BOUNCE (GI + reflections), gated by the feature toggles
@@ -1421,8 +1449,9 @@ namespace raytrail::systems {
 
 	void RaytracerSystem::render_gpu_path(raytrail::Registry& registry, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) {
 
-		// The image's kernel, or the view's debug build (on_update made sure it exists).
-		const bool debug = debug_view != DebugView::Image;
+		// The image's kernel (the image, or some of its bounces), or the view's
+		// debug build (on_update made sure it exists).
+		const bool debug = !shows_light(debug_view);
 		const DebugProgram& dbg = m_DebugPrograms[debug_program_index(debug_view)];
 		const GpuUniformLocs& loc = debug ? dbg.loc : m_Loc;
 		rlEnableShader(debug ? dbg.id : m_ComputeShaderProgram);
@@ -1441,7 +1470,12 @@ namespace raytrail::systems {
 		Vector3 up = Vector3Normalize({ camera.up.x, camera.up.y, camera.up.z });
 		Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, up));
 		Vector3 true_up = Vector3CrossProduct(right, fwd);
-		int max_b = max_bounces; // keep GPU in sync with the CPU / UI setting
+		// Keep the GPU in sync with the CPU / UI setting. Rendering some bounces
+		// only, the paths go no deeper than the last one shown, and the light
+		// found before the first is left out.
+		int max_b = last_bounce_shown();
+		const int first_b = first_bounce_shown();
+		if (!debug) rlSetUniform(loc.first_bounce, &first_b, RL_SHADER_UNIFORM_INT, 1);
 
 		rlSetUniform(loc.cam_pos, &eye, RL_SHADER_UNIFORM_VEC3, 1);
 		rlSetUniform(loc.cam_fwd, &fwd, RL_SHADER_UNIFORM_VEC3, 1);

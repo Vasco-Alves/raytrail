@@ -547,6 +547,23 @@ namespace editor {
 		return { over(back.x, weight.x), over(back.y, weight.y), over(back.z, weight.z) };
 	}
 
+	// The light samples bring back, bounce by bounce: entry k is the mean over
+	// them of what their vertex k adds (path weight x light added there), the
+	// light their k-th bounce ray finds (0: the camera ray's, or the point's
+	// own). The entries add up to the samples' mean, before the firefly clamp.
+	inline std::vector<Vector3> light_by_bounce(const std::vector<raytrail::raytracing::PathRecord>& samples) {
+		std::vector<Vector3> layers;
+		if (samples.empty()) return layers;
+		for (const raytrail::raytracing::PathRecord& r : samples) {
+			if (layers.size() < r.vertices.size()) layers.resize(r.vertices.size(), Vector3{});
+			for (size_t i = 0; i < r.vertices.size(); ++i)
+				layers[i] = Vector3Add(layers[i], Vector3Multiply(r.vertices[i].throughput, r.vertices[i].emitted));
+		}
+		const float n = static_cast<float>(samples.size());
+		for (Vector3& l : layers) l = Vector3Scale(l, 1.0f / n);
+		return layers;
+	}
+
 	// ---- The Trail View's camera ----
 
 	// A camera orbiting a target: from `yaw` around the vertical (0 sits on the

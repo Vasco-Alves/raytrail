@@ -65,6 +65,10 @@ namespace editor {
 		// Draws an overlay seen through `projection`: its lines (unless a view
 		// draws them itself), dots, labels and numbered vertices.
 		static void draw_projected(ImDrawList* draw_list, const PathProjector& projection, const PathOverlay& overlay, bool lines);
+		// Light by bounce (light_by_bounce's entries): a bar per bounce with its
+		// share of the light, the bounces from first_shown to last_shown in the
+		// accent (those a Light by bounce view shows). bar_width 0 fills the row.
+		static void draw_light_by_bounce(const std::vector<Vector3>& layers, int first_shown, int last_shown, float bar_width = 0.0f);
 
 		// Forgets the pixel or point (Render mode ended).
 		void clear();
