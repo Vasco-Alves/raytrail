@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace editor {
@@ -239,6 +240,7 @@ namespace editor {
 		inline constexpr ::Color blocked  { 240, 80, 80, 170 };
 		inline constexpr ::Color tinted   { 255, 170, 60, 170 };  // through glass
 		inline constexpr ::Color normal   { 200, 170, 255, 230 };
+		inline constexpr ::Color glow     { 139, 92, 246, 255 };  // around a ray under the mouse or selected: the editor's accent
 	}
 
 	// How far rays that leave the scene are drawn (to the sky, toward the sun).
@@ -296,12 +298,31 @@ namespace editor {
 		return Vector3Add(from, Vector3Scale(d, std::min(1.0f, z * e / std::max(1e-3f, 1.0f - e) / length)));
 	}
 
+	// A ray the inspector draws, to point at with the mouse: the ray that
+	// reaches a vertex of a path (the path shown, or a faint sample's), or a
+	// shadow ray of the path shown.
+	struct RayId {
+		enum class Kind : uint8_t { None, Path, Shadow };
+		Kind kind = Kind::None;
+		int sample = -1; // a faint sample's number, or -1: the path shown
+		int vertex = 0;  // the vertex the ray reaches (Path), or leaves from (Shadow)
+		int shadow = 0;  // which of that vertex's shadow rays
+		bool operator==(const RayId&) const = default;
+		explicit operator bool() const { return kind != Kind::None; }
+	};
+
 	// What the path inspector draws, in the world, for one frame: the rays as
 	// far as the playback has revealed them, the dots and the numbered
 	// vertices. Built once, then drawn by each view: over the image from the
 	// render camera, or in the Trail View from a camera of its own.
 	struct PathOverlay {
-		struct Line { Vector3 a, b; ::Color colour; float width; }; // width in pixels, before the UI scale
+		struct Line {
+			Vector3 a, b;
+			::Color colour;
+			float width;       // in pixels, before the UI scale
+			RayId id{};        // the ray it draws (none: the normal at a point)
+			bool halo = false; // the glow around a ray under the mouse or selected, under its line
+		};
 		struct Dot { Vector3 p; ::Color colour; float radius; };
 		struct Marker { Vector3 p; int number; bool hot; };
 		struct Label { Vector3 p; const char* text; ::Color colour; };
@@ -322,7 +343,8 @@ namespace editor {
 
 	// What the overlay is built from: the path shown and its playback, the
 	// faint samples (or none), whether they all leave one point, the vertex to
-	// draw bold, and the render camera's eye (how far open rays have grown,
+	// draw bold, the rays under the mouse and selected (drawn again on top,
+	// with a glow), and the render camera's eye (how far open rays have grown,
 	// how big a point's lobe is drawn).
 	struct PathOverlayInput {
 		const raytrail::raytracing::PathRecord* record = nullptr;
@@ -331,6 +353,7 @@ namespace editor {
 		const PathPlayback* playback = nullptr;
 		bool point = false;
 		int hovered = -1;
+		RayId hovered_ray{}, selected_ray{};
 		Vector3 eye{};
 	};
 
@@ -359,21 +382,23 @@ namespace editor {
 			if (playback.at_end(n)) return 1.0f;
 			return vertex < static_cast<int>(ray_step.size()) ? playback.reveal(ray_step[vertex], n) : 0.0f;
 		};
-		const auto add_ray = [&](const Vector3& from, const Vector3& to, bool open, float reveal, ::Color colour, float width) {
-			if (reveal > 0.0f) o.lines.push_back({ from, revealed_end(from, to, open, reveal, in.eye), colour, width });
+		const auto add_ray = [&](const Vector3& from, const Vector3& to, bool open, float reveal, ::Color colour, float width, RayId id) {
+			if (reveal > 0.0f) o.lines.push_back({ from, revealed_end(from, to, open, reveal, in.eye), colour, width, id });
 		};
 
 		// The faint samples, thin, as deep as the playback has gone. A point's
 		// samples share their first ray, drawn with the path.
 		if (in.samples && !in.samples->empty()) {
 			const int alpha = std::clamp(static_cast<int>(600.0f / std::sqrt(static_cast<float>(in.samples->size()))), 40, 150);
-			for (const PathRecord& r : *in.samples) {
+			for (size_t k = 0; k < in.samples->size(); ++k) {
+				const PathRecord& r = (*in.samples)[k];
 				for (size_t i = in.point ? 1 : 0; i < r.vertices.size(); ++i) {
 					const float reveal = depth_reveal(static_cast<int>(i));
 					if (reveal <= 0.0f) break;
 					const PathVertex& v = r.vertices[i];
 					const bool open = v.hit == PathVertex::Hit::Sky;
-					add_ray(v.ray_origin, ray_end(v), open, reveal, with_alpha(arriving_colour(r, i), alpha), 1.0f);
+					add_ray(v.ray_origin, ray_end(v), open, reveal, with_alpha(arriving_colour(r, i), alpha), 1.0f,
+						{ RayId::Kind::Path, static_cast<int>(k), static_cast<int>(i) });
 					if (!open && reveal >= 1.0f) o.dots.push_back({ v.position, with_alpha(::Color{ 255, 255, 255, 255 }, alpha), 1.75f });
 				}
 			}
@@ -405,10 +430,12 @@ namespace editor {
 			if (steps[s].kind != PathStep::Kind::Shadows) continue;
 			const int i = steps[s].vertex;
 			const bool hot = i == in.hovered || i == on_vertex;
-			for (const ShadowSample& sh : rec.vertices[i].shadows) {
+			const std::vector<ShadowSample>& shadows = rec.vertices[i].shadows;
+			for (size_t k = 0; k < shadows.size(); ++k) {
+				const ShadowSample& sh = shadows[k];
 				const bool open = !(sh.length < 1e30f);
 				const Vector3 end = Vector3Add(sh.origin, Vector3Scale(sh.direction, open ? kOpenRayLength : sh.length));
-				add_ray(sh.origin, end, open, reveal, shadow_colour(sh), hot ? 2.5f : 1.25f);
+				add_ray(sh.origin, end, open, reveal, shadow_colour(sh), hot ? 2.5f : 1.25f, { RayId::Kind::Shadow, -1, i, static_cast<int>(k) });
 			}
 		}
 
@@ -420,8 +447,28 @@ namespace editor {
 			const int i = steps[s].vertex;
 			const PathVertex& v = rec.vertices[i];
 			const bool hot = i == in.hovered || i == on_vertex;
-			add_ray(v.ray_origin, ray_end(v), v.hit == PathVertex::Hit::Sky, reveal, arriving_colour(rec, static_cast<size_t>(i)), hot ? 4.0f : 2.0f);
+			add_ray(v.ray_origin, ray_end(v), v.hit == PathVertex::Hit::Sky, reveal, arriving_colour(rec, static_cast<size_t>(i)), hot ? 4.0f : 2.0f,
+				{ RayId::Kind::Path, -1, i });
 		}
+
+		// The ray under the mouse and the one selected, again on top of the
+		// rest: a glow under it, and the ray itself, opaque and a little wider.
+		// (The last line drawing it: a faint sample's copy of the path's own
+		// ray lies under the path's.)
+		const auto highlight = [&](const RayId& id, unsigned char glow, float wider) {
+			if (!id) return;
+			for (size_t j = o.lines.size(); j-- > 0;) {
+				if (!(o.lines[j].id == id)) continue;
+				PathOverlay::Line line = o.lines[j];
+				o.lines.push_back({ line.a, line.b, with_alpha(path_colours::glow, glow), std::max(line.width, 2.0f) + wider + 5.0f, id, true });
+				line.colour = with_alpha(line.colour, 255);
+				line.width = std::max(line.width, 2.0f) + wider;
+				o.lines.push_back(line);
+				return;
+			}
+		};
+		if (!(in.hovered_ray == in.selected_ray)) highlight(in.hovered_ray, 110, 0.5f);
+		highlight(in.selected_ray, 200, 1.5f);
 
 		for (const PathVertex& v : rec.vertices)
 			if (v.hit != PathVertex::Hit::Sky) o.vertices.push_back(v.position);
@@ -447,6 +494,57 @@ namespace editor {
 			o.markers.push_back({ v.position, vi + 1, vi == in.hovered || vi == on_vertex });
 		}
 		return o;
+	}
+
+	// How far a point is from a segment, on screen.
+	inline float distance_to_segment(Vector2 p, Vector2 a, Vector2 b) {
+		const Vector2 ab = Vector2Subtract(b, a);
+		const float length2 = Vector2DotProduct(ab, ab);
+		const float t = length2 > 0.0f ? std::clamp(Vector2DotProduct(Vector2Subtract(p, a), ab) / length2, 0.0f, 1.0f) : 0.0f;
+		return Vector2Distance(p, Vector2Add(a, Vector2Scale(ab, t)));
+	}
+
+	// The ray drawn under `mouse` (screen pixels) in an overlay seen through
+	// `projection`: the nearest within `radius` pixels, the one drawn last when
+	// two are as near. The path shown comes first: a faint sample's ray takes
+	// it only when it is nearer by half the radius (a pixel's camera rays all
+	// but overlap, and pointing at the path's shouldn't switch samples). None
+	// when no ray is that close.
+	inline RayId ray_at(const PathOverlay& o, const PathProjector& projection, Vector2 mouse, float radius) {
+		RayId best{};
+		float best_score = std::numeric_limits<float>::max();
+		for (const PathOverlay::Line& l : o.lines) {
+			if (!l.id) continue;
+			Vector2 a, b;
+			if (!projection.segment(l.a, l.b, a, b)) continue;
+			const float d = distance_to_segment(mouse, a, b);
+			if (d > radius) continue;
+			const float score = d + (l.id.sample >= 0 ? 0.5f * radius : 0.0f);
+			if (score <= best_score) {
+				best_score = score;
+				best = l.id;
+			}
+		}
+		return best;
+	}
+
+	// What the pixel gets through the ray that reaches vertex `i` of a path:
+	// the light added there and at every vertex after it (path weight x light
+	// added). The first ray brings back the whole sample.
+	inline Vector3 brought_back(const raytrail::raytracing::PathRecord& r, int i) {
+		Vector3 sum{};
+		for (size_t j = static_cast<size_t>(std::max(0, i)); j < r.vertices.size(); ++j)
+			sum = Vector3Add(sum, Vector3Multiply(r.vertices[j].throughput, r.vertices[j].emitted));
+		return sum;
+	}
+
+	// The light arriving back along that ray, as this one sample estimates it:
+	// what the ray brings back, before the path's weight on it.
+	inline Vector3 radiance_along(const raytrail::raytracing::PathRecord& r, int i) {
+		if (i < 0 || i >= static_cast<int>(r.vertices.size())) return {};
+		const Vector3 back = brought_back(r, i), weight = r.vertices[static_cast<size_t>(i)].throughput;
+		const auto over = [](float x, float y) { return y > 0.0f ? x / y : 0.0f; };
+		return { over(back.x, weight.x), over(back.y, weight.y), over(back.z, weight.z) };
 	}
 
 	// ---- The Trail View's camera ----

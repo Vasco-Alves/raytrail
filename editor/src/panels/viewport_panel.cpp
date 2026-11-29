@@ -325,6 +325,12 @@ namespace editor {
 		// The path inspector's path, over the path-traced image, and the key to a debug view.
 		if (is_render_mode && path_inspector)
 			path_inspector->draw_overlay(ImGui::GetWindowDrawList(), viewportPos, ImVec2(m_Bounds.x, m_Bounds.y), camera, cam_transform);
+		// Its rays under the mouse light up (a click, below, selects one), unless a click picks.
+		if (is_render_mode && path_inspector && !path_inspector->picking() && ImGui::IsWindowHovered()) {
+			const ImVec2 mouse = ImGui::GetMousePos();
+			path_inspector->hover_ray(PathProjector(camera, cam_transform, { viewportPos.x, viewportPos.y }, { m_Bounds.x, m_Bounds.y }),
+				{ mouse.x, mouse.y });
+		}
 		if (is_render_mode && raytracer)
 			draw_view_legend(ImGui::GetWindowDrawList(), viewportPos, ImVec2(m_Bounds.x, m_Bounds.y), *raytracer);
 
@@ -494,6 +500,9 @@ namespace editor {
 				if (path_inspector && path_inspector->picking()) {
 					// The path inspector is picking: this pixel's path, not the focus.
 					path_inspector->pick(rel_mouse.x / m_Bounds.x, rel_mouse.y / m_Bounds.y);
+				} else if (path_inspector && path_inspector->select_ray(
+					PathProjector(camera, cam_transform, { viewportPos.x, viewportPos.y }, { m_Bounds.x, m_Bounds.y }), { mouse_pos.x, mouse_pos.y })) {
+					// A ray of the inspected paths: selected, its properties in the panel (the focus stays).
 				} else {
 					const Ray ray = mouse_ray({ viewportPos.x, viewportPos.y }, cam_transform, camera);
 					raytracer->focus_on_ray(raytrail::get_registry(), ray.position, ray.direction);

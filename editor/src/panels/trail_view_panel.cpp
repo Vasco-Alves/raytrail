@@ -43,12 +43,21 @@ namespace editor {
 				::Color c = l.colour;
 				c.a = static_cast<unsigned char>(static_cast<float>(c.a) * alpha);
 				const float width = l.width * width_scale;
+				// A glow writes no depth, or it would hide the ray drawn inside it.
+				if (l.halo) {
+					rlDrawRenderBatchActive();
+					rlDisableDepthMask();
+				}
 				if (width <= 1.25f) {
 					DrawLine3D(a, b, c);
 				} else {
 					const float k = 0.5f * width * pixel;
 					DrawCylinderEx(a, b, k * std::max(proj.depth(a), PathProjector::kNear),
 						k * std::max(proj.depth(b), PathProjector::kNear), 6, c);
+				}
+				if (l.halo) {
+					rlDrawRenderBatchActive();
+					rlEnableDepthMask();
 				}
 			}
 		}
@@ -310,7 +319,7 @@ namespace editor {
 		return ok;
 	}
 
-	void TrailViewPanel::on_imgui_render(const PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
+	void TrailViewPanel::on_imgui_render(PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
 		const raytrail::components::TransformComponent& cam_transform, bool has_keys, bool& open) {
 		const float s = ui::ui_scale();
 		const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -342,23 +351,30 @@ namespace editor {
 
 		// The mouse: drag to orbit, right- or middle-drag to pan, the wheel to
 		// zoom. Moving the camera by hand takes it: off the ray it followed and
-		// off its keys, while the animation plays on.
+		// off its keys, while the animation plays on. A click that doesn't drag
+		// selects the ray under it (below, once the view's projection is known).
 		ImGui::SetCursorScreenPos(p0);
 		ImGui::SetNextItemAllowOverlap(); // the toolbar's buttons sit over it
 		ImGui::InvisibleButton("##view", avail,
 			ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
 		const ImGuiIO& io = ImGui::GetIO();
+		const bool view_hovered = ImGui::IsItemHovered(), view_active = ImGui::IsItemActive();
+		const bool clicked = ImGui::IsItemDeactivated() && ImGui::IsMouseReleased(ImGuiMouseButton_Left)
+			&& io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < io.MouseDragThreshold * io.MouseDragThreshold;
 		const auto take_camera = [this] {
 			m_UserMoved = true;
 			m_Follow = false;
 			m_OnKeys = false;
 		};
-		if (ImGui::IsItemActive() && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
+		// Past the drag threshold, so that a click leaves the camera where it is.
+		const bool orbiting = view_active && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
+		const bool panning = view_active && (ImGui::IsMouseDragging(ImGuiMouseButton_Right) || ImGui::IsMouseDragging(ImGuiMouseButton_Middle));
+		if ((orbiting || panning) && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
 			take_camera();
-			if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f)) {
+			if (orbiting) {
 				m_Orbit.yaw -= io.MouseDelta.x * 0.006f;
 				m_Orbit.pitch = std::clamp(m_Orbit.pitch + io.MouseDelta.y * 0.006f, -1.5f, 1.5f);
-			} else if (ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0f) || ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f)) {
+			} else {
 				const float pixel = 2.0f * m_Orbit.distance * std::tan(kFov * 0.5f * DEG2RAD) / avail.y;
 				const Vector3 f = Vector3Normalize(Vector3Subtract(m_Orbit.target, m_Orbit.eye()));
 				const Vector3 r = Vector3Normalize(Vector3CrossProduct(f, { 0.0f, 1.0f, 0.0f }));
@@ -376,6 +392,9 @@ namespace editor {
 		raytrail::components::TransformComponent view_t;
 		observer(view, view_t);
 		const PathProjector proj(view, view_t, { p0.x, p0.y }, { avail.x, avail.y });
+		// The rays under the mouse: hovering one lights it up, a click selects it.
+		if (clicked) inspector.select_ray(proj, { io.MousePos.x, io.MousePos.y });
+		else if (view_hovered && !view_active) inspector.hover_ray(proj, { io.MousePos.x, io.MousePos.y });
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		dl->PushClipRect(p0, p1, true);
 		const PathOverlay& overlay = inspector.overlay();

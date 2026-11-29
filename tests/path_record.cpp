@@ -479,6 +479,75 @@ int main() {
 			check(half.focused && near(half.focus_from, v1.ray_origin) && near(half.focus_to, half.lines.back().b),
 				"the ray growing in is the one a camera follows");
 			check(!whole.focused, "nothing to follow once the whole path shows");
+
+			// Every ray drawn says which ray it is, for the mouse to point at.
+			size_t path_ids = 0, shadow_ids = 0;
+			for (const PathOverlay::Line& l : whole.lines) {
+				if (l.id.kind == editor::RayId::Kind::Path && l.id.sample == -1) ++path_ids;
+				if (l.id.kind == editor::RayId::Kind::Shadow) ++shadow_ids;
+			}
+			check(path_ids == r.vertices.size() && shadow_ids == shadows, "every ray drawn says which ray of the path it is");
+
+			// A selected ray is drawn again on top, with a glow under it; the
+			// one under the mouse too (here a faint sample's, then opaque).
+			std::vector<PathRecord> faint;
+			for (int k = 0; k < 4; ++k) faint.push_back(rt.inspect_pixel(camera, eye, w / 2, h - 3, w, h, k));
+			const editor::PathPlayback all;
+			editor::PathOverlayInput sel = in;
+			sel.playback = &all;
+			sel.samples = &faint;
+			sel.selected_ray = { editor::RayId::Kind::Path, -1, 1 };
+			sel.hovered_ray = { editor::RayId::Kind::Path, 2, 0 };
+			const PathOverlay lit = editor::build_path_overlay(sel);
+			sel.selected_ray = sel.hovered_ray = {};
+			const PathOverlay plain = editor::build_path_overlay(sel);
+			check(lit.lines.size() == plain.lines.size() + 4, "the rays selected and under the mouse are drawn again");
+			if (lit.lines.size() >= 4) {
+				const PathOverlay::Line& glow = lit.lines[lit.lines.size() - 2];
+				const PathOverlay::Line& ray = lit.lines.back();
+				check(glow.halo && !ray.halo && ray.id == editor::RayId{ editor::RayId::Kind::Path, -1, 1 }
+					&& near(ray.a, r.vertices[1].ray_origin) && near(ray.b, r.vertices[1].position) && ray.width > 2.0f,
+					"the selected ray last, wider, over a glow");
+				const PathOverlay::Line& hover = lit.lines[lit.lines.size() - 3];
+				check(hover.id.sample == 2 && hover.id.vertex == 0 && hover.colour.a == 255, "a faint ray under the mouse shows opaque");
+			}
+
+			// What a ray brings back: the camera ray, the whole sample; a bounce,
+			// what the vertices after it add; and the radiance along it, that
+			// before the path's weight on it.
+			check(near(editor::brought_back(r, 0), r.radiance), "the camera ray brings back the whole sample");
+			check(near(Vector3Add(editor::brought_back(r, 1), Vector3Multiply(r.vertices[0].throughput, r.vertices[0].emitted)), r.radiance),
+				"a bounce brings back what the vertices after it add");
+			check(near(editor::radiance_along(r, 0), r.radiance), "the radiance along the camera ray is the sample (its weight is 1)");
+			check(near(Vector3Multiply(editor::radiance_along(r, 1), r.vertices[1].throughput), editor::brought_back(r, 1)),
+				"a ray brings back its radiance times its weight");
+		}
+
+		// The ray under the mouse: the nearest within reach, the one drawn last
+		// when two are as near, none past the reach or on a line that draws no ray.
+		{
+			const editor::PathProjector proj(camera, eye, { 0.0f, 0.0f }, { 640.0f, 360.0f });
+			const auto at = [&](float x, float y) { return Vector3Add(proj.eye, Vector3Scale(proj.direction({ x, y }), 3.0f)); };
+			const Vector3 a = at(100.0f, 100.0f), b = at(300.0f, 100.0f), c = at(100.0f, 300.0f);
+			const editor::RayId faint_ray{ editor::RayId::Kind::Path, 3, 1 }, path_ray{ editor::RayId::Kind::Path, -1, 1 },
+				shadow_ray{ editor::RayId::Kind::Shadow, -1, 0, 1 };
+			PathOverlay o;
+			o.lines.push_back({ a, b, ::Color{ 255, 220, 80, 170 }, 1.25f, shadow_ray });
+			o.lines.push_back({ a, b, ::Color{ 255, 255, 255, 255 }, 2.0f, path_ray });
+			o.lines.push_back({ a, c, ::Color{ 255, 255, 255, 60 }, 1.0f, faint_ray });
+			o.lines.push_back({ b, c, ::Color{ 200, 170, 255, 230 }, 1.5f }); // a point's normal: no ray
+			check(editor::ray_at(o, proj, { 200.0f, 103.0f }, 6.0f) == path_ray, "of two rays as near, the one drawn last");
+			check(editor::ray_at(o, proj, { 102.0f, 200.0f }, 6.0f) == faint_ray, "the nearest ray");
+			check(!editor::ray_at(o, proj, { 200.0f, 115.0f }, 6.0f), "none past the reach");
+			check(!editor::ray_at(o, proj, { 200.0f, 200.0f }, 6.0f), "none on a line that draws no ray");
+
+			// The path shown comes first: a faint ray takes it only when clearly
+			// nearer, even drawn after it.
+			PathOverlay close;
+			close.lines.push_back({ a, b, ::Color{ 255, 255, 255, 255 }, 2.0f, path_ray });
+			close.lines.push_back({ at(100.0f, 102.0f), at(300.0f, 102.0f), ::Color{ 255, 255, 255, 60 }, 1.0f, faint_ray });
+			check(editor::ray_at(close, proj, { 200.0f, 102.0f }, 6.0f) == path_ray, "a faint ray a little nearer than the path's doesn't take it");
+			check(editor::ray_at(close, proj, { 200.0f, 107.0f }, 6.0f) == faint_ray, "one clearly nearer does");
 		}
 
 		// A point's samples share their first ray (the path draws it), and each

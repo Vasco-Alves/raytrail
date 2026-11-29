@@ -41,10 +41,11 @@ namespace editor {
 		void render(const PathInspectorPanel& inspector, raytrail::systems::RaytracerSystem& raytracer,
 			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform);
 		// The window: the texture, the mouse's camera controls (drag to orbit,
-		// right- or middle-drag to pan, the wheel to zoom), the toolbar, and the
-		// numbered vertices and dots over it. `has_keys`: the Trail View track
-		// has keys to put the camera on. `open` goes false when closed.
-		void on_imgui_render(const PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
+		// right- or middle-drag to pan, the wheel to zoom; a click selects the
+		// inspector's ray under it), the toolbar, and the numbered vertices and
+		// dots over it. `has_keys`: the Trail View track has keys to put the
+		// camera on. `open` goes false when closed.
+		void on_imgui_render(PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
 			const raytrail::components::TransformComponent& cam_transform, bool has_keys, bool& open);
 		void shutdown();
 

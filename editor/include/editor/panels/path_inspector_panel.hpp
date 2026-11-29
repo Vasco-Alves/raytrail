@@ -52,6 +52,14 @@ namespace editor {
 		void draw_overlay(ImDrawList* draw_list, ImVec2 origin, ImVec2 size,
 			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) const;
 
+		// The rays in a view seen through `projection`, at the mouse (screen
+		// pixels): the one under it is highlighted in every view; a click
+		// selects it, and the panel shows all its properties. A faint sample's
+		// ray makes that sample the path shown. select_ray is false when no ray
+		// was there, and the click clears the selection.
+		void hover_ray(const PathProjector& projection, Vector2 mouse);
+		bool select_ray(const PathProjector& projection, Vector2 mouse);
+
 		// What the panel draws this frame, in the world (the Trail View draws it too).
 		const PathOverlay& overlay() const { return m_Overlay; }
 		// Draws an overlay seen through `projection`: its lines (unless a view
@@ -99,6 +107,11 @@ namespace editor {
 		void draw_playback();
 		void draw_samples(const raytrail::systems::RaytracerSystem& raytracer);
 		void draw_vertex(const raytrail::raytracing::PathVertex& v, int index, bool last, const ImVec4& title_colour);
+		// The selected ray: where it goes, how it was drawn, what it carries
+		// and what it brings back.
+		void draw_ray(const raytrail::systems::RaytracerSystem& raytracer);
+		// The selected ray, while the path shown has it (none otherwise).
+		RayId selected_ray() const;
 		// What a step of the playback does, in a sentence or two.
 		std::string step_caption(int step) const;
 		// What to draw this frame (m_Overlay), seen from the render camera's eye.
@@ -121,6 +134,11 @@ namespace editor {
 		int m_Sample = 0;
 		raytrail::raytracing::PathRecord m_Record;
 		int m_Hovered = -1;            // vertex under the mouse in the list (-1: none)
+		RayId m_Selected{};            // a ray of the path shown, whose properties the panel shows
+		bool m_RevealRay = false;      // just selected: bring the panel forward, scrolled to the ray
+		// The ray under the mouse in a view: the views find it while they draw,
+		// after the overlay is built, so it shows on the next frame's.
+		RayId m_RayHover{}, m_RayHoverNext{};
 
 		// The playback of m_Record, and its steps.
 		PathPlayback m_Playback;

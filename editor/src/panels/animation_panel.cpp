@@ -334,7 +334,7 @@ namespace editor {
 
 		// The animation's speed: the preview and the render both follow it.
 		ImGui::SameLine();
-		ImGui::SetNextItemWidth(110.0f);
+		ImGui::SetNextItemWidth(130.0f * ui::ui_scale());
 		float speed = anim.speed;
 		ImGui::SliderFloat("##speed", &speed, 0.1f, 4.0f, "speed %.2gx", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
 		if (ImGui::IsItemActivated()) { m_BeforeEdit = anim; m_BeforeEditValid = true; }
@@ -343,7 +343,8 @@ namespace editor {
 			history.AddCommand(std::make_unique<AnimationEditCommand>(&anim, m_BeforeEdit, anim));
 			m_BeforeEditValid = false;
 		}
-		ui::tooltip("How fast the whole animation plays: in the preview, and in the rendered frames (at 0.5 it takes twice as long).");
+		ui::tooltip("How fast the whole animation plays: in the preview, and in the rendered frames (at 0.5 it takes twice as long). "
+			"Ctrl+click to type it.");
 
 		ImGui::SameLine();
 		if (ui::button("Fit", ui::Kind::Ghost)) m_Zoom = 1.0f;
@@ -378,7 +379,7 @@ namespace editor {
 			if (!present.empty()) {
 				if (m_NewTrackComp >= (int)present.size()) m_NewTrackComp = 0;
 
-				ImGui::SetNextItemWidth(130.0f);
+				ImGui::SetNextItemWidth(130.0f * ui::ui_scale());
 				ImGui::Combo("##trackcomp", &m_NewTrackComp, present.data(), (int)present.size());
 
 				bool exists = false;
@@ -747,7 +748,7 @@ namespace editor {
 			ImGui::AlignTextToFramePadding();
 			ImGui::Text("%s", what);
 			ImGui::SameLine();
-			ImGui::SetNextItemWidth(90.0f);
+			ImGui::SetNextItemWidth(90.0f * ui::ui_scale());
 			ImGui::DragFloat("##seltime", time_ptr, 0.05f, 0.0f, 3600.0f, "%.2fs");
 			if (ImGui::IsItemActivated()) { m_BeforeEdit = anim; m_BeforeEditValid = true; }
 			if (ImGui::IsItemDeactivatedAfterEdit()) {
@@ -760,7 +761,7 @@ namespace editor {
 			}
 
 			ImGui::SameLine();
-			ImGui::SetNextItemWidth(90.0f);
+			ImGui::SetNextItemWidth(90.0f * ui::ui_scale());
 			const char* easings[] = { "Linear", "Smooth" };
 			int easing_before = *easing_ptr;
 			if (ImGui::Combo("##seleasing", easing_ptr, easings, 2)) {
