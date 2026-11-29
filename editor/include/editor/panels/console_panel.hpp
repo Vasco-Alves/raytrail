@@ -4,13 +4,13 @@
 #include <vector>
 #include <imgui.h>
 
-#include <mini-engine-raylib/core/logger.hpp> 
+#include <raytrail/core/logger.hpp> 
 
 namespace editor {
 
 	struct LogMessage {
 		std::string text;
-		me::logger::LogLevel level;
+		raytrail::logger::LogLevel level;
 	};
 
 	class ConsolePanel {
@@ -19,7 +19,7 @@ namespace editor {
 
 		void on_imgui_render();
 
-		static void add_log(const std::string& message, me::logger::LogLevel level = me::logger::LogLevel::Info);
+		static void add_log(const std::string& message, raytrail::logger::LogLevel level = raytrail::logger::LogLevel::Info);
 		static void clear();
 
 	private:

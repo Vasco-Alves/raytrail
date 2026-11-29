@@ -40,14 +40,14 @@
 #include <raylib.h>
 #include <rlgl.h>
 
-#include <mini-engine-raylib/core/engine.hpp>
-#include <mini-engine-raylib/core/vfs.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/render/renderer.hpp>
-#include <mini-engine-raylib/scene/scene_manager.hpp>
-#include <mini-engine-raylib/systems/raytracer_system.hpp>
-#include <mini-engine-raylib/systems/transform_system.hpp>
-#include <mini-ecs/registry.hpp>
+#include <raytrail/core/engine.hpp>
+#include <raytrail/core/vfs.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/render/renderer.hpp>
+#include <raytrail/scene/scene_manager.hpp>
+#include <raytrail/systems/raytracer_system.hpp>
+#include <raytrail/systems/transform_system.hpp>
+#include <raytrail/ecs/ecs.hpp>
 
 #include <chrono>
 #include <cstdarg>
@@ -57,8 +57,8 @@
 #include <string>
 
 using Clock = std::chrono::steady_clock;
-using me::systems::DebugView;
-using me::systems::RenderBackend;
+using raytrail::systems::DebugView;
+using raytrail::systems::RenderBackend;
 
 #ifdef _WIN32
 // Hybrid-GPU laptops: ask the NVIDIA/AMD drivers for the discrete GPU. A new
@@ -167,37 +167,37 @@ int main(int argc, char** argv) {
 	SetTraceLogCallback(trace_log);
 	SetTraceLogLevel(LOG_INFO);
 	SetConfigFlags(FLAG_WINDOW_HIDDEN);
-	me::AppConfig config;
+	raytrail::AppConfig config;
 	config.title = "render_bench";
 	config.width = 64;
 	config.height = 64;
-	if (!me::init(config)) return 1;
+	if (!raytrail::init(config)) return 1;
 
-	me::vfs::mount("engine", ME_ENGINE_ASSETS);
-	if (!game_dir.empty()) me::vfs::mount("game", game_dir);
+	raytrail::vfs::mount("engine", RAYTRAIL_ENGINE_ASSETS);
+	if (!game_dir.empty()) raytrail::vfs::mount("game", game_dir);
 
-	if (!me::scene_manager::load(scene)) {
+	if (!raytrail::scene_manager::load(scene)) {
 		std::fprintf(stderr, "could not load %s\n", scene.c_str());
 		return 1;
 	}
-	me::systems::transform_update(); // world matrices, before the BVH is built
+	raytrail::systems::transform_update(); // world matrices, before the BVH is built
 
-	me::components::CameraComponent camera;
+	raytrail::components::CameraComponent camera;
 	camera.target = target;
 	camera.fov = fov;
-	me::components::TransformComponent camera_transform;
+	raytrail::components::TransformComponent camera_transform;
 	camera_transform.position = eye;
 
 	// --- The real-time renderer, as the editor's viewport draws it ---
 	if (rasterizer) {
-		me::render::init();
+		raytrail::render::init();
 		RenderTexture2D rt_tex = LoadRenderTexture(width, height);
 		auto draw_frame = [&]() {
 			// The shadow pass binds its own framebuffer, so it runs before the target.
-			if (shadows) me::render::render_shadows(eye);
+			if (shadows) raytrail::render::render_shadows(eye);
 			BeginTextureMode(rt_tex);
-			me::render::clear_world(me::Color{ 30, 30, 30, 255 });
-			me::render::render_world(&camera_transform, &camera);
+			raytrail::render::clear_world(raytrail::Color{ 30, 30, 30, 255 });
+			raytrail::render::render_world(&camera_transform, &camera);
 			EndTextureMode();
 		};
 		// Timing several frames, skip a few first: the first one pays for driver-side
@@ -217,12 +217,12 @@ int main(int argc, char** argv) {
 		UnloadRenderTexture(rt_tex);
 		std::printf("%s | %dx%d | rasterizador | sombras %s | %d fotogramas | %.2f ms/fotograma | %.0f fps\n",
 			out.c_str(), width, height, shadows ? "sí" : "no", frames, frame_ms, 1000.0 / frame_ms);
-		me::render::shutdown();
+		raytrail::render::shutdown();
 		CloseWindow();
 		return 0;
 	}
 
-	me::systems::RaytracerSystem rt;
+	raytrail::systems::RaytracerSystem rt;
 	rt.current_backend = backend;
 	rt.seed_salt = seed;
 	if (exposure >= 0.0f) rt.exposure = exposure;
@@ -255,13 +255,13 @@ int main(int argc, char** argv) {
 	rt.max_bounces = bounces;
 
 	auto t_build = Clock::now();
-	rt.reset_accumulation(&me::get_registry()); // BVH + GPU buffers
+	rt.reset_accumulation(&raytrail::get_registry()); // BVH + GPU buffers
 	double build_ms = ms_since(t_build);
 
 	double rebuild_ms = 0.0;
 	if (rebuilds > 0) {
 		auto t_rebuild = Clock::now();
-		for (int i = 0; i < rebuilds; ++i) rt.reset_accumulation(&me::get_registry());
+		for (int i = 0; i < rebuilds; ++i) rt.reset_accumulation(&raytrail::get_registry());
 		rebuild_ms = ms_since(t_rebuild) / rebuilds;
 	}
 
@@ -275,10 +275,10 @@ int main(int argc, char** argv) {
 			Texture2D* tex = rt.get_texture();
 			RL_FREE(rlReadTexturePixels(tex->id, tex->width, tex->height, tex->format));
 		};
-		for (int i = 0; i < 3; ++i) rt.render_realtime_frame(me::get_registry(), camera, camera_transform);
+		for (int i = 0; i < 3; ++i) rt.render_realtime_frame(raytrail::get_registry(), camera, camera_transform);
 		wait_gpu();
 		auto t_play = Clock::now();
-		for (int i = 0; i < play_frames; ++i) rt.render_realtime_frame(me::get_registry(), camera, camera_transform);
+		for (int i = 0; i < play_frames; ++i) rt.render_realtime_frame(raytrail::get_registry(), camera, camera_transform);
 		wait_gpu();
 		const double frame_ms = ms_since(t_play) / play_frames;
 		rt.export_to_png(out);
@@ -292,7 +292,7 @@ int main(int argc, char** argv) {
 
 	auto t0 = Clock::now();
 	while (rt.get_sample_count() < samples)
-		rt.on_update(me::get_registry(), camera, camera_transform);
+		rt.on_update(raytrail::get_registry(), camera, camera_transform);
 	if (backend == RenderBackend::GPU) {
 		// Dispatches are asynchronous: a readback waits for all of them.
 		Texture2D* tex = rt.get_texture();

@@ -6,8 +6,8 @@
 #include <imgui.h>
 #include <imgui_internal.h> // RenderTextEllipsis (long project paths)
 #include <rlImGui.h>
-#include <mini-engine-raylib/core/file_system.hpp>
-#include <mini-engine-raylib/core/version.hpp>
+#include <raytrail/core/file_system.hpp>
+#include <raytrail/core/version.hpp>
 #include <algorithm>
 #include <cstdio>
 #include <system_error>
@@ -17,7 +17,7 @@ namespace editor {
 	namespace {
 
 		// Fits a path into `max_w` by eliding its start at a folder boundary
-		// (".../MiniEngine/MyGame"). It only cuts at '/', so names with
+		// (".../Raytrail/MyGame"). It only cuts at '/', so names with
 		// multi-byte characters stay whole.
 		std::string elide_left(const std::string& path, float max_w) {
 			if (ImGui::CalcTextSize(path.c_str()).x <= max_w) return path;
@@ -101,13 +101,13 @@ namespace editor {
 		}
 		ImGui::SameLine(0.0f, 14.0f);
 		ImGui::BeginGroup();
-		ui::heading("Mini Engine", ui::kFontSizeTitle);
-		ui::dim_text("Build a scene once: play it as a game, or render it as film.");
+		ui::heading("Raytrail", ui::kFontSizeTitle);
+		ui::dim_text("A lab for learning how a path tracer makes an image.");
 		ImGui::EndGroup();
 
 		{
 			char version[32];
-			snprintf(version, sizeof(version), "v%s", ME_VERSION_STRING);
+			snprintf(version, sizeof(version), "v%s", RAYTRAIL_VERSION_STRING);
 			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
 			const float vw = ImGui::CalcTextSize(version).x;
 			ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - vw);
@@ -195,7 +195,7 @@ namespace editor {
 				std::filesystem::create_directories(full_path, ec);
 				if (ec || !std::filesystem::exists(full_path)) {
 					m_Error = "Could not create the project folder - check the path and permissions.";
-				} else if (me::fs::exists((std::filesystem::path(full_path) / "assets").string())) {
+				} else if (raytrail::fs::exists((std::filesystem::path(full_path) / "assets").string())) {
 					// A project already lives there: just open it.
 					if (on_project_open) on_project_open(full_path);
 				} else {
@@ -239,7 +239,7 @@ namespace editor {
 		std::string dir = editor::utils::select_folder_dialog("Open a project folder", m_ProjectLocation);
 		if (dir.empty()) return;
 		std::replace(dir.begin(), dir.end(), '\\', '/');
-		if (me::fs::exists((std::filesystem::path(dir) / "assets").string())) {
+		if (raytrail::fs::exists((std::filesystem::path(dir) / "assets").string())) {
 			if (on_project_open) on_project_open(dir);
 		} else {
 			m_Error = "That folder doesn't look like a project (no assets/ inside).";

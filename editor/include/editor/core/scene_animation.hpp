@@ -6,7 +6,7 @@
 // interpolated, so keyframes are authored anchors, not discrete steps.
 //
 // Entity tracks animate whole components, captured and re-applied through the
-// engine component registry (me::ecs). A key stores the component's scene-JSON
+// engine component registry (raytrail::ecs). A key stores the component's scene-JSON
 // snapshot; evaluation lerps every numeric field between the surrounding keys
 // and loads the blended snapshot back onto the entity. That makes any
 // *data-only* component animatable with zero per-component code (asset-backed
@@ -18,11 +18,11 @@
 
 #include <raylib.h>
 #include <nlohmann/json.hpp>
-#include <mini-ecs/registry.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/ecs/component_registry.hpp>
-#include <mini-engine-raylib/systems/raytracer_system.hpp>
-#include <mini-engine-raylib/core/logger.hpp>
+#include <raytrail/ecs/ecs.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/ecs/component_registry.hpp>
+#include <raytrail/systems/raytracer_system.hpp>
+#include <raytrail/core/logger.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -48,9 +48,9 @@ namespace editor {
 
 	// Pushes an evaluated camera keyframe onto the live camera + raytracer.
 	inline void apply_keyframe(const CameraKeyframe& k,
-		me::components::TransformComponent& cam_transform,
-		me::components::CameraComponent& camera,
-		me::systems::RaytracerSystem& raytracer) {
+		raytrail::components::TransformComponent& cam_transform,
+		raytrail::components::CameraComponent& camera,
+		raytrail::systems::RaytracerSystem& raytracer) {
 		cam_transform.position = k.position;
 		camera.target = k.target;
 		camera.fov = k.fov;
@@ -73,7 +73,7 @@ namespace editor {
 		float sky_intensity = 1.0f;
 	};
 
-	inline void apply_environment(const EnvironmentKeyframe& k, me::systems::RaytracerSystem& raytracer) {
+	inline void apply_environment(const EnvironmentKeyframe& k, raytrail::systems::RaytracerSystem& raytracer) {
 		raytracer.ambient_strength = k.ambient_strength;
 		raytracer.sky_horizon_color = k.sky_horizon;
 		raytracer.sky_zenith_color = k.sky_zenith;
@@ -106,11 +106,11 @@ namespace editor {
 	struct EntityKey {
 		float time = 0.0f;
 		int easing = 1;            // 0 = linear, 1 = smooth (ease in/out)
-		nlohmann::json value;      // component snapshot (me::ecs save format)
+		nlohmann::json value;      // component snapshot (raytrail::ecs save format)
 	};
 
 	struct EntityTrack {
-		me::entity::entity_id entity = me::entity::null; // live id (session only)
+		raytrail::entity::entity_id entity = raytrail::entity::null; // live id (session only)
 		std::string entity_name;   // Tag name — used by the sidecar + display
 		std::string component;     // registry meta name, e.g. "Material"
 		std::vector<EntityKey> keys;
@@ -339,17 +339,17 @@ namespace editor {
 
 		// Re-binds tracks to live entities by Tag name (ids change every scene
 		// load). Unresolved tracks are kept but inert, with a console warning.
-		void resolve_entities(me::Registry& reg) {
+		void resolve_entities(raytrail::Registry& reg) {
 			for (auto& tr : entity_tracks) {
-				tr.entity = me::entity::null;
-				for (auto [e, tag] : reg.view<me::components::TagComponent>()) {
+				tr.entity = raytrail::entity::null;
+				for (auto [e, tag] : reg.view<raytrail::components::TagComponent>()) {
 					if (tag.name == tr.entity_name && reg.is_alive(e)) {
 						tr.entity = e;
 						break;
 					}
 				}
-				if (tr.entity == me::entity::null) {
-					me::logger::warn("Animation track for '" + tr.entity_name + "' (" + tr.component
+				if (tr.entity == raytrail::entity::null) {
+					raytrail::logger::warn("Animation track for '" + tr.entity_name + "' (" + tr.component
 						+ ") found no entity with that name — the track is inactive.");
 				}
 			}
@@ -359,20 +359,20 @@ namespace editor {
 	// Applies every entity track at time t. Transform keeps its live hierarchy
 	// links: the registry load replaces the whole component, and Transform's
 	// loader only reads the local TRS — parent/children must survive the swap.
-	inline void apply_entity_tracks(const SceneAnimation& anim, float t, me::Registry& reg) {
+	inline void apply_entity_tracks(const SceneAnimation& anim, float t, raytrail::Registry& reg) {
 		for (const auto& tr : anim.entity_tracks) {
-			if (tr.keys.empty() || tr.entity == me::entity::null || !reg.is_alive(tr.entity)) continue;
-			const auto* meta = me::ecs::find(tr.component);
+			if (tr.keys.empty() || tr.entity == raytrail::entity::null || !reg.is_alive(tr.entity)) continue;
+			const auto* meta = raytrail::ecs::find(tr.component);
 			if (!meta) continue;
 
 			nlohmann::json blended = tr.evaluate(t);
 
 			if (tr.component == "Transform") {
-				auto* tc = reg.try_get_component<me::components::TransformComponent>(tr.entity);
-				auto parent = tc ? tc->parent : me::entity::null;
-				auto children = tc ? tc->children : std::vector<me::entity::entity_id>{};
+				auto* tc = reg.try_get_component<raytrail::components::TransformComponent>(tr.entity);
+				auto parent = tc ? tc->parent : raytrail::entity::null;
+				auto children = tc ? tc->children : std::vector<raytrail::entity::entity_id>{};
 				meta->load(reg, tr.entity, blended);
-				if (auto* nt = reg.try_get_component<me::components::TransformComponent>(tr.entity)) {
+				if (auto* nt = reg.try_get_component<raytrail::components::TransformComponent>(tr.entity)) {
 					nt->parent = parent;
 					nt->children = children;
 				}

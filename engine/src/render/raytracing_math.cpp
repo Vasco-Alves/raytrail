@@ -1,7 +1,7 @@
-#include "mini-engine-raylib/render/raytracing_math.hpp"
+#include "raytrail/render/raytracing_math.hpp"
 #include <cmath>
 
-namespace me::raytracing {
+namespace raytrail::raytracing {
 
 	// Local EPSILON for intersection tests.
 	// Using a named constant avoids relying on any macro from raylib or elsewhere.
@@ -472,4 +472,4 @@ namespace me::raytracing {
 		return Vector3Lerp(stops[i], stops[i + 1], x - static_cast<float>(i));
 	}
 
-} // namespace me::raytracing
+} // namespace raytrail::raytracing

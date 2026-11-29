@@ -1,8 +1,8 @@
-#include "mini-engine-raylib/core/time.hpp"
+#include "raytrail/core/time.hpp"
 
 #include <raylib.h>
 
-namespace me::time {
+namespace raytrail::time {
 
 	float delta() {
 		return GetFrameTime();
@@ -16,4 +16,4 @@ namespace me::time {
 		return ::GetFPS();
 	}
 
-} // namespace me::time
+} // namespace raytrail::time

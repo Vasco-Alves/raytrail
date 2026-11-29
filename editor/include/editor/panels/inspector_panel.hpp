@@ -1,6 +1,6 @@
 #pragma once
 
-#include <mini-ecs/entity.hpp>
+#include <raytrail/ecs/ecs.hpp>
 #include "editor/core/icommands.hpp"
 
 #include <vector>
@@ -16,7 +16,7 @@ namespace editor {
 		InspectorPanel() = default;
 		// `selected_entity` is the active entity, whose fields are shown;
 		// `selection` is everything selected, for pasting a component onto all.
-		void on_imgui_render(me::Entity selected_entity, const std::vector<me::entity::entity_id>& selection,
+		void on_imgui_render(raytrail::Entity selected_entity, const std::vector<raytrail::entity::entity_id>& selection,
 			editor::CommandHistory& command_history);
 	};
 

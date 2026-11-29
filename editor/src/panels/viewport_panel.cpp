@@ -8,9 +8,9 @@
 #include <ImGuizmo.h>
 #include <raymath.h>
 #include "editor/core/editor_app.hpp"
-#include <mini-engine-raylib/core/events.hpp>
-#include <mini-engine-raylib/core/engine.hpp>
-#include <mini-engine-raylib/render/bvh.hpp>
+#include <raytrail/core/events.hpp>
+#include <raytrail/core/engine.hpp>
+#include <raytrail/render/bvh.hpp>
 #include <algorithm>
 #include <cctype>
 #include <cfloat>
@@ -28,7 +28,7 @@ namespace editor {
 		// only the parts the tool changes. `follow_pivot` is for the other
 		// selected entities, which turn and scale around the active entity's
 		// pivot, so rotating or scaling moves them too.
-		void apply_gizmo(me::components::TransformComponent& t, const Matrix& local, int gizmo_type, bool follow_pivot) {
+		void apply_gizmo(raytrail::components::TransformComponent& t, const Matrix& local, int gizmo_type, bool follow_pivot) {
 			const Vector3 position = { local.m12, local.m13, local.m14 };
 
 			if (gizmo_type == ImGuizmo::TRANSLATE) {
@@ -72,8 +72,8 @@ namespace editor {
 		// The key to a debug view, in the viewport's bottom-left corner: what the
 		// view shows and what its colours mean (the heat scale's range, the
 		// normals' axes).
-		void draw_view_legend(ImDrawList* dl, ImVec2 origin, ImVec2 size, const me::systems::RaytracerSystem& rt) {
-			using me::systems::DebugView;
+		void draw_view_legend(ImDrawList* dl, ImVec2 origin, ImVec2 size, const raytrail::systems::RaytracerSystem& rt) {
+			using raytrail::systems::DebugView;
 			const DebugView view = rt.debug_view;
 			if (view == DebugView::Image) return;
 
@@ -118,8 +118,8 @@ namespace editor {
 				const int segments = 32;
 				const float seg_w = w / segments;
 				for (int i = 0; i < segments; ++i) {
-					const Vector3 a = me::raytracing::heat_color((float)i / segments);
-					const Vector3 b = me::raytracing::heat_color((float)(i + 1) / segments);
+					const Vector3 a = raytrail::raytracing::heat_color((float)i / segments);
+					const Vector3 b = raytrail::raytracing::heat_color((float)(i + 1) / segments);
 					const ImU32 ca = ImGui::ColorConvertFloat4ToU32(ImVec4(a.x, a.y, a.z, 1.0f));
 					const ImU32 cb = ImGui::ColorConvertFloat4ToU32(ImVec4(b.x, b.y, b.z, 1.0f));
 					dl->AddRectFilledMultiColor({ c.x + i * seg_w, c.y }, { c.x + (i + 1) * seg_w, c.y + bar_h }, ca, cb, cb, ca);
@@ -150,9 +150,9 @@ namespace editor {
 		// The numbers behind a debug view at the pixel under the mouse, as a
 		// tooltip: what the camera ray hits, what finding it cost, how many
 		// times the pixel's paths bounce.
-		void draw_view_readout(me::systems::RaytracerSystem& rt, const me::components::CameraComponent& camera,
-			const me::components::TransformComponent& cam_transform, ImVec2 origin, ImVec2 size) {
-			using me::systems::DebugView;
+		void draw_view_readout(raytrail::systems::RaytracerSystem& rt, const raytrail::components::CameraComponent& camera,
+			const raytrail::components::TransformComponent& cam_transform, ImVec2 origin, ImVec2 size) {
+			using raytrail::systems::DebugView;
 			const DebugView view = rt.debug_view;
 			const int w = rt.get_width(), h = rt.get_height();
 			if (view == DebugView::Image || w < 1 || h < 1 || size.x <= 0.0f || size.y <= 0.0f) return;
@@ -165,7 +165,7 @@ namespace editor {
 			const auto probe = rt.probe_pixel(camera, cam_transform, x, y, w, h, view == DebugView::Bounces ? 32 : 0);
 			if (!ImGui::BeginTooltip()) return;
 			if (probe.hit) {
-				const auto* tag = me::get_registry().try_get_component<me::components::TagComponent>(probe.entity);
+				const auto* tag = raytrail::get_registry().try_get_component<raytrail::components::TagComponent>(probe.entity);
 				ImGui::TextColored(ui::col::text_dim, "%s", tag && !tag->name.empty() ? tag->name.c_str() : "Unnamed object");
 			} else {
 				ImGui::TextColored(ui::col::text_dim, "The sky: the camera ray hits nothing");
@@ -223,8 +223,8 @@ namespace editor {
 		EndTextureMode();
 	}
 
-	Ray ViewportPanel::mouse_ray(Vector2 viewport_pos, const me::components::TransformComponent& cam_transform,
-		const me::components::CameraComponent& camera) const {
+	Ray ViewportPanel::mouse_ray(Vector2 viewport_pos, const raytrail::components::TransformComponent& cam_transform,
+		const raytrail::components::CameraComponent& camera) const {
 		const ImVec2 mouse_pos = ImGui::GetMousePos();
 		const Vector2 rel_mouse = { mouse_pos.x - viewport_pos.x, mouse_pos.y - viewport_pos.y };
 		const float nx = (2.0f * rel_mouse.x) / m_Bounds.x - 1.0f;
@@ -249,11 +249,11 @@ namespace editor {
 		std::string ext = std::filesystem::path(vfs_path).extension().string();
 		std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return (char)std::tolower(c); });
 		const std::string file = std::filesystem::path(vfs_path).filename().string();
-		auto& reg = me::get_registry();
+		auto& reg = raytrail::get_registry();
 
 		// The exact surface under the mouse: the path tracer's CPU BVH, built for
 		// this one drop (model BVHs are cached, so it's only the top level).
-		me::raytracing::BVH bvh;
+		raytrail::raytracing::BVH bvh;
 		bvh.build(reg);
 		const Vector3 d = ray.direction;
 		const Vector3 inv_dir = {
@@ -270,26 +270,26 @@ namespace editor {
 			else if (d.y < -1e-4f) at = Vector3Add(ray.position, Vector3Scale(d, -ray.position.y / d.y));
 			else at = Vector3Add(ray.position, Vector3Scale(d, 8.0f));
 			const auto id = spawn_model(reg, command_history, vfs_path, at);
-			me::get_event_bus().publish<me::events::EntitySelectedEvent>(id);
+			raytrail::get_event_bus().publish<raytrail::events::EntitySelectedEvent>(id);
 		} else if (ext == ".lua") {
-			if (!hit || hit->entity == me::entity::null) {
+			if (!hit || hit->entity == raytrail::entity::null) {
 				ui::toast(ui::ToastKind::Warning, "Drop " + file + " onto an object to attach it.");
 				return;
 			}
 			std::string name = "the object";
-			if (auto* tag = reg.try_get_component<me::components::TagComponent>(hit->entity))
+			if (auto* tag = reg.try_get_component<raytrail::components::TagComponent>(hit->entity))
 				if (!tag->name.empty()) name = tag->name;
 			if (attach_script(reg, command_history, hit->entity, vfs_path))
 				ui::toast(ui::ToastKind::Success, "Attached " + file + " to " + name + ".");
 			else
 				ui::toast(ui::ToastKind::Info, name + " already runs " + file + ".");
-			me::get_event_bus().publish<me::events::EntitySelectedEvent>(hit->entity);
+			raytrail::get_event_bus().publish<raytrail::events::EntitySelectedEvent>(hit->entity);
 		} else {
 			ui::toast(ui::ToastKind::Info, "Drop models (.glb, .obj) here to place them, or .lua scripts onto an object.");
 		}
 	}
 
-	void ViewportPanel::on_imgui_render(me::components::TransformComponent& cam_transform, me::components::CameraComponent& camera, me::Entity selected_entity, const std::vector<me::entity::entity_id>& selection_roots, int gizmo_type, editor::CommandHistory& command_history, Texture2D* raytraced_texture, bool is_render_mode, bool is_play_mode, me::systems::RaytracerSystem* raytracer, PathInspectorPanel* path_inspector) {
+	void ViewportPanel::on_imgui_render(raytrail::components::TransformComponent& cam_transform, raytrail::components::CameraComponent& camera, raytrail::Entity selected_entity, const std::vector<raytrail::entity::entity_id>& selection_roots, int gizmo_type, editor::CommandHistory& command_history, Texture2D* raytraced_texture, bool is_render_mode, bool is_play_mode, raytrail::systems::RaytracerSystem* raytracer, PathInspectorPanel* path_inspector) {
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{ 0, 0 });
 		ImGui::Begin("Scene View");
 
@@ -350,7 +350,7 @@ namespace editor {
 			// IMGUIZMO INTEGRATION
 			// ==========================================
 			if (selected_entity.is_valid() && gizmo_type != -1) {
-				if (auto* t = selected_entity.try_get_component<me::components::TransformComponent>()) {
+				if (auto* t = selected_entity.try_get_component<raytrail::components::TransformComponent>()) {
 					ImGuizmo::SetOrthographic(false);
 					ImGuizmo::SetDrawlist();
 					ImGuizmo::SetRect(viewportPos.x, viewportPos.y, m_Bounds.x, m_Bounds.y);
@@ -379,17 +379,17 @@ namespace editor {
 					// follow their parents) takes the same world-space change. The
 					// whole drag is one undo step.
 					static bool was_using_gizmo = false;
-					static std::vector<std::pair<me::Entity, me::components::TransformComponent>> start_states;
+					static std::vector<std::pair<raytrail::Entity, raytrail::components::TransformComponent>> start_states;
 
 					ImGuizmo::Manipulate((float*)&viewGL, (float*)&projGL, (ImGuizmo::OPERATION)gizmo_type, ImGuizmo::LOCAL, transform_matrix, nullptr, snap_active ? snap : nullptr);
 
-					auto& reg = me::get_registry();
+					auto& reg = raytrail::get_registry();
 					if (ImGuizmo::IsUsing()) {
 						if (!was_using_gizmo) {
 							// User JUST clicked the gizmo: record where everything starts.
 							start_states.clear();
 							for (auto e : selection_roots)
-								if (auto* mt = reg.try_get_component<me::components::TransformComponent>(e))
+								if (auto* mt = reg.try_get_component<raytrail::components::TransformComponent>(e))
 									start_states.push_back({ reg.get_entity(e), *mt });
 							was_using_gizmo = true;
 						}
@@ -403,14 +403,14 @@ namespace editor {
 						const Matrix delta = MatrixMultiply(MatrixInvert(t->model_matrix), modifiedWorld);
 
 						for (auto e : selection_roots) {
-							auto* mt = reg.try_get_component<me::components::TransformComponent>(e);
+							auto* mt = reg.try_get_component<raytrail::components::TransformComponent>(e);
 							if (!mt) continue;
 							const bool is_active = (e == selected_entity.get_id());
 							const Matrix world = is_active ? modifiedWorld : MatrixMultiply(mt->model_matrix, delta);
 
 							Matrix local = world;
-							if (mt->parent != me::entity::null)
-								if (auto* parent_t = reg.try_get_component<me::components::TransformComponent>(mt->parent))
+							if (mt->parent != raytrail::entity::null)
+								if (auto* parent_t = reg.try_get_component<raytrail::components::TransformComponent>(mt->parent))
 									local = MatrixMultiply(world, MatrixInvert(parent_t->model_matrix));
 							apply_gizmo(*mt, local, gizmo_type, /*follow_pivot*/ !is_active);
 						}
@@ -419,9 +419,9 @@ namespace editor {
 						was_using_gizmo = false;
 						auto batch = std::make_unique<editor::BatchCommand>();
 						for (auto& [entity, start] : start_states) {
-							if (!entity.is_valid() || !entity.has_component<me::components::TransformComponent>()) continue;
-							batch->add(std::make_unique<editor::ModifyComponentCommand<me::components::TransformComponent>>(
-								entity, start, entity.get_component<me::components::TransformComponent>()));
+							if (!entity.is_valid() || !entity.has_component<raytrail::components::TransformComponent>()) continue;
+							batch->add(std::make_unique<editor::ModifyComponentCommand<raytrail::components::TransformComponent>>(
+								entity, start, entity.get_component<raytrail::components::TransformComponent>()));
 						}
 						if (!batch->empty()) command_history.AddCommand(std::move(batch));
 						start_states.clear();
@@ -440,15 +440,15 @@ namespace editor {
 					const Ray ray = mouse_ray({ viewportPos.x, viewportPos.y }, cam_transform, camera);
 
 					float closest_dist = FLT_MAX;
-					me::entity::entity_id hit_entity = me::entity::null;
-					auto& reg = me::get_registry();
+					raytrail::entity::entity_id hit_entity = raytrail::entity::null;
+					auto& reg = raytrail::get_registry();
 
-					for (auto [e, t] : reg.view<me::components::TransformComponent>()) {
-						bool is_clickable = reg.try_get_component<me::components::Shape3DComponent>(e) ||
-							reg.try_get_component<me::components::Model3DComponent>(e) ||
-							reg.try_get_component<me::components::LightComponent>(e) ||
-							reg.try_get_component<me::components::DirectionalLightComponent>(e) ||
-							reg.try_get_component<me::components::CameraComponent>(e);
+					for (auto [e, t] : reg.view<raytrail::components::TransformComponent>()) {
+						bool is_clickable = reg.try_get_component<raytrail::components::Shape3DComponent>(e) ||
+							reg.try_get_component<raytrail::components::Model3DComponent>(e) ||
+							reg.try_get_component<raytrail::components::LightComponent>(e) ||
+							reg.try_get_component<raytrail::components::DirectionalLightComponent>(e) ||
+							reg.try_get_component<raytrail::components::CameraComponent>(e);
 
 						if (is_clickable) {
 							Vector3 world_pos = { t.model_matrix.m12, t.model_matrix.m13, t.model_matrix.m14 };
@@ -473,10 +473,10 @@ namespace editor {
 					// removes it (clicking empty space then keeps the selection).
 					const ImGuiIO& io = ImGui::GetIO();
 					if (io.KeyCtrl || io.KeyShift) {
-						if (hit_entity != me::entity::null)
-							me::get_event_bus().publish<me::events::EntitySelectedEvent>(hit_entity, true);
+						if (hit_entity != raytrail::entity::null)
+							raytrail::get_event_bus().publish<raytrail::events::EntitySelectedEvent>(hit_entity, true);
 					} else {
-						me::get_event_bus().publish<me::events::EntitySelectedEvent>(hit_entity);
+						raytrail::get_event_bus().publish<raytrail::events::EntitySelectedEvent>(hit_entity);
 					}
 				}
 			}
@@ -496,7 +496,7 @@ namespace editor {
 					path_inspector->pick(rel_mouse.x / m_Bounds.x, rel_mouse.y / m_Bounds.y);
 				} else {
 					const Ray ray = mouse_ray({ viewportPos.x, viewportPos.y }, cam_transform, camera);
-					raytracer->focus_on_ray(me::get_registry(), ray.position, ray.direction);
+					raytracer->focus_on_ray(raytrail::get_registry(), ray.position, ray.direction);
 				}
 			}
 		}

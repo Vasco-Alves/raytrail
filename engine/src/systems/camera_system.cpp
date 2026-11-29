@@ -1,18 +1,18 @@
 #include <cmath>
 #include <algorithm>
 
-#include "mini-engine-raylib/core/engine.hpp"
-#include "mini-engine-raylib/input/input.hpp"
-#include "mini-engine-raylib/systems/camera_system.hpp"
-#include "mini-engine-raylib/ecs/components.hpp"
+#include "raytrail/core/engine.hpp"
+#include "raytrail/input/input.hpp"
+#include "raytrail/systems/camera_system.hpp"
+#include "raytrail/ecs/components.hpp"
 
-#include <mini-ecs/registry.hpp>
+#include <raytrail/ecs/ecs.hpp>
 
-namespace me::camera {
+namespace raytrail::camera {
 
-	void update_editor_camera(me::components::TransformComponent& t, me::components::CameraComponent& cam, float dt) {
-		t.rotation.y -= me::input::axis_value("LookX") * cam.mouse_sens;	// Horizontal mouse turns Y axis (Yaw)
-		t.rotation.x -= me::input::axis_value("LookY") * cam.mouse_sens;	// Vertical mouse turns X axis (Pitch)
+	void update_editor_camera(raytrail::components::TransformComponent& t, raytrail::components::CameraComponent& cam, float dt) {
+		t.rotation.y -= raytrail::input::axis_value("LookX") * cam.mouse_sens;	// Horizontal mouse turns Y axis (Yaw)
+		t.rotation.x -= raytrail::input::axis_value("LookY") * cam.mouse_sens;	// Vertical mouse turns X axis (Pitch)
 		t.rotation.x = std::clamp(t.rotation.x, -89.0f, 89.0f);				// Clamp the X axis so you don't do backflips
 
 		float yaw_rad = t.rotation.y * (PI / 180.0f);
@@ -27,9 +27,9 @@ namespace me::camera {
 		float right_x = std::cos(yaw_rad);
 		float right_z = -std::sin(yaw_rad);
 
-		float move_forward = -me::input::axis_value("MoveZ");
-		float move_strafe = -me::input::axis_value("MoveX");
-		float move_up = me::input::axis_value("MoveY");
+		float move_forward = -raytrail::input::axis_value("MoveZ");
+		float move_strafe = -raytrail::input::axis_value("MoveX");
+		float move_up = raytrail::input::axis_value("MoveY");
 
 		// Speed modifiers: Shift = sprint, Ctrl = precision placement.
 		float speed = cam.move_speed;
@@ -46,9 +46,9 @@ namespace me::camera {
 	}
 
 	void update_free_fly(float dt) {
-		auto& reg = me::get_registry();
+		auto& reg = raytrail::get_registry();
 
-		for (auto [e, cam, t] : reg.view<me::components::CameraComponent, me::components::TransformComponent>()) {
+		for (auto [e, cam, t] : reg.view<raytrail::components::CameraComponent, raytrail::components::TransformComponent>()) {
 			(void)e;
 			if (!cam.active) continue;
 
@@ -57,9 +57,9 @@ namespace me::camera {
 		}
 	}
 
-	void look_at(me::entity::entity_id cam_ent, float target_x, float target_y, float target_z) {
-		auto& reg = me::get_registry();
-		auto* t = reg.try_get_component<me::components::TransformComponent>(cam_ent);
+	void look_at(raytrail::entity::entity_id cam_ent, float target_x, float target_y, float target_z) {
+		auto& reg = raytrail::get_registry();
+		auto* t = reg.try_get_component<raytrail::components::TransformComponent>(cam_ent);
 
 		if (!t) return;
 
@@ -72,10 +72,10 @@ namespace me::camera {
 		t->rotation.x = std::atan2(dy, horiz_dist) * (180.0f / PI);
 	}
 
-	void orbit_editor_camera(me::components::TransformComponent& t, me::components::CameraComponent& cam, const Vector3& orbit_target, float dt) {
+	void orbit_editor_camera(raytrail::components::TransformComponent& t, raytrail::components::CameraComponent& cam, const Vector3& orbit_target, float dt) {
 		// Rotate yaw/pitch from mouse delta
-		t.rotation.y -= me::input::axis_value("LookX") * cam.mouse_sens;
-		t.rotation.x -= me::input::axis_value("LookY") * cam.mouse_sens;
+		t.rotation.y -= raytrail::input::axis_value("LookX") * cam.mouse_sens;
+		t.rotation.x -= raytrail::input::axis_value("LookY") * cam.mouse_sens;
 		t.rotation.x = std::clamp(t.rotation.x, -89.0f, 89.0f);
 
 		float yaw_rad = t.rotation.y * (PI / 180.0f);

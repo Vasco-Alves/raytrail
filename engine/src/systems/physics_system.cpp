@@ -1,10 +1,10 @@
-#include "mini-engine-raylib/systems/physics_system.hpp"
+#include "raytrail/systems/physics_system.hpp"
 
-#include <mini-ecs/registry.hpp>
-#include "mini-engine-raylib/core/engine.hpp"
-#include "mini-engine-raylib/core/logger.hpp"
-#include "mini-engine-raylib/ecs/components.hpp"
-#include "mini-engine-raylib/ecs/physics_components.hpp"
+#include <raytrail/ecs/ecs.hpp>
+#include "raytrail/core/engine.hpp"
+#include "raytrail/core/logger.hpp"
+#include "raytrail/ecs/components.hpp"
+#include "raytrail/ecs/physics_components.hpp"
 
 #include <raymath.h>
 #include <algorithm>
@@ -35,7 +35,7 @@
 
 JPH_SUPPRESS_WARNINGS
 
-namespace me::physics {
+namespace raytrail::physics {
 
 	// ==========================================
 	// JOLT BOILERPLATE & CONFIGURATION
@@ -47,12 +47,12 @@ namespace me::physics {
 		char buffer[1024];
 		vsnprintf(buffer, sizeof(buffer), inFMT, list);
 		va_end(list);
-		me::logger::info("[JOLT] " + std::string(buffer));
+		raytrail::logger::info("[JOLT] " + std::string(buffer));
 	}
 
 #ifdef JPH_ENABLE_ASSERTS
 	static bool AssertFailedImpl(const char* inExpression, const char* inMessage, const char* inFile, uint32_t inLine) {
-		me::logger::error("[JOLT ASSERT] " + std::string(inFile) + ":" + std::to_string(inLine) + " " + inExpression + " " + (inMessage ? inMessage : ""));
+		raytrail::logger::error("[JOLT ASSERT] " + std::string(inFile) + ":" + std::to_string(inLine) + " " + inExpression + " " + (inMessage ? inMessage : ""));
 		return false;
 	}
 #endif
@@ -126,8 +126,8 @@ namespace me::physics {
 			std::lock_guard<std::mutex> lock(m_Mutex);
 			PairRecord& rec = m_Pairs[pair_key(body1.GetID(), body2.GetID())];
 			if (rec.touch_count++ == 0) {
-				rec.a = static_cast<me::entity::entity_id>(body1.GetUserData());
-				rec.b = static_cast<me::entity::entity_id>(body2.GetUserData());
+				rec.a = static_cast<raytrail::entity::entity_id>(body1.GetUserData());
+				rec.b = static_cast<raytrail::entity::entity_id>(body2.GetUserData());
 				m_Events.push_back({ rec.a, rec.b, true });
 			}
 		}
@@ -180,8 +180,8 @@ namespace me::physics {
 		}
 
 		struct PairRecord {
-			me::entity::entity_id a = me::entity::null;
-			me::entity::entity_id b = me::entity::null;
+			raytrail::entity::entity_id a = raytrail::entity::null;
+			raytrail::entity::entity_id b = raytrail::entity::null;
 			int touch_count = 0;
 		};
 
@@ -210,7 +210,7 @@ namespace me::physics {
 			JPH::Factory::sInstance = new JPH::Factory();
 		JPH::RegisterTypes();
 
-		me::logger::info("Jolt Physics Core Initialized");
+		raytrail::logger::info("Jolt Physics Core Initialized");
 	}
 
 	void shutdown() {
@@ -225,12 +225,12 @@ namespace me::physics {
 
 	// Creates and registers the Jolt body for one entity. Requires a Transform and a
 	// collider next to the RigidBody; quietly skips the entity otherwise.
-	static bool create_body(me::Registry& registry, me::entity::entity_id e, me::components::RigidBodyComponent& rb) {
-		auto* transform = registry.try_get_component<me::components::TransformComponent>(e);
+	static bool create_body(raytrail::Registry& registry, raytrail::entity::entity_id e, raytrail::components::RigidBodyComponent& rb) {
+		auto* transform = registry.try_get_component<raytrail::components::TransformComponent>(e);
 
 		// Extract collider types
-		auto* box_col = registry.try_get_component<me::components::BoxColliderComponent>(e);
-		auto* sphere_col = registry.try_get_component<me::components::SphereColliderComponent>(e);
+		auto* box_col = registry.try_get_component<raytrail::components::BoxColliderComponent>(e);
+		auto* sphere_col = registry.try_get_component<raytrail::components::SphereColliderComponent>(e);
 
 		if (!transform || (!box_col && !sphere_col)) return false;
 
@@ -244,7 +244,7 @@ namespace me::physics {
 			float ext_z = std::abs(box_col->half_extents.z * transform->scale.z);
 
 			if (ext_x <= 0.001f || ext_y <= 0.001f || ext_z <= 0.001f) {
-				me::logger::warn("Skipping Box Entity " + std::to_string(e) + " - Physics Colliders cannot have a thickness of zero!");
+				raytrail::logger::warn("Skipping Box Entity " + std::to_string(e) + " - Physics Colliders cannot have a thickness of zero!");
 				return false;
 			}
 
@@ -252,7 +252,7 @@ namespace me::physics {
 			JPH::ShapeSettings::ShapeResult shape_result = shape_settings.Create();
 
 			if (!shape_result.IsValid()) {
-				me::logger::error("Jolt failed to create box shape for Entity " + std::to_string(e));
+				raytrail::logger::error("Jolt failed to create box shape for Entity " + std::to_string(e));
 				return false;
 			}
 			shape = shape_result.Get();
@@ -263,7 +263,7 @@ namespace me::physics {
 			float scaled_radius = std::abs(sphere_col->radius * transform->scale.x);
 
 			if (scaled_radius <= 0.001f) {
-				me::logger::warn("Skipping Sphere Entity " + std::to_string(e) + " - Radius cannot be zero!");
+				raytrail::logger::warn("Skipping Sphere Entity " + std::to_string(e) + " - Radius cannot be zero!");
 				return false;
 			}
 
@@ -271,7 +271,7 @@ namespace me::physics {
 			JPH::ShapeSettings::ShapeResult shape_result = shape_settings.Create();
 
 			if (!shape_result.IsValid()) {
-				me::logger::error("Jolt failed to create sphere shape for Entity " + std::to_string(e));
+				raytrail::logger::error("Jolt failed to create sphere shape for Entity " + std::to_string(e));
 				return false;
 			}
 			shape = shape_result.Get();
@@ -287,10 +287,10 @@ namespace me::physics {
 		JPH::RVec3 position(transform->position.x, transform->position.y, transform->position.z);
 		JPH::Quat rotation(ray_quat.x, ray_quat.y, ray_quat.z, ray_quat.w);
 
-		JPH::ObjectLayer layer = (rb.type == me::components::RigidBodyType::Static) ? Layers::NON_MOVING : Layers::MOVING;
+		JPH::ObjectLayer layer = (rb.type == raytrail::components::RigidBodyType::Static) ? Layers::NON_MOVING : Layers::MOVING;
 		JPH::EMotionType motion_type = JPH::EMotionType::Dynamic;
-		if (rb.type == me::components::RigidBodyType::Static) motion_type = JPH::EMotionType::Static;
-		if (rb.type == me::components::RigidBodyType::Kinematic) motion_type = JPH::EMotionType::Kinematic;
+		if (rb.type == raytrail::components::RigidBodyType::Static) motion_type = JPH::EMotionType::Static;
+		if (rb.type == raytrail::components::RigidBodyType::Kinematic) motion_type = JPH::EMotionType::Kinematic;
 
 		JPH::BodyCreationSettings body_settings(shape, position, rotation, motion_type, layer);
 		body_settings.mRestitution = rb.bounciness;
@@ -319,7 +319,7 @@ namespace me::physics {
 
 		JPH::Body* body = body_interface.CreateBody(body_settings);
 		if (body == nullptr) {
-			me::logger::error("Jolt returned a null body for Entity " + std::to_string(e));
+			raytrail::logger::error("Jolt returned a null body for Entity " + std::to_string(e));
 			return false;
 		}
 
@@ -332,7 +332,7 @@ namespace me::physics {
 	// PLAY / STOP LIFECYCLE
 	// ==========================================
 
-	void on_play(me::Registry& registry) {
+	void on_play(raytrail::Registry& registry) {
 		s_TempAllocator = new JPH::TempAllocatorImpl(10 * 1024 * 1024);
 		s_JobSystem = new JPH::JobSystemThreadPool(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, -1);
 
@@ -346,25 +346,25 @@ namespace me::physics {
 		s_ContactCollector = new ContactEventCollector();
 		s_PhysicsSystem->SetContactListener(s_ContactCollector);
 
-		for (auto [e, rb] : registry.view<me::components::RigidBodyComponent>())
+		for (auto [e, rb] : registry.view<raytrail::components::RigidBodyComponent>())
 			create_body(registry, e, rb);
 
 		s_PhysicsSystem->OptimizeBroadPhase();
 	}
 
-	void add_body(me::Registry& registry, me::entity::entity_id e) {
+	void add_body(raytrail::Registry& registry, raytrail::entity::entity_id e) {
 		if (!s_PhysicsSystem) return; // not simulating — the next on_play picks the entity up
 
-		auto* rb = registry.try_get_component<me::components::RigidBodyComponent>(e);
+		auto* rb = registry.try_get_component<raytrail::components::RigidBodyComponent>(e);
 		if (!rb || rb->runtime_body_id != 0xFFFFFFFF) return; // no RigidBody, or already live
 
 		create_body(registry, e, *rb);
 	}
 
-	void remove_body(me::Registry& registry, me::entity::entity_id e) {
+	void remove_body(raytrail::Registry& registry, raytrail::entity::entity_id e) {
 		if (!s_PhysicsSystem) return; // on_stop destroys the whole physics world anyway
 
-		auto* rb = registry.try_get_component<me::components::RigidBodyComponent>(e);
+		auto* rb = registry.try_get_component<raytrail::components::RigidBodyComponent>(e);
 		if (!rb || rb->runtime_body_id == 0xFFFFFFFF) return;
 
 		JPH::BodyInterface& body_interface = s_PhysicsSystem->GetBodyInterface();
@@ -388,7 +388,7 @@ namespace me::physics {
 		delete s_TempAllocator; s_TempAllocator = nullptr;
 	}
 
-	void update(me::Registry& registry, float dt) {
+	void update(raytrail::Registry& registry, float dt) {
 		if (!s_PhysicsSystem) return;
 
 		// Skip physics step if dt is zero
@@ -406,9 +406,9 @@ namespace me::physics {
 
 		JPH::BodyInterface& body_interface = s_PhysicsSystem->GetBodyInterface();
 
-		for (auto [e, rb, transform] : registry.view<me::components::RigidBodyComponent, me::components::TransformComponent>()) {
+		for (auto [e, rb, transform] : registry.view<raytrail::components::RigidBodyComponent, raytrail::components::TransformComponent>()) {
 			(void)e;
-			if (rb.type != me::components::RigidBodyType::Static && rb.runtime_body_id != 0xFFFFFFFF) {
+			if (rb.type != raytrail::components::RigidBodyType::Static && rb.runtime_body_id != 0xFFFFFFFF) {
 				JPH::BodyID id(rb.runtime_body_id);
 
 				if (!body_interface.IsAdded(id)) continue;
@@ -427,18 +427,18 @@ namespace me::physics {
 		}
 	}
 
-	void draw_debug(me::Registry& registry) {
-		for (auto [e, rb, transform] : registry.view<me::components::RigidBodyComponent, me::components::TransformComponent>()) {
-			auto* box_col = registry.try_get_component<me::components::BoxColliderComponent>(e);
-			auto* sphere_col = registry.try_get_component<me::components::SphereColliderComponent>(e);
+	void draw_debug(raytrail::Registry& registry) {
+		for (auto [e, rb, transform] : registry.view<raytrail::components::RigidBodyComponent, raytrail::components::TransformComponent>()) {
+			auto* box_col = registry.try_get_component<raytrail::components::BoxColliderComponent>(e);
+			auto* sphere_col = registry.try_get_component<raytrail::components::SphereColliderComponent>(e);
 
 			if (box_col || sphere_col) {
 				::Color wire_color = { 0, 228, 48, 255 }; // Green (Dynamic)
 
-				if (rb.type == me::components::RigidBodyType::Static)
+				if (rb.type == raytrail::components::RigidBodyType::Static)
 					wire_color = { 230, 41, 55, 255 }; // Red (Static)
 
-				if (rb.type == me::components::RigidBodyType::Kinematic)
+				if (rb.type == raytrail::components::RigidBodyType::Kinematic)
 					wire_color = { 0, 121, 241, 255 }; // Blue (Kinematic)
 
 				rlPushMatrix();
@@ -463,11 +463,11 @@ namespace me::physics {
 		}
 	}
 
-	void set_linear_velocity(me::entity::entity_id e, float x, float y, float z) {
+	void set_linear_velocity(raytrail::entity::entity_id e, float x, float y, float z) {
 		if (!s_PhysicsSystem) return;
 
-		auto& reg = me::get_registry();
-		auto* rb = reg.try_get_component<me::components::RigidBodyComponent>(e);
+		auto& reg = raytrail::get_registry();
+		auto* rb = reg.try_get_component<raytrail::components::RigidBodyComponent>(e);
 
 		// Make sure the entity actually has a rigid body that was spawned by Jolt
 		if (rb && rb->runtime_body_id != 0xFFFFFFFF) {
@@ -482,12 +482,12 @@ namespace me::physics {
 		}
 	}
 
-	void set_local_linear_velocity(me::entity::entity_id e, float x, float y, float z) {
+	void set_local_linear_velocity(raytrail::entity::entity_id e, float x, float y, float z) {
 		if (!s_PhysicsSystem) return;
 
-		auto& reg = me::get_registry();
-		auto* rb = reg.try_get_component<me::components::RigidBodyComponent>(e);
-		auto* t = reg.try_get_component<me::components::TransformComponent>(e);
+		auto& reg = raytrail::get_registry();
+		auto* rb = reg.try_get_component<raytrail::components::RigidBodyComponent>(e);
+		auto* t = reg.try_get_component<raytrail::components::TransformComponent>(e);
 
 		if (rb && t && rb->runtime_body_id != 0xFFFFFFFF) {
 			JPH::BodyInterface& body_interface = s_PhysicsSystem->GetBodyInterface();
@@ -518,11 +518,11 @@ namespace me::physics {
 
 	// Looks up an entity's live Jolt body; returns an invalid id when the entity has no
 	// RigidBody, the body was never created, or the simulation isn't running.
-	static JPH::BodyID find_body(me::entity::entity_id e) {
+	static JPH::BodyID find_body(raytrail::entity::entity_id e) {
 		if (!s_PhysicsSystem) return JPH::BodyID();
 
-		auto& reg = me::get_registry();
-		auto* rb = reg.try_get_component<me::components::RigidBodyComponent>(e);
+		auto& reg = raytrail::get_registry();
+		auto* rb = reg.try_get_component<raytrail::components::RigidBodyComponent>(e);
 		if (!rb || rb->runtime_body_id == 0xFFFFFFFF) return JPH::BodyID();
 
 		JPH::BodyID id(rb->runtime_body_id);
@@ -530,7 +530,7 @@ namespace me::physics {
 		return id;
 	}
 
-	Vector3 get_linear_velocity(me::entity::entity_id e) {
+	Vector3 get_linear_velocity(raytrail::entity::entity_id e) {
 		JPH::BodyID id = find_body(e);
 		if (id.IsInvalid()) return { 0.0f, 0.0f, 0.0f };
 
@@ -538,7 +538,7 @@ namespace me::physics {
 		return { v.GetX(), v.GetY(), v.GetZ() };
 	}
 
-	void set_angular_velocity(me::entity::entity_id e, float x, float y, float z) {
+	void set_angular_velocity(raytrail::entity::entity_id e, float x, float y, float z) {
 		JPH::BodyID id = find_body(e);
 		if (id.IsInvalid()) return;
 
@@ -547,7 +547,7 @@ namespace me::physics {
 		body_interface.SetAngularVelocity(id, JPH::Vec3(x, y, z));
 	}
 
-	void apply_impulse(me::entity::entity_id e, float x, float y, float z) {
+	void apply_impulse(raytrail::entity::entity_id e, float x, float y, float z) {
 		JPH::BodyID id = find_body(e);
 		if (id.IsInvalid()) return;
 
@@ -555,13 +555,13 @@ namespace me::physics {
 		s_PhysicsSystem->GetBodyInterface().AddImpulse(id, JPH::Vec3(x, y, z));
 	}
 
-	void teleport_body(me::entity::entity_id e, float x, float y, float z) {
+	void teleport_body(raytrail::entity::entity_id e, float x, float y, float z) {
 		JPH::BodyID id = find_body(e);
 		if (id.IsInvalid()) return;
 
 		// Static bodies must not be activated (Jolt asserts); they can still be moved.
-		auto* rb = me::get_registry().try_get_component<me::components::RigidBodyComponent>(e);
-		const bool is_static = rb && rb->type == me::components::RigidBodyType::Static;
+		auto* rb = raytrail::get_registry().try_get_component<raytrail::components::RigidBodyComponent>(e);
+		const bool is_static = rb && rb->type == raytrail::components::RigidBodyType::Static;
 
 		s_PhysicsSystem->GetBodyInterface().SetPosition(id, JPH::RVec3(x, y, z),
 			is_static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
@@ -592,11 +592,11 @@ namespace me::physics {
 		JPH::BodyLockRead lock(s_PhysicsSystem->GetBodyLockInterface(), result.mBodyID);
 		if (lock.Succeeded()) {
 			const JPH::Body& body = lock.GetBody();
-			out.entity = static_cast<me::entity::entity_id>(body.GetUserData());
+			out.entity = static_cast<raytrail::entity::entity_id>(body.GetUserData());
 			JPH::Vec3 n = body.GetWorldSpaceSurfaceNormal(result.mSubShapeID2, p);
 			out.normal = { n.GetX(), n.GetY(), n.GetZ() };
 		}
 		return out;
 	}
 
-} // namespace me::physics
+} // namespace raytrail::physics

@@ -3,12 +3,11 @@
 #include <raylib.h>
 #include <string>
 #include <vector>
-#include <mini-ecs/registry.hpp>
-#include <mini-ecs/entity.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
+#include <raytrail/ecs/ecs.hpp>
+#include <raytrail/ecs/components.hpp>
 #include "editor/core/icommands.hpp"
 
-namespace me::systems { class RaytracerSystem; }
+namespace raytrail::systems { class RaytracerSystem; }
 namespace editor { class PathInspectorPanel; }
 
 namespace editor {
@@ -22,18 +21,18 @@ namespace editor {
 		void end_render();
 
 		void on_imgui_render(
-			me::components::TransformComponent& cam_transform,
-			me::components::CameraComponent& camera,
-			me::Entity selected_entity,      // the active entity: carries the gizmo
+			raytrail::components::TransformComponent& cam_transform,
+			raytrail::components::CameraComponent& camera,
+			raytrail::Entity selected_entity,      // the active entity: carries the gizmo
 			// What a gizmo drag moves: the selected entities with no selected
 			// ancestor (SceneHierarchyPanel::selection_roots).
-			const std::vector<me::entity::entity_id>& selection_roots,
+			const std::vector<raytrail::entity::entity_id>& selection_roots,
 			int gizmo_type,
 			editor::CommandHistory& command_history,
 			Texture2D* raytraced_texture,
 			bool is_render_mode,
 			bool is_play_mode,
-			me::systems::RaytracerSystem* raytracer,
+			raytrail::systems::RaytracerSystem* raytracer,
 			// Render mode: picks pixels and draws their path over the image.
 			PathInspectorPanel* path_inspector = nullptr
 		);
@@ -46,8 +45,8 @@ namespace editor {
 	private:
 		// The ray under the mouse, from the editor camera through the viewport
 		// whose top-left corner is `viewport_pos` (screen space).
-		Ray mouse_ray(Vector2 viewport_pos, const me::components::TransformComponent& cam_transform,
-			const me::components::CameraComponent& camera) const;
+		Ray mouse_ray(Vector2 viewport_pos, const raytrail::components::TransformComponent& cam_transform,
+			const raytrail::components::CameraComponent& camera) const;
 		// A Content Browser item dropped on the viewport (Edit mode): models are
 		// placed where the mouse points, scripts attach to the object under it.
 		void handle_asset_drop(const std::string& vfs_path, const Ray& ray, editor::CommandHistory& command_history);

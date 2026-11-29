@@ -1,15 +1,15 @@
-#include "mini-engine-raylib/audio/audio.hpp"
+#include "raytrail/audio/audio.hpp"
 #include <unordered_map>
 #include <string>
 #include <cstdint>
 #include <utility>
 #include <filesystem>
 #include <raylib.h>
-#include "mini-engine-raylib/core/vfs.hpp"
+#include "raytrail/core/vfs.hpp"
 
 namespace fs = std::filesystem;
 
-namespace me::audio {
+namespace raytrail::audio {
 
 	namespace {
 		bool s_device_ready = false;
@@ -101,7 +101,7 @@ namespace me::audio {
 		auto it = s_sound_by_path.find(key);
 		if (it == s_sound_by_path.end()) {
 
-			std::string physical_path = me::vfs::resolve(key);
+			std::string physical_path = raytrail::vfs::resolve(key);
 			::Sound s = LoadSound(physical_path.c_str());
 
 			if (s.stream.buffer == nullptr && s.frameCount == 0) return out;
@@ -166,7 +166,7 @@ namespace me::audio {
 		auto it = s_music_by_path.find(key);
 		if (it == s_music_by_path.end()) {
 
-			std::string physical_path = me::vfs::resolve(key);
+			std::string physical_path = raytrail::vfs::resolve(key);
 			::Music m = LoadMusicStream(physical_path.c_str());
 
 			MusicRec rec{ m, 1, false };
@@ -232,4 +232,4 @@ namespace me::audio {
 		}
 	}
 
-} // namespace me::audio
+} // namespace raytrail::audio

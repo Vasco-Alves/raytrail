@@ -4,18 +4,18 @@
 // that the sky, surfaces, light samples and shadow rays are where they should
 // be, and that inspecting is deterministic. No window, no GPU.
 
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/systems/raytracer_system.hpp>
-#include <mini-engine-raylib/systems/transform_system.hpp>
-#include <mini-ecs/registry.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/systems/raytracer_system.hpp>
+#include <raytrail/systems/transform_system.hpp>
+#include <raytrail/ecs/ecs.hpp>
 
 #include <cmath>
 #include <cstdio>
 
-using namespace me::components;
-using me::raytracing::PathRecord;
-using me::raytracing::PathVertex;
-using me::raytracing::ShadowSample;
+using namespace raytrail::components;
+using raytrail::raytracing::PathRecord;
+using raytrail::raytracing::PathVertex;
+using raytrail::raytracing::ShadowSample;
 
 namespace {
 
@@ -33,8 +33,8 @@ namespace {
 		return close(a.x, b.x) && close(a.y, b.y) && close(a.z, b.z);
 	}
 
-	me::entity::entity_id add_shape(me::Registry& reg, Shape3DComponent::Type type, Vector3 position, Vector3 scale,
-		me::Color color, float roughness, float metallic, float emission = 0.0f) {
+	raytrail::entity::entity_id add_shape(raytrail::Registry& reg, Shape3DComponent::Type type, Vector3 position, Vector3 scale,
+		raytrail::Color color, float roughness, float metallic, float emission = 0.0f) {
 		auto e = reg.create_entity();
 		TransformComponent t;
 		t.position = position;
@@ -69,14 +69,14 @@ namespace {
 int main() {
 	std::printf("[path_record] running...\n");
 
-	// A local registry: the engine's own exists only after me::init (a window).
-	me::Registry reg;
+	// A local registry: the engine's own exists only after raytrail::init (a window).
+	raytrail::Registry reg;
 
 	const auto ground = add_shape(reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 20.0f, 1.0f, 20.0f },
-		me::Color{ 200, 200, 200 }, 1.0f, 0.0f);
+		raytrail::Color{ 200, 200, 200 }, 1.0f, 0.0f);
 	const auto ball = add_shape(reg, Shape3DComponent::Sphere, { 0.0f, 1.0f, 0.0f }, { 1.0f, 1.0f, 1.0f },
-		me::Color{ 230, 180, 90 }, 0.3f, 1.0f);
-	add_shape(reg, Shape3DComponent::Cube, { -2.5f, 0.5f, -1.0f }, { 0.5f, 0.5f, 0.5f }, me::Color{ 255, 200, 120 }, 1.0f, 0.0f, 5.0f);
+		raytrail::Color{ 230, 180, 90 }, 0.3f, 1.0f);
+	add_shape(reg, Shape3DComponent::Cube, { -2.5f, 0.5f, -1.0f }, { 0.5f, 0.5f, 0.5f }, raytrail::Color{ 255, 200, 120 }, 1.0f, 0.0f, 5.0f);
 	{
 		auto lamp = reg.create_entity();
 		TransformComponent t;
@@ -93,9 +93,9 @@ int main() {
 		sun.add_component(st);
 		sun.add_component(DirectionalLightComponent{});
 	}
-	me::systems::transform_update(reg);
+	raytrail::systems::transform_update(reg);
 
-	me::systems::RaytracerSystem rt;
+	raytrail::systems::RaytracerSystem rt;
 	rt.max_bounces = 5;
 	rt.prepare_cpu_scene(reg);
 
@@ -104,7 +104,7 @@ int main() {
 	camera.fov = 50.0f;
 	TransformComponent eye;
 	eye.position = { 0.0f, 2.0f, 6.0f };
-	me::systems::transform_update(reg);
+	raytrail::systems::transform_update(reg);
 
 	const int w = 64, h = 36;
 

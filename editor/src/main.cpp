@@ -1,9 +1,9 @@
 #include "editor/core/editor_app.hpp"
-#include <mini-engine-raylib/core/engine.hpp>
+#include <raytrail/core/engine.hpp>
 
 int main() {
-	me::AppConfig config;
-	config.title = "Mini Engine";
+	raytrail::AppConfig config;
+	config.title = "Raytrail";
 	config.width = 2000;
 	config.height = 1200;
 	config.vsync = false;
@@ -12,7 +12,7 @@ int main() {
 	config.fps_in_title = false;
 
 	editor::EditorApp app;
-	me::run(app, config);
+	raytrail::run(app, config);
 
 	return 0;
 }

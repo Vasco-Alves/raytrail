@@ -1,22 +1,22 @@
-#include "mini-engine-raylib/core/engine.hpp"
+#include "raytrail/core/engine.hpp"
 #include <memory>
 #include <raylib.h>
-#include "mini-engine-raylib/input/input.hpp" 
-#include "mini-engine-raylib/input/input_defaults.hpp"
-#include "mini-engine-raylib/audio/audio.hpp" 
-#include "mini-engine-raylib/assets/assets.hpp"
-#include "mini-engine-raylib/scripting/script_manager.hpp"
-#include "mini-engine-raylib/systems/script_system.hpp"
-#include "mini-engine-raylib/systems/transform_system.hpp"
-#include "mini-engine-raylib/systems/physics_system.hpp"
-#include "mini-engine-raylib/scene/scene_manager.hpp"
-#include <mini-ecs/registry.hpp>
+#include "raytrail/input/input.hpp" 
+#include "raytrail/input/input_defaults.hpp"
+#include "raytrail/audio/audio.hpp" 
+#include "raytrail/assets/assets.hpp"
+#include "raytrail/scripting/script_manager.hpp"
+#include "raytrail/systems/script_system.hpp"
+#include "raytrail/systems/transform_system.hpp"
+#include "raytrail/systems/physics_system.hpp"
+#include "raytrail/scene/scene_manager.hpp"
+#include <raytrail/ecs/ecs.hpp>
 
-#include "mini-engine-raylib/ecs/components.hpp"
-#include "mini-engine-raylib/ecs/audio_components.hpp"
-#include "mini-engine-raylib/ecs/component_registry.hpp"
+#include "raytrail/ecs/components.hpp"
+#include "raytrail/ecs/audio_components.hpp"
+#include "raytrail/ecs/component_registry.hpp"
 
-namespace me {
+namespace raytrail {
 
 	struct EngineState {
 		std::unique_ptr<Registry> registry;
@@ -45,10 +45,10 @@ namespace me {
 			else SetTargetFPS(0);
 		}
 
-		me::input::setup_default_bindings();
-		me::audio::init();
-		me::audio::set_master_volume(0.9f);
-		me::scripting::init();
+		raytrail::input::setup_default_bindings();
+		raytrail::audio::init();
+		raytrail::audio::set_master_volume(0.9f);
+		raytrail::scripting::init();
 
 		s_State.registry = std::make_unique<Registry>();
 
@@ -67,19 +67,19 @@ namespace me {
 		// transforms always run so edit-mode gizmo/inspector edits still rebuild.
 		if (s_State.is_playing) {
 			if (!s_State.is_paused) {
-				me::systems::script_update(dt);
-				me::physics::update(*s_State.registry, dt);
-				me::systems::script_dispatch_collisions();
+				raytrail::systems::script_update(dt);
+				raytrail::physics::update(*s_State.registry, dt);
+				raytrail::systems::script_dispatch_collisions();
 			} else if (s_State.step_frames > 0) {
 				const float fixed_dt = 1.0f / 60.0f;
-				me::systems::script_update(fixed_dt);
-				me::physics::update(*s_State.registry, fixed_dt);
-				me::systems::script_dispatch_collisions();
+				raytrail::systems::script_update(fixed_dt);
+				raytrail::physics::update(*s_State.registry, fixed_dt);
+				raytrail::systems::script_dispatch_collisions();
 				s_State.step_frames--;
 			}
 		}
 
-		me::systems::transform_update();
+		raytrail::systems::transform_update();
 	}
 
 	void run(Application& app, const AppConfig& config) {
@@ -106,7 +106,7 @@ namespace me {
 
 			// -- Update Subsystems & Game --
 			float dt = GetFrameTime();
-			me::input::poll();
+			raytrail::input::poll();
 
 			// Advance the world (scripts -> physics -> transforms) in one shared order.
 			world_update(dt);
@@ -116,7 +116,7 @@ namespace me {
 			// Pump streamed music buffers each frame (one-shot sounds don't need this).
 			// Runs regardless of play state so the inspector's BGM Play/Pause controls
 			// work while editing, not just in play mode.
-			me::audio::update();
+			raytrail::audio::update();
 
 			BeginDrawing();
 			ClearBackground({ 0, 0, 0, 0 });
@@ -126,9 +126,9 @@ namespace me {
 			// ==========================================
 			// 4. PROCESS ECS DEFERRED DELETIONS
 			// ==========================================
-			s_State.registry->process_deletions([&](me::entity::entity_id e) {
+			s_State.registry->process_deletions([&](raytrail::entity::entity_id e) {
 				// Release native (GPU/audio) handles before the entity row is destroyed.
-				me::ecs::release_native_handles(*s_State.registry, e);
+				raytrail::ecs::release_native_handles(*s_State.registry, e);
 				});
 
 			// ==========================================
@@ -138,19 +138,19 @@ namespace me {
 			// mid-iteration over the registry when every entity is replaced. While the
 			// simulation is live the physics world is rebuilt around the new scene;
 			// the new scene's scripts run their start() on the next frame.
-			if (me::scene_manager::has_pending_load()) {
-				if (s_State.is_playing) me::physics::on_stop();
-				me::scene_manager::apply_pending_load();
-				if (s_State.is_playing) me::physics::on_play(*s_State.registry);
+			if (raytrail::scene_manager::has_pending_load()) {
+				if (s_State.is_playing) raytrail::physics::on_stop();
+				raytrail::scene_manager::apply_pending_load();
+				if (s_State.is_playing) raytrail::physics::on_play(*s_State.registry);
 			}
 		}
 
 		app.on_shutdown();
 
 		s_State.registry.reset();
-		me::scripting::shutdown();
-		me::assets::release_all();
-		me::audio::shutdown();
+		raytrail::scripting::shutdown();
+		raytrail::assets::release_all();
+		raytrail::audio::shutdown();
 
 		CloseWindow();
 	}
@@ -166,4 +166,4 @@ namespace me {
 	bool is_paused() { return s_State.is_paused; }
 	void step(int frames) { if (s_State.is_paused) s_State.step_frames = frames; }
 
-} // namespace me
+} // namespace raytrail

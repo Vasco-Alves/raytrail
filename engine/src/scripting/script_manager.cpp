@@ -1,23 +1,22 @@
-#include "mini-engine-raylib/scripting/script_manager.hpp"
+#include "raytrail/scripting/script_manager.hpp"
 #include <iostream>
 #include <optional>
 #include <cstdio>
 #include <cmath>
 #include <algorithm>
-#include "mini-engine-raylib/core/engine.hpp"
-#include "mini-engine-raylib/core/logger.hpp"
-#include "mini-engine-raylib/core/events.hpp"
-#include "mini-engine-raylib/core/time.hpp"
-#include "mini-engine-raylib/ecs/components.hpp"
-#include "mini-engine-raylib/ecs/audio_components.hpp"
-#include "mini-engine-raylib/ecs/component_registry.hpp"
-#include "mini-engine-raylib/scene/scene_manager.hpp"
-#include "mini-engine-raylib/systems/physics_system.hpp"
-#include "mini-engine-raylib/input/input.hpp"
-#include <mini-ecs/registry.hpp>
-#include <mini-ecs/entity.hpp>
+#include "raytrail/core/engine.hpp"
+#include "raytrail/core/logger.hpp"
+#include "raytrail/core/events.hpp"
+#include "raytrail/core/time.hpp"
+#include "raytrail/ecs/components.hpp"
+#include "raytrail/ecs/audio_components.hpp"
+#include "raytrail/ecs/component_registry.hpp"
+#include "raytrail/scene/scene_manager.hpp"
+#include "raytrail/systems/physics_system.hpp"
+#include "raytrail/input/input.hpp"
+#include <raytrail/ecs/ecs.hpp>
 
-namespace me::scripting {
+namespace raytrail::scripting {
 
 	namespace {
 		// Global Lua brain
@@ -44,7 +43,7 @@ namespace me::scripting {
 			}
 
 			// Broadcast the message to whoever is listening
-			me::logger::info("[LUA] " + output);
+			raytrail::logger::info("[LUA] " + output);
 			});
 
 		bind_engine();
@@ -90,110 +89,110 @@ namespace me::scripting {
 			"lerp", [](const Vector3& a, const Vector3& b, float t) { return Vector3Lerp(a, b, t); }
 		);
 
-		s_State->new_usertype<me::Color>("Color",
-			sol::constructors<me::Color(), me::Color(std::uint8_t, std::uint8_t, std::uint8_t), me::Color(std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t)>(),
-			sol::call_constructor, sol::constructors<me::Color(), me::Color(std::uint8_t, std::uint8_t, std::uint8_t), me::Color(std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t)>(),
-			"r", &me::Color::r,
-			"g", &me::Color::g,
-			"b", &me::Color::b,
-			"a", &me::Color::a
+		s_State->new_usertype<raytrail::Color>("Color",
+			sol::constructors<raytrail::Color(), raytrail::Color(std::uint8_t, std::uint8_t, std::uint8_t), raytrail::Color(std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t)>(),
+			sol::call_constructor, sol::constructors<raytrail::Color(), raytrail::Color(std::uint8_t, std::uint8_t, std::uint8_t), raytrail::Color(std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t)>(),
+			"r", &raytrail::Color::r,
+			"g", &raytrail::Color::g,
+			"b", &raytrail::Color::b,
+			"a", &raytrail::Color::a
 		);
 
 		// ===================================================================
 		// 2. COMPONENT BINDINGS
 		// ===================================================================
-		s_State->new_usertype<me::components::TransformComponent>("TransformComponent",
+		s_State->new_usertype<raytrail::components::TransformComponent>("TransformComponent",
 			// Allow Lua to create new Transforms
-			sol::constructors<me::components::TransformComponent()>(),
+			sol::constructors<raytrail::components::TransformComponent()>(),
 
 			// Map the C++ Vector3 structs to Lua
-			"position", &me::components::TransformComponent::position,
-			"rotation", &me::components::TransformComponent::rotation,
-			"scale", &me::components::TransformComponent::scale
+			"position", &raytrail::components::TransformComponent::position,
+			"rotation", &raytrail::components::TransformComponent::rotation,
+			"scale", &raytrail::components::TransformComponent::scale
 		);
 
-		s_State->new_usertype<me::components::MaterialComponent>("MaterialComponent",
+		s_State->new_usertype<raytrail::components::MaterialComponent>("MaterialComponent",
 			sol::no_constructor,
-			"albedo", &me::components::MaterialComponent::albedo,
-			"roughness", &me::components::MaterialComponent::roughness,
-			"metallic", &me::components::MaterialComponent::metallic,
-			"emission_power", &me::components::MaterialComponent::emission_power,
-			"transmission", &me::components::MaterialComponent::transmission,
-			"ior", &me::components::MaterialComponent::ior,
-			"tint_strength", &me::components::MaterialComponent::tint_strength
+			"albedo", &raytrail::components::MaterialComponent::albedo,
+			"roughness", &raytrail::components::MaterialComponent::roughness,
+			"metallic", &raytrail::components::MaterialComponent::metallic,
+			"emission_power", &raytrail::components::MaterialComponent::emission_power,
+			"transmission", &raytrail::components::MaterialComponent::transmission,
+			"ior", &raytrail::components::MaterialComponent::ior,
+			"tint_strength", &raytrail::components::MaterialComponent::tint_strength
 		);
 
-		s_State->new_usertype<me::components::LightComponent>("LightComponent",
+		s_State->new_usertype<raytrail::components::LightComponent>("LightComponent",
 			sol::no_constructor,
-			"color", &me::components::LightComponent::color,
-			"intensity", &me::components::LightComponent::intensity,
-			"radius", &me::components::LightComponent::radius
+			"color", &raytrail::components::LightComponent::color,
+			"intensity", &raytrail::components::LightComponent::intensity,
+			"radius", &raytrail::components::LightComponent::radius
 		);
 
-		s_State->new_usertype<me::components::DirectionalLightComponent>("DirectionalLightComponent",
+		s_State->new_usertype<raytrail::components::DirectionalLightComponent>("DirectionalLightComponent",
 			sol::no_constructor,
-			"color", &me::components::DirectionalLightComponent::color,
-			"intensity", &me::components::DirectionalLightComponent::intensity,
-			"angular_radius", &me::components::DirectionalLightComponent::angular_radius
+			"color", &raytrail::components::DirectionalLightComponent::color,
+			"intensity", &raytrail::components::DirectionalLightComponent::intensity,
+			"angular_radius", &raytrail::components::DirectionalLightComponent::angular_radius
 		);
 
-		s_State->new_usertype<me::components::CameraComponent>("CameraComponent",
+		s_State->new_usertype<raytrail::components::CameraComponent>("CameraComponent",
 			sol::no_constructor,
-			"target", &me::components::CameraComponent::target,
-			"up", &me::components::CameraComponent::up,
-			"fov", &me::components::CameraComponent::fov,
-			"active", &me::components::CameraComponent::active
+			"target", &raytrail::components::CameraComponent::target,
+			"up", &raytrail::components::CameraComponent::up,
+			"fov", &raytrail::components::CameraComponent::fov,
+			"active", &raytrail::components::CameraComponent::active
 		);
 
 		// ===================================================================
 		// 3. ENTITY BINDINGS
 		// ===================================================================
-		s_State->new_usertype<me::Entity>("Entity",
+		s_State->new_usertype<raytrail::Entity>("Entity",
 			sol::no_constructor,
-			"is_valid", &me::Entity::is_valid,
-			"destroy", &me::Entity::destroy,
-			"get_id", &me::Entity::get_id,
+			"is_valid", &raytrail::Entity::is_valid,
+			"destroy", &raytrail::Entity::destroy,
+			"get_id", &raytrail::Entity::get_id,
 
-			"get_name", [](me::Entity& e) -> std::string {
+			"get_name", [](raytrail::Entity& e) -> std::string {
 				if (!e.is_valid()) return "";
-				auto* tag = e.try_get_component<me::components::TagComponent>();
+				auto* tag = e.try_get_component<raytrail::components::TagComponent>();
 				return tag ? tag->name : "";
 			},
 
-			"set_name", [](me::Entity& e, const std::string& name) {
+			"set_name", [](raytrail::Entity& e, const std::string& name) {
 				if (!e.is_valid()) return;
-				if (auto* tag = e.try_get_component<me::components::TagComponent>()) tag->name = name;
-				else e.add_component<me::components::TagComponent>({ name });
+				if (auto* tag = e.try_get_component<raytrail::components::TagComponent>()) tag->name = name;
+				else e.add_component<raytrail::components::TagComponent>({ name });
 			},
 
 			// --- component access (nil when the component is missing) ---
 
-			"get_transform", [](me::Entity& e) -> me::components::TransformComponent* {
+			"get_transform", [](raytrail::Entity& e) -> raytrail::components::TransformComponent* {
 				// Dead entities answer nil — that's the documented contract (scripts
 				// hold handles across frames and check them), not an error worth
 				// logging at frame rate.
 				if (!e.is_valid()) return nullptr;
-				return e.try_get_component<me::components::TransformComponent>();
+				return e.try_get_component<raytrail::components::TransformComponent>();
 			},
 
-			"get_material", [](me::Entity& e) -> me::components::MaterialComponent* {
+			"get_material", [](raytrail::Entity& e) -> raytrail::components::MaterialComponent* {
 				if (!e.is_valid()) return nullptr;
-				return e.try_get_component<me::components::MaterialComponent>();
+				return e.try_get_component<raytrail::components::MaterialComponent>();
 			},
 
-			"get_light", [](me::Entity& e) -> me::components::LightComponent* {
+			"get_light", [](raytrail::Entity& e) -> raytrail::components::LightComponent* {
 				if (!e.is_valid()) return nullptr;
-				return e.try_get_component<me::components::LightComponent>();
+				return e.try_get_component<raytrail::components::LightComponent>();
 			},
 
-			"get_directional_light", [](me::Entity& e) -> me::components::DirectionalLightComponent* {
+			"get_directional_light", [](raytrail::Entity& e) -> raytrail::components::DirectionalLightComponent* {
 				if (!e.is_valid()) return nullptr;
-				return e.try_get_component<me::components::DirectionalLightComponent>();
+				return e.try_get_component<raytrail::components::DirectionalLightComponent>();
 			},
 
-			"get_camera", [](me::Entity& e) -> me::components::CameraComponent* {
+			"get_camera", [](raytrail::Entity& e) -> raytrail::components::CameraComponent* {
 				if (!e.is_valid()) return nullptr;
-				return e.try_get_component<me::components::CameraComponent>();
+				return e.try_get_component<raytrail::components::CameraComponent>();
 			},
 
 			// First-person look: aims the entity's Camera from yaw/pitch (degrees)
@@ -201,10 +200,10 @@ namespace me::scripting {
 			// the editor fly-camera, so a player entity with a Camera becomes an FPS
 			// camera in one call per frame. Pitch is clamped to avoid flipping over
 			// the poles. No-op without both a Transform and a Camera.
-			"set_look", [](me::Entity& ent, float yaw_deg, float pitch_deg) {
+			"set_look", [](raytrail::Entity& ent, float yaw_deg, float pitch_deg) {
 				if (!ent.is_valid()) return;
-				auto* t = ent.try_get_component<me::components::TransformComponent>();
-				auto* c = ent.try_get_component<me::components::CameraComponent>();
+				auto* t = ent.try_get_component<raytrail::components::TransformComponent>();
+				auto* c = ent.try_get_component<raytrail::components::CameraComponent>();
 				if (!t || !c) return;
 				pitch_deg = std::clamp(pitch_deg, -89.9f, 89.9f);
 				float yaw = yaw_deg * DEG2RAD;
@@ -231,45 +230,45 @@ namespace me::scripting {
 			// --- physics (all no-ops unless the simulation is running and the
 			//     entity has a RigidBody + collider) ---
 
-			"set_velocity", [](me::Entity& ent, float x, float y, float z) {
+			"set_velocity", [](raytrail::Entity& ent, float x, float y, float z) {
 				if (!ent.is_valid()) return;
-				me::physics::set_linear_velocity(ent.get_id(), x, y, z);
+				raytrail::physics::set_linear_velocity(ent.get_id(), x, y, z);
 			},
 
-			"set_local_velocity", [](me::Entity& ent, float x, float y, float z) {
+			"set_local_velocity", [](raytrail::Entity& ent, float x, float y, float z) {
 				if (!ent.is_valid()) return;
-				me::physics::set_local_linear_velocity(ent.get_id(), x, y, z);
+				raytrail::physics::set_local_linear_velocity(ent.get_id(), x, y, z);
 			},
 
-			"get_velocity", [](me::Entity& ent) -> Vector3 {
+			"get_velocity", [](raytrail::Entity& ent) -> Vector3 {
 				if (!ent.is_valid()) return { 0.0f, 0.0f, 0.0f };
-				return me::physics::get_linear_velocity(ent.get_id());
+				return raytrail::physics::get_linear_velocity(ent.get_id());
 			},
 
-			"apply_impulse", [](me::Entity& ent, float x, float y, float z) {
+			"apply_impulse", [](raytrail::Entity& ent, float x, float y, float z) {
 				if (!ent.is_valid()) return;
-				me::physics::apply_impulse(ent.get_id(), x, y, z);
+				raytrail::physics::apply_impulse(ent.get_id(), x, y, z);
 			},
 
-			"set_angular_velocity", [](me::Entity& ent, float x, float y, float z) {
+			"set_angular_velocity", [](raytrail::Entity& ent, float x, float y, float z) {
 				if (!ent.is_valid()) return;
-				me::physics::set_angular_velocity(ent.get_id(), x, y, z);
+				raytrail::physics::set_angular_velocity(ent.get_id(), x, y, z);
 			},
 
 			// Moves the transform AND the Jolt body (when one exists), so a
 			// physics entity doesn't snap back on the next simulation step.
-			"teleport", [](me::Entity& ent, float x, float y, float z) {
+			"teleport", [](raytrail::Entity& ent, float x, float y, float z) {
 				if (!ent.is_valid()) return;
-				if (auto* t = ent.try_get_component<me::components::TransformComponent>()) {
+				if (auto* t = ent.try_get_component<raytrail::components::TransformComponent>()) {
 					t->position = { x, y, z };
 					t->is_dirty = true;
 				}
-				me::physics::teleport_body(ent.get_id(), x, y, z);
+				raytrail::physics::teleport_body(ent.get_id(), x, y, z);
 			},
 
-			"add_offset", [](me::Entity& ent, float x, float y, float z) {
+			"add_offset", [](raytrail::Entity& ent, float x, float y, float z) {
 				if (!ent.is_valid()) return;
-				auto* t = ent.try_get_component<me::components::TransformComponent>();
+				auto* t = ent.try_get_component<raytrail::components::TransformComponent>();
 				if (t) {
 					t->position.x += x;
 					t->position.y += y;
@@ -279,32 +278,32 @@ namespace me::scripting {
 
 			// --- audio (consumed by the audio system the same frame) ---
 
-			"play_sound", [](me::Entity& ent) {
+			"play_sound", [](raytrail::Entity& ent) {
 				if (!ent.is_valid()) return;
-				auto* audio = ent.try_get_component<me::components::AudioSourceComponent>();
+				auto* audio = ent.try_get_component<raytrail::components::AudioSourceComponent>();
 				if (audio) {
 					audio->trigger_play = true;
 				}
 			},
 
-			"play_music", [](me::Entity& ent) {
+			"play_music", [](raytrail::Entity& ent) {
 				if (!ent.is_valid()) return;
-				if (auto* m = ent.try_get_component<me::components::BackgroundMusicComponent>()) m->trigger_play = true;
+				if (auto* m = ent.try_get_component<raytrail::components::BackgroundMusicComponent>()) m->trigger_play = true;
 			},
 
-			"stop_music", [](me::Entity& ent) {
+			"stop_music", [](raytrail::Entity& ent) {
 				if (!ent.is_valid()) return;
-				if (auto* m = ent.try_get_component<me::components::BackgroundMusicComponent>()) m->trigger_stop = true;
+				if (auto* m = ent.try_get_component<raytrail::components::BackgroundMusicComponent>()) m->trigger_stop = true;
 			},
 
-			"pause_music", [](me::Entity& ent) {
+			"pause_music", [](raytrail::Entity& ent) {
 				if (!ent.is_valid()) return;
-				if (auto* m = ent.try_get_component<me::components::BackgroundMusicComponent>()) m->trigger_pause = true;
+				if (auto* m = ent.try_get_component<raytrail::components::BackgroundMusicComponent>()) m->trigger_pause = true;
 			},
 
-			"resume_music", [](me::Entity& ent) {
+			"resume_music", [](raytrail::Entity& ent) {
 				if (!ent.is_valid()) return;
-				if (auto* m = ent.try_get_component<me::components::BackgroundMusicComponent>()) m->trigger_resume = true;
+				if (auto* m = ent.try_get_component<raytrail::components::BackgroundMusicComponent>()) m->trigger_resume = true;
 			}
 		);
 
@@ -314,9 +313,9 @@ namespace me::scripting {
 		sol::table scene_table = s_State->create_named_table("Scene");
 
 		// First alive entity whose Tag matches, or nil.
-		scene_table.set_function("find", [](const std::string& name) -> std::optional<me::Entity> {
-			auto& reg = me::get_registry();
-			for (auto [e, tag] : reg.view<me::components::TagComponent>()) {
+		scene_table.set_function("find", [](const std::string& name) -> std::optional<raytrail::Entity> {
+			auto& reg = raytrail::get_registry();
+			for (auto [e, tag] : reg.view<raytrail::components::TagComponent>()) {
 				if (tag.name == name && reg.is_alive(e))
 					return reg.get_entity(e);
 			}
@@ -325,10 +324,10 @@ namespace me::scripting {
 
 		// Every alive entity whose Tag matches, as an array-style table.
 		scene_table.set_function("find_all", [](const std::string& name) {
-			auto& reg = me::get_registry();
+			auto& reg = raytrail::get_registry();
 			sol::table result = s_State->create_table();
 			int n = 1;
-			for (auto [e, tag] : reg.view<me::components::TagComponent>()) {
+			for (auto [e, tag] : reg.view<raytrail::components::TagComponent>()) {
 				if (tag.name == name && reg.is_alive(e))
 					result[n++] = reg.get_entity(e);
 			}
@@ -336,11 +335,11 @@ namespace me::scripting {
 		});
 
 		// A fresh empty entity (Tag + Transform), like the editor's Create Entity.
-		scene_table.set_function("create", [](const std::string& name) -> me::Entity {
-			auto& reg = me::get_registry();
+		scene_table.set_function("create", [](const std::string& name) -> raytrail::Entity {
+			auto& reg = raytrail::get_registry();
 			auto e = reg.create_entity();
-			reg.add_component<me::components::TagComponent>(e.get_id(), { name });
-			reg.add_component<me::components::TransformComponent>(e.get_id(), {});
+			reg.add_component<raytrail::components::TagComponent>(e.get_id(), { name });
+			reg.add_component<raytrail::components::TransformComponent>(e.get_id(), {});
 			return e;
 		});
 
@@ -349,33 +348,33 @@ namespace me::scripting {
 		// source's parent but never adopts its children (same rule as the
 		// editor's Duplicate), and becomes physical immediately when the
 		// simulation is running.
-		scene_table.set_function("spawn", [](me::Entity& src) -> std::optional<me::Entity> {
+		scene_table.set_function("spawn", [](raytrail::Entity& src) -> std::optional<raytrail::Entity> {
 			if (!src.is_valid()) {
-				me::logger::error("Scene.spawn: the source entity is invalid");
+				raytrail::logger::error("Scene.spawn: the source entity is invalid");
 				return std::nullopt;
 			}
-			auto& reg = me::get_registry();
+			auto& reg = raytrail::get_registry();
 			auto clone = reg.create_entity();
-			me::ecs::clone_entity(reg, src.get_id(), clone.get_id());
+			raytrail::ecs::clone_entity(reg, src.get_id(), clone.get_id());
 
-			if (auto* t = reg.try_get_component<me::components::TransformComponent>(clone.get_id())) {
+			if (auto* t = reg.try_get_component<raytrail::components::TransformComponent>(clone.get_id())) {
 				t->children.clear();
-				if (t->parent != me::entity::null) {
-					if (auto* p = reg.try_get_component<me::components::TransformComponent>(t->parent))
+				if (t->parent != raytrail::entity::null) {
+					if (auto* p = reg.try_get_component<raytrail::components::TransformComponent>(t->parent))
 						p->add_child(clone.get_id());
 					else
-						t->parent = me::entity::null;
+						t->parent = raytrail::entity::null;
 				}
 				t->is_dirty = true;
 			}
 
-			me::physics::add_body(reg, clone.get_id());
+			raytrail::physics::add_body(reg, clone.get_id());
 			return clone;
 		});
 
 		// Deferred scene switch: applied by the engine at the end of the frame.
 		scene_table.set_function("load", [](const std::string& path) {
-			me::scene_manager::request_load(path);
+			raytrail::scene_manager::request_load(path);
 		});
 
 		// ===================================================================
@@ -387,11 +386,11 @@ namespace me::scripting {
 		// Only sees physics bodies (RigidBody + collider), and only in play mode.
 		physics_table.set_function("raycast",
 			[](const Vector3& origin, const Vector3& direction, sol::optional<float> max_distance) -> sol::object {
-				me::physics::RaycastHit hit = me::physics::raycast(origin, direction, max_distance.value_or(1000.0f));
+				raytrail::physics::RaycastHit hit = raytrail::physics::raycast(origin, direction, max_distance.value_or(1000.0f));
 				if (!hit.hit) return sol::make_object(*s_State, sol::lua_nil);
 
 				sol::table t = s_State->create_table();
-				t["entity"] = me::get_registry().get_entity(hit.entity);
+				t["entity"] = raytrail::get_registry().get_entity(hit.entity);
 				t["point"] = hit.point;
 				t["normal"] = hit.normal;
 				t["distance"] = hit.distance;
@@ -403,17 +402,17 @@ namespace me::scripting {
 		// ===================================================================
 		sol::table input_table = s_State->create_named_table("Input");
 
-		input_table.set_function("action_down", &me::input::action_down);
-		input_table.set_function("action_pressed", &me::input::action_pressed);
-		input_table.set_function("action_released", &me::input::action_released);
-		input_table.set_function("axis_value", &me::input::axis_value);
+		input_table.set_function("action_down", &raytrail::input::action_down);
+		input_table.set_function("action_pressed", &raytrail::input::action_pressed);
+		input_table.set_function("action_released", &raytrail::input::action_released);
+		input_table.set_function("axis_value", &raytrail::input::axis_value);
 
 		// Cursor capture for mouse-look. lock_cursor hides + centers the cursor so
 		// the mouse delta (LookX/LookY) keeps flowing without the pointer leaving
 		// the window — call it when an FPS starts, unlock_cursor for menus/pause.
 		// (The editor force-unlocks on Stop, so a locked cursor can't get stranded.)
-		input_table.set_function("lock_cursor", &me::input::lock_cursor);
-		input_table.set_function("unlock_cursor", &me::input::unlock_cursor);
+		input_table.set_function("lock_cursor", &raytrail::input::lock_cursor);
+		input_table.set_function("unlock_cursor", &raytrail::input::unlock_cursor);
 
 		// ===================================================================
 		// 7. ENGINE BINDINGS
@@ -423,24 +422,24 @@ namespace me::scripting {
 		// Ends the game session. What that means is the front-end's call:
 		// the game runtime closes, the editor stops play mode.
 		engine_table.set_function("quit", []() {
-			me::get_event_bus().publish<me::events::QuitRequestedEvent>();
+			raytrail::get_event_bus().publish<raytrail::events::QuitRequestedEvent>();
 		});
 
 		// Seconds since the application started.
 		engine_table.set_function("time", []() {
-			return me::time::elapsed();
+			return raytrail::time::elapsed();
 		});
 
-		engine_table.set_function("warn", [](const std::string& msg) { me::logger::warn("[LUA] " + msg); });
-		engine_table.set_function("error", [](const std::string& msg) { me::logger::error("[LUA] " + msg); });
+		engine_table.set_function("warn", [](const std::string& msg) { raytrail::logger::warn("[LUA] " + msg); });
+		engine_table.set_function("error", [](const std::string& msg) { raytrail::logger::error("[LUA] " + msg); });
 	}
 
 	sol::state& get_state() {
 		if (!s_State) {
-			me::logger::error("scripting::get_state() called before init() — aborting");
+			raytrail::logger::error("scripting::get_state() called before init() — aborting");
 			std::abort();
 		}
 		return *s_State;
 	}
 
-} // namespace me::scripting
+} // namespace raytrail::scripting

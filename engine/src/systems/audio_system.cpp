@@ -1,32 +1,32 @@
-#include "mini-engine-raylib/systems/audio_system.hpp"
-#include "mini-engine-raylib/ecs/components.hpp"
-#include "mini-engine-raylib/ecs/audio_components.hpp"
-#include "mini-engine-raylib/audio/audio.hpp"
-#include "mini-engine-raylib/core/engine.hpp"
+#include "raytrail/systems/audio_system.hpp"
+#include "raytrail/ecs/components.hpp"
+#include "raytrail/ecs/audio_components.hpp"
+#include "raytrail/audio/audio.hpp"
+#include "raytrail/core/engine.hpp"
 #include <raymath.h>
 #include <algorithm>
 
-namespace me::systems {
+namespace raytrail::systems {
 
-	void audio_update(me::Registry& registry, Vector3 fallback_pos, Vector3 fallback_forward, Vector3 fallback_up) {
+	void audio_update(raytrail::Registry& registry, Vector3 fallback_pos, Vector3 fallback_forward, Vector3 fallback_up) {
 
 		// 1. Setup default listener using the Fallback (Editor Camera)
 		Vector3 listener_pos = fallback_pos;
 		Vector3 listener_right = Vector3Normalize(Vector3CrossProduct(fallback_forward, fallback_up));
 
 		// 2. Check the ECS: Is there an active Game Camera overriding it?
-		me::entity::entity_id listener_id = me::entity::null;
+		raytrail::entity::entity_id listener_id = raytrail::entity::null;
 
-		for (auto [e, listener] : registry.view<me::components::AudioListenerComponent>()) {
+		for (auto [e, listener] : registry.view<raytrail::components::AudioListenerComponent>()) {
 			if (listener.active) {
 				listener_id = e;
 				break;
 			}
 		}
 
-		if (listener_id != me::entity::null) {
-			auto* t = registry.try_get_component<me::components::TransformComponent>(listener_id);
-			auto* c = registry.try_get_component<me::components::CameraComponent>(listener_id);
+		if (listener_id != raytrail::entity::null) {
+			auto* t = registry.try_get_component<raytrail::components::TransformComponent>(listener_id);
+			auto* c = registry.try_get_component<raytrail::components::CameraComponent>(listener_id);
 
 			if (t && c) {
 				// Override with ECS Game Camera
@@ -43,10 +43,10 @@ namespace me::systems {
 		// 3. Loop through all Audio Sources and check for Triggers.
 		// TransformComponent is only needed for spatial sources, so it stays an
 		// optional try_get rather than a required component of the view.
-		for (auto [e, source] : registry.view<me::components::AudioSourceComponent>()) {
+		for (auto [e, source] : registry.view<raytrail::components::AudioSourceComponent>()) {
 
 			// Handle Play On Awake (ONLY if the game is actively playing)
-			if (me::is_playing() && source.play_on_awake && !source.has_played_awake) {
+			if (raytrail::is_playing() && source.play_on_awake && !source.has_played_awake) {
 				source.trigger_play = true;
 				source.has_played_awake = true; // Ensure it only fires once
 			}
@@ -62,7 +62,7 @@ namespace me::systems {
 
 				// 4. Apply Spatial 3D Math using whichever listener_pos/right won
 				if (source.spatial) {
-					auto* source_transform = registry.try_get_component<me::components::TransformComponent>(e);
+					auto* source_transform = registry.try_get_component<raytrail::components::TransformComponent>(e);
 
 					if (source_transform) {
 						Vector3 source_pos = {
@@ -89,17 +89,17 @@ namespace me::systems {
 
 				// 5. Send the calculated math to the Sound Card
 				if (final_volume > 0.001f) {
-					me::audio::play(source.clip, final_volume, source.pitch, final_pan);
+					raytrail::audio::play(source.clip, final_volume, source.pitch, final_pan);
 				}
 			}
 		}
 
 		// 4. Loop through all Music Sources
-		for (auto [e, music] : registry.view<me::components::BackgroundMusicComponent>()) {
+		for (auto [e, music] : registry.view<raytrail::components::BackgroundMusicComponent>()) {
 			(void)e;
 
 			// Handle Play On Awake (only if the game is actively playing)
-			if (me::is_playing() && music.play_on_awake && !music.has_played_awake) {
+			if (raytrail::is_playing() && music.play_on_awake && !music.has_played_awake) {
 				music.trigger_play = true;
 				music.has_played_awake = true;
 			}
@@ -109,24 +109,24 @@ namespace me::systems {
 			// Handle state triggers
 			if (music.trigger_play) {
 				music.trigger_play = false;
-				me::audio::play_music(music.stream, music.loop, music.volume);
+				raytrail::audio::play_music(music.stream, music.loop, music.volume);
 			}
 			if (music.trigger_stop) {
 				music.trigger_stop = false;
-				me::audio::stop_music(music.stream);
+				raytrail::audio::stop_music(music.stream);
 			}
 			if (music.trigger_pause) {
 				music.trigger_pause = false;
-				me::audio::pause_music(music.stream);
+				raytrail::audio::pause_music(music.stream);
 			}
 			if (music.trigger_resume) {
 				music.trigger_resume = false;
-				me::audio::resume_music(music.stream);
+				raytrail::audio::resume_music(music.stream);
 			}
 
 			// Dynamically sync volume in case the Inspector slider is dragged
-			me::audio::set_music_volume(music.stream, music.volume);
+			raytrail::audio::set_music_volume(music.stream, music.volume);
 		}
 	}
 
-} // namespace me::systems
+} // namespace raytrail::systems

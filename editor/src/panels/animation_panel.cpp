@@ -1,7 +1,7 @@
 #include "editor/panels/animation_panel.hpp"
 #include "editor/ui/ui.hpp"
 
-#include <mini-engine-raylib/core/engine.hpp>
+#include <raytrail/core/engine.hpp>
 
 #include <imgui.h>
 #include <algorithm>
@@ -75,9 +75,9 @@ namespace editor {
 		// Capture the camera + lens settings into a key at time t (replacing a
 		// key already sitting at that time instead of stacking a duplicate).
 		void capture_camera_key(SceneAnimation& anim, float t,
-			const me::components::TransformComponent& cam_transform,
-			const me::components::CameraComponent& camera,
-			const me::systems::RaytracerSystem& raytracer) {
+			const raytrail::components::TransformComponent& cam_transform,
+			const raytrail::components::CameraComponent& camera,
+			const raytrail::systems::RaytracerSystem& raytracer) {
 			CameraKeyframe k;
 			k.time = t;
 			k.position = cam_transform.position;
@@ -95,7 +95,7 @@ namespace editor {
 
 		// Capture the current environment (sky + ambient) into a key at time t.
 		void capture_env_key(SceneAnimation& anim, float t,
-			const me::systems::RaytracerSystem& raytracer) {
+			const raytrail::systems::RaytracerSystem& raytracer) {
 			EnvironmentKeyframe k;
 			k.time = t;
 			k.ambient_strength = raytracer.ambient_strength;
@@ -110,9 +110,9 @@ namespace editor {
 		}
 
 		// Capture the tracked component's current state into a key at time t.
-		void capture_entity_key(EntityTrack& tr, float t, me::Registry& reg) {
-			const auto* meta = me::ecs::find(tr.component);
-			if (!meta || tr.entity == me::entity::null || !reg.is_alive(tr.entity)) return;
+		void capture_entity_key(EntityTrack& tr, float t, raytrail::Registry& reg) {
+			const auto* meta = raytrail::ecs::find(tr.component);
+			if (!meta || tr.entity == raytrail::entity::null || !reg.is_alive(tr.entity)) return;
 			if (!meta->has(reg, tr.entity)) return;
 
 			EntityKey k;
@@ -128,16 +128,16 @@ namespace editor {
 	}
 
 	void AnimationPanel::apply(SceneAnimation& anim, float t,
-		me::components::TransformComponent& cam_transform,
-		me::components::CameraComponent& camera,
-		me::systems::RaytracerSystem& raytracer,
+		raytrail::components::TransformComponent& cam_transform,
+		raytrail::components::CameraComponent& camera,
+		raytrail::systems::RaytracerSystem& raytracer,
 		bool in_render_mode) {
 
 		if (!anim.keys.empty())
 			apply_keyframe(anim.evaluate(t), cam_transform, camera, raytracer);
 		if (!anim.env_keys.empty())
 			apply_environment(anim.evaluate_env(t), raytracer);
-		apply_entity_tracks(anim, t, me::get_registry());
+		apply_entity_tracks(anim, t, raytrail::get_registry());
 
 		// The path tracer accumulates against a frozen scene — moving the
 		// playhead restarts the average. Entity tracks change geometry and
@@ -147,16 +147,16 @@ namespace editor {
 			if (anim.entity_tracks.empty()) {
 				raytracer.reset_accumulation();
 			} else {
-				me::world_update(0.0f); // transforms only (not playing)
-				raytracer.reset_accumulation(&me::get_registry());
+				raytrail::world_update(0.0f); // transforms only (not playing)
+				raytracer.reset_accumulation(&raytrail::get_registry());
 			}
 		}
 	}
 
 	void AnimationPanel::update_preview(float dt, SceneAnimation& anim,
-		me::components::TransformComponent& cam_transform,
-		me::components::CameraComponent& camera,
-		me::systems::RaytracerSystem& raytracer,
+		raytrail::components::TransformComponent& cam_transform,
+		raytrail::components::CameraComponent& camera,
+		raytrail::systems::RaytracerSystem& raytracer,
 		bool in_render_mode) {
 		if (!m_Previewing) return;
 		if (!anim.is_renderable()) { m_Previewing = false; return; }
@@ -170,15 +170,15 @@ namespace editor {
 	}
 
 	void AnimationPanel::on_imgui_render(SceneAnimation& anim,
-		me::components::TransformComponent& cam_transform,
-		me::components::CameraComponent& camera,
-		me::systems::RaytracerSystem& raytracer,
-		me::Entity selected_entity,
+		raytrail::components::TransformComponent& cam_transform,
+		raytrail::components::CameraComponent& camera,
+		raytrail::systems::RaytracerSystem& raytracer,
+		raytrail::Entity selected_entity,
 		bool in_render_mode,
 		editor::CommandHistory& history,
 		const std::function<void()>& request_render) {
 
-		auto& reg = me::get_registry();
+		auto& reg = raytrail::get_registry();
 
 		// Pushes an undoable whole-animation edit: copy, mutate, commit.
 		auto undoable = [&](auto&& mutate) {
@@ -240,12 +240,12 @@ namespace editor {
 		if (selected_entity.is_valid()) {
 			std::vector<const char*> present;
 			for (const char* name : kAnimatable) {
-				const auto* meta = me::ecs::find(name);
+				const auto* meta = raytrail::ecs::find(name);
 				if (meta && meta->has(reg, selected_entity.get_id())) present.push_back(name);
 			}
 
 			std::string sel_name = "Entity";
-			if (auto* tag = selected_entity.try_get_component<me::components::TagComponent>())
+			if (auto* tag = selected_entity.try_get_component<raytrail::components::TagComponent>())
 				if (!tag->name.empty()) sel_name = tag->name;
 
 			if (!present.empty()) {
@@ -538,9 +538,9 @@ namespace editor {
 			auto& tr = anim.entity_tracks[ti];
 
 			std::string display = tr.entity_name;
-			bool alive = (tr.entity != me::entity::null) && reg.is_alive(tr.entity);
+			bool alive = (tr.entity != raytrail::entity::null) && reg.is_alive(tr.entity);
 			if (alive) {
-				if (auto* tag = reg.try_get_component<me::components::TagComponent>(tr.entity))
+				if (auto* tag = reg.try_get_component<raytrail::components::TagComponent>(tr.entity))
 					if (!tag->name.empty()) display = tag->name;
 			} else {
 				display += " (missing)";

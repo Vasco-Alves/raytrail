@@ -11,7 +11,7 @@
 //
 //   specular_albedo_lut <repo root>
 
-#include "mini-engine-raylib/render/raytracing_math.hpp"
+#include "raytrail/render/raytracing_math.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-using namespace me::raytracing;
+using namespace raytrail::raytracing;
 
 namespace {
 

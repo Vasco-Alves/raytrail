@@ -1,14 +1,14 @@
 #include "editor/panels/content_browser_panel.hpp"
 #include "editor/ui/ui.hpp"
 #include "editor/utils/file_dialogs.hpp"
-#include <mini-engine-raylib/scene/scene_manager.hpp>
-#include <mini-engine-raylib/core/engine.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/assets/assets.hpp>
-#include <mini-engine-raylib/core/file_system.hpp>
-#include <mini-engine-raylib/core/events.hpp>
-#include <mini-engine-raylib/audio/audio.hpp>
-#include <mini-ecs/registry.hpp>
+#include <raytrail/scene/scene_manager.hpp>
+#include <raytrail/core/engine.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/assets/assets.hpp>
+#include <raytrail/core/file_system.hpp>
+#include <raytrail/core/events.hpp>
+#include <raytrail/audio/audio.hpp>
+#include <raytrail/ecs/ecs.hpp>
 #include <imgui.h>
 #include <imgui_internal.h> // RenderTextEllipsis (tile labels)
 #include <algorithm>
@@ -297,15 +297,15 @@ namespace editor {
 			// changes first, then loads and updates the current-scene path
 			// (loading directly here would leave Ctrl+S pointed at the OLD
 			// scene file and a stale undo history).
-			me::get_event_bus().publish<me::events::SceneOpenRequestEvent>(relative_vfs);
+			raytrail::get_event_bus().publish<raytrail::events::SceneOpenRequestEvent>(relative_vfs);
 
 		} else if (ext == ".glb" || ext == ".obj") {
 			if (on_spawn_model) on_spawn_model(relative_vfs);
 
 		} else if (ext == ".wav" || ext == ".ogg" || ext == ".mp3") {
 			// Preview at full volume, centered in the stereo field.
-			me::audio::SoundId preview_snd = me::audio::load(relative_vfs.c_str());
-			me::audio::play(preview_snd, 1.0f, 1.0f, 0.5f);
+			raytrail::audio::SoundId preview_snd = raytrail::audio::load(relative_vfs.c_str());
+			raytrail::audio::play(preview_snd, 1.0f, 1.0f, 0.5f);
 		}
 	}
 
@@ -340,7 +340,7 @@ namespace editor {
 		};
 
 		name_prompt("New Folder", &m_ShowNewFolderModal, "Folder name", [&]() {
-			me::fs::create_directory((m_CurrentDirectory / m_NewItemName).string());
+			raytrail::fs::create_directory((m_CurrentDirectory / m_NewItemName).string());
 			refresh();
 		});
 
@@ -354,7 +354,7 @@ namespace editor {
 				"function start(entity)\n\nend\n\n"
 				"function update(entity, dt)\n\nend\n";
 
-			me::fs::write_text((m_CurrentDirectory / filename).string(), boilerplate);
+			raytrail::fs::write_text((m_CurrentDirectory / filename).string(), boilerplate);
 			refresh();
 		});
 
@@ -374,7 +374,7 @@ namespace editor {
 			ImGui::SameLine();
 			const bool cancel = ui::button("Cancel", ui::Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape);
 			if (confirm) {
-				me::fs::remove_all(m_PendingDelete.string());
+				raytrail::fs::remove_all(m_PendingDelete.string());
 				if (m_Selected == m_PendingDelete) m_Selected.clear();
 				refresh();
 			}

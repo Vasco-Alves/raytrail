@@ -1,32 +1,32 @@
-#include "mini-engine-raylib/ecs/component_registry.hpp"
+#include "raytrail/ecs/component_registry.hpp"
 
-#include <mini-ecs/registry.hpp>
+#include <raytrail/ecs/ecs.hpp>
 
-#include "mini-engine-raylib/ecs/components.hpp"
-#include "mini-engine-raylib/ecs/physics_components.hpp"
-#include "mini-engine-raylib/ecs/audio_components.hpp"
-#include "mini-engine-raylib/ecs/script_component.hpp"
-#include "mini-engine-raylib/audio/audio.hpp"
-#include "mini-engine-raylib/assets/assets.hpp"
-#include "mini-engine-raylib/systems/physics_system.hpp"
+#include "raytrail/ecs/components.hpp"
+#include "raytrail/ecs/physics_components.hpp"
+#include "raytrail/ecs/audio_components.hpp"
+#include "raytrail/ecs/script_component.hpp"
+#include "raytrail/audio/audio.hpp"
+#include "raytrail/assets/assets.hpp"
+#include "raytrail/systems/physics_system.hpp"
 #include "../assets/assets_internal.hpp"
 
 #include <cstdint>
 
-namespace me::ecs {
+namespace raytrail::ecs {
 
 	namespace {
 
-		// --- me::Color <-> flat color_r/g/b[/a] keys (the on-disk scene format) ---
-		void write_color(json& j, const me::Color& c, bool with_alpha = false) {
+		// --- raytrail::Color <-> flat color_r/g/b[/a] keys (the on-disk scene format) ---
+		void write_color(json& j, const raytrail::Color& c, bool with_alpha = false) {
 			j["color_r"] = c.r;
 			j["color_g"] = c.g;
 			j["color_b"] = c.b;
 			if (with_alpha) j["color_a"] = c.a;
 		}
 
-		me::Color read_color(const json& j, bool with_alpha = false) {
-			return me::Color{
+		raytrail::Color read_color(const json& j, bool with_alpha = false) {
+			return raytrail::Color{
 				static_cast<unsigned char>(j.value("color_r", 255)),
 				static_cast<unsigned char>(j.value("color_g", 255)),
 				static_cast<unsigned char>(j.value("color_b", 255)),
@@ -65,7 +65,7 @@ namespace me::ecs {
 		}
 
 		std::vector<ComponentMeta> build_registry() {
-			using namespace me::components;
+			using namespace raytrail::components;
 			std::vector<ComponentMeta> r;
 
 			// Transform — parent/children are relinked in a second pass by the scene
@@ -109,26 +109,26 @@ namespace me::ecs {
 			{
 				auto m = meta<Model3DComponent>("Model",
 					[](const Model3DComponent& c) {
-						const char* path = me::assets::internal_get_model_path(c.model);
+						const char* path = raytrail::assets::internal_get_model_path(c.model);
 						json j; j["path"] = path ? path : "";
 						write_color(j, c.tint);
 						return j;
 					},
 					[](Model3DComponent& c, const json& j) {
 						std::string path = j.value("path", "");
-						if (!path.empty()) c.model = me::assets::load_model(path.c_str());
+						if (!path.empty()) c.model = raytrail::assets::load_model(path.c_str());
 						c.tint = read_color(j);
 					},
 					[](Registry& reg, entity::entity_id e) {
-						if (auto* c = reg.try_get_component<Model3DComponent>(e)) me::assets::release(c->model);
+						if (auto* c = reg.try_get_component<Model3DComponent>(e)) raytrail::assets::release(c->model);
 					});
 				// The model cache is ref-counted: the clone must acquire its own
 				// reference — a raw handle copy gets released twice on destroy.
 				m.clone = [](Registry& reg, entity::entity_id s, entity::entity_id d) {
 					if (auto* c = reg.try_get_component<Model3DComponent>(s)) {
 						Model3DComponent copy = *c;
-						if (const char* path = me::assets::internal_get_model_path(c->model))
-							copy.model = me::assets::load_model(path);
+						if (const char* path = raytrail::assets::internal_get_model_path(c->model))
+							copy.model = raytrail::assets::load_model(path);
 						reg.add_component<Model3DComponent>(d, copy);
 					}
 				};
@@ -268,7 +268,7 @@ namespace me::ecs {
 						c.freeze_rot_z = j.value("freeze_rot_z", false);
 					},
 					[](Registry& reg, entity::entity_id e) {
-						me::physics::remove_body(reg, e);
+						raytrail::physics::remove_body(reg, e);
 					});
 				// The clone must get its own Jolt body — a copied body id would have
 				// two entities fighting over (and double-destroying) one body.
@@ -330,17 +330,17 @@ namespace me::ecs {
 						c.play_on_awake = j.value("play_on_awake", false);
 						c.spatial = j.value("spatial", true);
 						c.max_distance = j.value("max_distance", 50.0f);
-						if (!c.filepath.empty()) c.clip = me::audio::load(c.filepath.c_str());
+						if (!c.filepath.empty()) c.clip = raytrail::audio::load(c.filepath.c_str());
 					},
 					[](Registry& reg, entity::entity_id e) {
-						if (auto* c = reg.try_get_component<AudioSourceComponent>(e)) me::audio::release(c->clip);
+						if (auto* c = reg.try_get_component<AudioSourceComponent>(e)) raytrail::audio::release(c->clip);
 					});
 				// Ref-counted handle: the clone acquires its own reference, and starts
 				// with fresh runtime state so a spawned copy fires play_on_awake again.
 				m.clone = [](Registry& reg, entity::entity_id s, entity::entity_id d) {
 					if (auto* c = reg.try_get_component<AudioSourceComponent>(s)) {
 						AudioSourceComponent copy = *c;
-						if (!copy.filepath.empty()) copy.clip = me::audio::load(copy.filepath.c_str());
+						if (!copy.filepath.empty()) copy.clip = raytrail::audio::load(copy.filepath.c_str());
 						copy.has_played_awake = false;
 						copy.trigger_play = false;
 						reg.add_component<AudioSourceComponent>(d, copy);
@@ -365,16 +365,16 @@ namespace me::ecs {
 						c.volume = j.value("volume", 1.0f);
 						c.loop = j.value("loop", true);
 						c.play_on_awake = j.value("play_on_awake", false);
-						if (!c.filepath.empty()) c.stream = me::audio::load_music(c.filepath.c_str());
+						if (!c.filepath.empty()) c.stream = raytrail::audio::load_music(c.filepath.c_str());
 					},
 					[](Registry& reg, entity::entity_id e) {
-						if (auto* c = reg.try_get_component<BackgroundMusicComponent>(e)) me::audio::release(c->stream);
+						if (auto* c = reg.try_get_component<BackgroundMusicComponent>(e)) raytrail::audio::release(c->stream);
 					});
 				// Same ref-count + fresh-runtime-state rules as AudioSource.
 				m.clone = [](Registry& reg, entity::entity_id s, entity::entity_id d) {
 					if (auto* c = reg.try_get_component<BackgroundMusicComponent>(s)) {
 						BackgroundMusicComponent copy = *c;
-						if (!copy.filepath.empty()) copy.stream = me::audio::load_music(copy.filepath.c_str());
+						if (!copy.filepath.empty()) copy.stream = raytrail::audio::load_music(copy.filepath.c_str());
 						copy.has_played_awake = false;
 						copy.trigger_play = copy.trigger_stop = copy.trigger_pause = copy.trigger_resume = false;
 						reg.add_component<BackgroundMusicComponent>(d, copy);
@@ -412,4 +412,4 @@ namespace me::ecs {
 		}
 	}
 
-} // namespace me::ecs
+} // namespace raytrail::ecs

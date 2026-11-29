@@ -8,15 +8,15 @@
 // is running). Scene.* and Engine.quit need the running engine loop and are
 // exercised through the editor/game instead.
 
-#include <mini-engine-raylib/scripting/script_manager.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/ecs/audio_components.hpp>
-#include <mini-ecs/registry.hpp>
+#include <raytrail/scripting/script_manager.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/ecs/audio_components.hpp>
+#include <raytrail/ecs/ecs.hpp>
 
 #include <cmath>
 #include <iostream>
 
-using namespace me::components;
+using namespace raytrail::components;
 
 static int g_failures = 0;
 
@@ -41,8 +41,8 @@ static bool run(sol::state& lua, const std::string& code) {
 int main() {
 	std::cout << "[lua_api] running...\n";
 
-	me::scripting::init();
-	sol::state& lua = me::scripting::get_state();
+	raytrail::scripting::init();
+	sol::state& lua = raytrail::scripting::get_state();
 
 	// --- sandbox: table is in, io/os stay out ---
 	CHECK(run(lua, "assert(type(table.insert) == 'function')"));
@@ -99,13 +99,13 @@ int main() {
 	)"));
 
 	// --- Entity bindings against a local registry ---
-	me::Registry reg;
+	raytrail::Registry reg;
 
 	auto e = reg.create_entity();
 	e.add_component(TagComponent{ "Player" });
 	e.add_component(TransformComponent{ { 1.0f, 2.0f, 3.0f }, { 0, 0, 0 }, { 1, 1, 1 } });
-	e.add_component(MaterialComponent{ me::Color{ 200, 100, 50, 255 }, 0.5f, 0.0f, 0.0f });
-	e.add_component(LightComponent{ me::Color::white, 1.0f, 0.1f });
+	e.add_component(MaterialComponent{ raytrail::Color{ 200, 100, 50, 255 }, 0.5f, 0.0f, 0.0f });
+	e.add_component(LightComponent{ raytrail::Color::white, 1.0f, 0.1f });
 	e.add_component(CameraComponent{});
 	e.add_component(AudioSourceComponent{});      // empty filepath -> no device load
 	e.add_component(BackgroundMusicComponent{});  // empty filepath -> no device load
@@ -214,7 +214,7 @@ int main() {
 	)"));
 	CHECK(!reg.is_alive(bare.get_id()));
 
-	me::scripting::shutdown();
+	raytrail::scripting::shutdown();
 
 	if (g_failures == 0) {
 		std::cout << "[lua_api] PASSED\n";

@@ -1,29 +1,29 @@
-#include "mini-engine-raylib/systems/script_system.hpp"
+#include "raytrail/systems/script_system.hpp"
 
 #include <iostream>
 #include <filesystem>
 #include <unordered_map>
 #include <vector>
 
-#include "mini-engine-raylib/core/engine.hpp"
-#include "mini-engine-raylib/ecs/script_component.hpp"
-#include "mini-engine-raylib/scripting/script_manager.hpp"
-#include "mini-engine-raylib/systems/physics_system.hpp"
-#include "mini-engine-raylib/core/vfs.hpp"
-#include "mini-engine-raylib/core/logger.hpp"
-#include <mini-ecs/registry.hpp>
+#include "raytrail/core/engine.hpp"
+#include "raytrail/ecs/script_component.hpp"
+#include "raytrail/scripting/script_manager.hpp"
+#include "raytrail/systems/physics_system.hpp"
+#include "raytrail/core/vfs.hpp"
+#include "raytrail/core/logger.hpp"
+#include <raytrail/ecs/ecs.hpp>
 
-namespace me::systems {
+namespace raytrail::systems {
 
 	static float s_FileCheckTimer = 0.0f;
 
 	// Reused across frames to snapshot the script entities before updating them
 	// (see script_update) without re-allocating every frame.
-	static std::vector<me::entity::entity_id> s_script_entities;
+	static std::vector<raytrail::entity::entity_id> s_script_entities;
 
 	// (Re)captures the script's callable surface from its environment — shared by
 	// first-time initialization and hot-reload so they can't drift apart.
-	static void cache_script_functions(me::components::ScriptInstance& script) {
+	static void cache_script_functions(raytrail::components::ScriptInstance& script) {
 		script.update_fn = script.env["update"];
 		script.on_collision_enter_fn = script.env["on_collision_enter"];
 		script.on_collision_exit_fn = script.env["on_collision_exit"];
@@ -33,16 +33,16 @@ namespace me::systems {
 	// Logs a script's runtime error once; repeats are suppressed until the file
 	// is edited (hot-reload resets the flag) so a broken update() doesn't flood
 	// the console at frame rate.
-	static void report_runtime_error(me::components::ScriptInstance& script, const char* where, const sol::error& err) {
+	static void report_runtime_error(raytrail::components::ScriptInstance& script, const char* where, const sol::error& err) {
 		if (script.runtime_error_logged) return;
 		script.runtime_error_logged = true;
-		me::logger::error("Runtime Error in " + script.path + " (" + where + "):\n" + err.what()
+		raytrail::logger::error("Runtime Error in " + script.path + " (" + where + "):\n" + err.what()
 			+ "\n(further errors from this script are suppressed until it is edited)");
 	}
 
 	void script_update(float dt) {
-		auto& reg = me::get_registry();
-		sol::state& lua = me::scripting::get_state();
+		auto& reg = raytrail::get_registry();
+		sol::state& lua = raytrail::scripting::get_state();
 
 		s_FileCheckTimer += dt;
 		bool should_check_files = false;
@@ -59,13 +59,13 @@ namespace me::systems {
 		// ScriptComponent pool mid-iteration. Iterating ids off a snapshot keeps
 		// us off invalidated storage; entities created this frame run next frame.
 		s_script_entities.clear();
-		for (auto [e, sc] : reg.view<me::components::ScriptComponent>()) {
+		for (auto [e, sc] : reg.view<raytrail::components::ScriptComponent>()) {
 			(void)sc;
 			s_script_entities.push_back(e);
 		}
 
-		for (me::entity::entity_id e : s_script_entities) {
-			auto* script_comp = reg.try_get_component<me::components::ScriptComponent>(e);
+		for (raytrail::entity::entity_id e : s_script_entities) {
+			auto* script_comp = reg.try_get_component<raytrail::components::ScriptComponent>(e);
 			if (!script_comp) continue;
 
 			for (auto& script : script_comp->scripts) {
@@ -74,7 +74,7 @@ namespace me::systems {
 				// 1. FIRST-TIME INITIALIZATION
 				// ==========================================
 				if (!script.started) {
-					std::string physical_path = me::vfs::resolve(script.path);
+					std::string physical_path = raytrail::vfs::resolve(script.path);
 
 					// ONLY hit the hard drive if we are initializing it for the first time
 					if (!std::filesystem::exists(physical_path)) continue;
@@ -93,7 +93,7 @@ namespace me::systems {
 						script.last_modified = std::filesystem::last_write_time(physical_path);
 
 					} catch (const sol::error& err) {
-						me::logger::error("Failed to load " + script.path + ":\n" + err.what());
+						raytrail::logger::error("Failed to load " + script.path + ":\n" + err.what());
 					}
 					script.started = true;
 				}
@@ -103,7 +103,7 @@ namespace me::systems {
 				// ==========================================
 				if (script.started && should_check_files) {
 
-					std::string physical_path = me::vfs::resolve(script.path);
+					std::string physical_path = raytrail::vfs::resolve(script.path);
 
 					// ONLY hit the hard drive if the 0.5s timer told us to check for updates
 					if (!std::filesystem::exists(physical_path)) continue;
@@ -118,14 +118,14 @@ namespace me::systems {
 					}
 
 					if (current_time > script.last_modified) {
-						me::logger::info("Hot-Reloading: " + script.path);
+						raytrail::logger::info("Hot-Reloading: " + script.path);
 
 						try {
 							lua.script_file(physical_path, script.env);
 							cache_script_functions(script);
 							script.last_modified = current_time;
 						} catch (const sol::error& err) {
-							me::logger::error("Syntax Error in " + script.path + ":\n" + err.what());
+							raytrail::logger::error("Syntax Error in " + script.path + ":\n" + err.what());
 							script.last_modified = current_time;
 						}
 					}
@@ -151,14 +151,14 @@ namespace me::systems {
 	// the matching callback gets (self, other). The other entity may already be
 	// dead (a body removal reports its last contacts one step later) — its handle
 	// is passed anyway and simply answers is_valid() == false.
-	static void dispatch_collision_side(me::Registry& reg,
-		me::entity::entity_id self_id, me::entity::entity_id other_id, bool entered) {
+	static void dispatch_collision_side(raytrail::Registry& reg,
+		raytrail::entity::entity_id self_id, raytrail::entity::entity_id other_id, bool entered) {
 		if (!reg.is_alive(self_id)) return;
-		auto* sc = reg.try_get_component<me::components::ScriptComponent>(self_id);
+		auto* sc = reg.try_get_component<raytrail::components::ScriptComponent>(self_id);
 		if (!sc) return;
 
-		me::Entity self = reg.get_entity(self_id);
-		me::Entity other = reg.get_entity(other_id);
+		raytrail::Entity self = reg.get_entity(self_id);
+		raytrail::Entity other = reg.get_entity(other_id);
 
 		for (auto& script : sc->scripts) {
 			if (!script.started) continue;
@@ -174,10 +174,10 @@ namespace me::systems {
 	}
 
 	void script_dispatch_collisions() {
-		std::vector<me::physics::ContactEvent> events = me::physics::consume_contact_events();
+		std::vector<raytrail::physics::ContactEvent> events = raytrail::physics::consume_contact_events();
 		if (events.empty()) return;
 
-		auto& reg = me::get_registry();
+		auto& reg = raytrail::get_registry();
 		for (const auto& ev : events) {
 			dispatch_collision_side(reg, ev.a, ev.b, ev.entered);
 			dispatch_collision_side(reg, ev.b, ev.a, ev.entered);

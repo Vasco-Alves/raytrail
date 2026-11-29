@@ -2,13 +2,13 @@
 
 #include <imgui.h>
 
-#include <mini-engine-raylib/render/path_record.hpp>
+#include <raytrail/render/path_record.hpp>
 
-namespace me::components {
+namespace raytrail::components {
 	struct CameraComponent;
 	struct TransformComponent;
 }
-namespace me::systems {
+namespace raytrail::systems {
 	class RaytracerSystem;
 }
 
@@ -22,8 +22,8 @@ namespace editor {
 	// GPU renders with the same algorithm.
 	class PathInspectorPanel {
 	public:
-		void on_imgui_render(me::systems::RaytracerSystem& raytracer,
-			const me::components::CameraComponent& camera, const me::components::TransformComponent& cam_transform);
+		void on_imgui_render(raytrail::systems::RaytracerSystem& raytracer,
+			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform);
 
 		// While picking, a click in the viewport picks a pixel (instead of
 		// setting the depth-of-field focus).
@@ -33,19 +33,19 @@ namespace editor {
 
 		// The path over the viewport image (origin and size: the image on screen).
 		void draw_overlay(ImDrawList* draw_list, ImVec2 origin, ImVec2 size,
-			const me::components::CameraComponent& camera, const me::components::TransformComponent& cam_transform) const;
+			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) const;
 
 		// Forgets the pixel (Render mode ended).
 		void clear();
 
 	private:
-		void draw_vertex(const me::raytracing::PathVertex& v, int index, bool last);
+		void draw_vertex(const raytrail::raytracing::PathVertex& v, int index, bool last);
 
 		bool m_Picking = false;
 		bool m_HasPick = false;
 		float m_U = 0.0f, m_V = 0.0f;  // the picked pixel, as a fraction of the image
 		int m_Sample = 0;
-		me::raytracing::PathRecord m_Record;
+		raytrail::raytracing::PathRecord m_Record;
 		int m_Hovered = -1;            // vertex under the mouse in the list (-1: none)
 	};
 

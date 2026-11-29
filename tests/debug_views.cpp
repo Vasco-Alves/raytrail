@@ -6,23 +6,23 @@
 // feature toggles and Max Bounces allow, as the path inspector does. No window,
 // no GPU (render_bench --view compares the GPU's views with these).
 
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/render/bvh.hpp>
-#include <mini-engine-raylib/render/raytracing_math.hpp>
-#include <mini-engine-raylib/systems/raytracer_system.hpp>
-#include <mini-engine-raylib/systems/transform_system.hpp>
-#include <mini-ecs/registry.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/render/bvh.hpp>
+#include <raytrail/render/raytracing_math.hpp>
+#include <raytrail/systems/raytracer_system.hpp>
+#include <raytrail/systems/transform_system.hpp>
+#include <raytrail/ecs/ecs.hpp>
 
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <limits>
 
-using namespace me::components;
-using me::raytracing::BvhCost;
-using me::raytracing::heat_color;
-using me::systems::RaytracerSystem;
-using me::systems::RenderQualityPreset;
+using namespace raytrail::components;
+using raytrail::raytracing::BvhCost;
+using raytrail::raytracing::heat_color;
+using raytrail::systems::RaytracerSystem;
+using raytrail::systems::RenderQualityPreset;
 
 namespace {
 
@@ -39,8 +39,8 @@ namespace {
 		return std::abs(a.x - b.x) <= tol && std::abs(a.y - b.y) <= tol && std::abs(a.z - b.z) <= tol;
 	}
 
-	me::entity::entity_id add_shape(me::Registry& reg, Shape3DComponent::Type type, Vector3 position, Vector3 scale,
-		me::Color color, float roughness, float metallic) {
+	raytrail::entity::entity_id add_shape(raytrail::Registry& reg, Shape3DComponent::Type type, Vector3 position, Vector3 scale,
+		raytrail::Color color, float roughness, float metallic) {
 		auto e = reg.create_entity();
 		TransformComponent t;
 		t.position = position;
@@ -78,7 +78,7 @@ int main() {
 		float previous = -1.0f;
 		bool rising = true;
 		for (int i = 0; i <= 256; ++i) {
-			const float l = me::raytracing::luminance(heat_color(i / 256.0f));
+			const float l = raytrail::raytracing::luminance(heat_color(i / 256.0f));
 			if (l <= previous) rising = false;
 			previous = l;
 		}
@@ -86,15 +86,15 @@ int main() {
 	}
 
 	// --- The scene: a floor, a mirror ball and a grid of 49 small balls behind it ---
-	me::Registry reg;
+	raytrail::Registry reg;
 	const auto floor = add_shape(reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 20.0f, 1.0f, 20.0f },
-		me::Color{ 200, 60, 40 }, 1.0f, 0.0f);
+		raytrail::Color{ 200, 60, 40 }, 1.0f, 0.0f);
 	const auto mirror = add_shape(reg, Shape3DComponent::Sphere, { 0.0f, 1.0f, 3.0f }, { 1.0f, 1.0f, 1.0f },
-		me::Color{ 230, 230, 230 }, 0.0f, 1.0f);
+		raytrail::Color{ 230, 230, 230 }, 0.0f, 1.0f);
 	for (int i = 0; i < 7; ++i)
 		for (int j = 0; j < 7; ++j)
 			add_shape(reg, Shape3DComponent::Sphere, { i - 3.0f, 0.3f, -j * 1.0f }, { 0.3f, 0.3f, 0.3f },
-				me::Color{ 40, 120, 220 }, 0.5f, 0.0f);
+				raytrail::Color{ 40, 120, 220 }, 0.5f, 0.0f);
 	const int shapes = 2 + 49;
 	{
 		auto lamp = reg.create_entity();
@@ -105,11 +105,11 @@ int main() {
 		l.intensity = 10.0f;
 		lamp.add_component(l);
 	}
-	me::systems::transform_update(reg);
+	raytrail::systems::transform_update(reg);
 
 	// --- Counting changes nothing the query finds; the BVH spares most rays most shapes ---
 	{
-		me::raytracing::BVH bvh;
+		raytrail::raytracing::BVH bvh;
 		bvh.build(reg);
 		const Vector3 eye = { 0.0f, 2.0f, 8.0f };
 		bool same = true, counted_hits = true;

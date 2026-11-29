@@ -8,12 +8,12 @@
 // Asset-backed components (Model/AudioSource/BackgroundMusic) are included with
 // empty paths so their load path never touches the GPU/audio device.
 
-#include <mini-ecs/registry.hpp>
-#include <mini-engine-raylib/scene/scene_manager.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/ecs/physics_components.hpp>
-#include <mini-engine-raylib/ecs/audio_components.hpp>
-#include <mini-engine-raylib/ecs/script_component.hpp>
+#include <raytrail/ecs/ecs.hpp>
+#include <raytrail/scene/scene_manager.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/ecs/physics_components.hpp>
+#include <raytrail/ecs/audio_components.hpp>
+#include <raytrail/ecs/script_component.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -22,7 +22,7 @@
 #include <iostream>
 #include <string>
 
-using namespace me::components;
+using namespace raytrail::components;
 
 static int g_failures = 0;
 
@@ -41,10 +41,10 @@ static nlohmann::ordered_json read_json(const std::string& path) {
 	return j;
 }
 
-static me::entity::entity_id find_by_tag(me::Registry& r, const std::string& name) {
+static raytrail::entity::entity_id find_by_tag(raytrail::Registry& r, const std::string& name) {
 	for (auto [e, tag] : r.view<TagComponent>())
 		if (tag.name == name) return e;
-	return me::entity::null;
+	return raytrail::entity::null;
 }
 
 int main() {
@@ -54,7 +54,7 @@ int main() {
 	std::cout << "[scene_roundtrip] running...\n";
 
 	// --- Build a source scene: one fully-loaded entity + a child ---
-	me::Registry reg;
+	raytrail::Registry reg;
 
 	auto parent = reg.create_entity();
 	parent.add_component(TagComponent{ "Parent" });
@@ -65,11 +65,11 @@ int main() {
 		t.scale = { 2.f, 3.f, 4.f };
 		parent.add_component(t);
 	}
-	parent.add_component(Shape3DComponent{ Shape3DComponent::Sphere, me::Color{ 10, 20, 30, 255 }, true });
-	parent.add_component(MaterialComponent{ me::Color{ 200, 100, 50, 128 }, 0.3f, 0.8f, 1.25f, 0.4f, 1.7f });
+	parent.add_component(Shape3DComponent{ Shape3DComponent::Sphere, raytrail::Color{ 10, 20, 30, 255 }, true });
+	parent.add_component(MaterialComponent{ raytrail::Color{ 200, 100, 50, 128 }, 0.3f, 0.8f, 1.25f, 0.4f, 1.7f });
 	parent.add_component(Model3DComponent{});       // empty handle -> no asset load
-	parent.add_component(LightComponent{ me::Color{ 255, 128, 0, 255 }, 2.5f });
-	parent.add_component(DirectionalLightComponent{ me::Color{ 100, 110, 120, 255 }, 0.75f, 1.0f,
+	parent.add_component(LightComponent{ raytrail::Color{ 255, 128, 0, 255 }, 2.5f });
+	parent.add_component(DirectionalLightComponent{ raytrail::Color{ 100, 110, 120, 255 }, 0.75f, 1.0f,
 		/*cast_shadows*/ false, /*shadow_extent*/ 25.0f, /*shadow_resolution*/ 1024 });
 	parent.add_component(CameraComponent{});
 	parent.add_component(RigidBodyComponent{ RigidBodyType::Dynamic, 3.0f, 0.5f, 0.7f, /*is_trigger*/ true,
@@ -104,11 +104,11 @@ int main() {
 	parent.get_component<TransformComponent>().children.push_back(child.get_id());
 
 	// --- save -> load -> save, then diff ---
-	CHECK(me::scene_manager::save(reg, path_a));
+	CHECK(raytrail::scene_manager::save(reg, path_a));
 
-	me::Registry reg2;
-	CHECK(me::scene_manager::load(reg2, path_a));
-	CHECK(me::scene_manager::save(reg2, path_b));
+	raytrail::Registry reg2;
+	CHECK(raytrail::scene_manager::load(reg2, path_a));
+	CHECK(raytrail::scene_manager::save(reg2, path_b));
 
 	nlohmann::ordered_json a = read_json(path_a);
 	nlohmann::ordered_json b = read_json(path_b);
@@ -118,8 +118,8 @@ int main() {
 	// --- value + hierarchy spot checks after load ---
 	auto p = find_by_tag(reg2, "Parent");
 	auto c = find_by_tag(reg2, "Child");
-	CHECK(p != me::entity::null);
-	CHECK(c != me::entity::null);
+	CHECK(p != raytrail::entity::null);
+	CHECK(c != raytrail::entity::null);
 
 	auto* pt = reg2.try_get_component<TransformComponent>(p);
 	auto* ct = reg2.try_get_component<TransformComponent>(c);

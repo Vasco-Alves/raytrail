@@ -5,13 +5,13 @@
 // receives, and that grazing and extreme inputs stay finite. Pure math — no
 // window, no GPU.
 
-#include "mini-engine-raylib/render/raytracing_math.hpp"
+#include "raytrail/render/raytracing_math.hpp"
 
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 
-using namespace me::raytracing;
+using namespace raytrail::raytracing;
 
 namespace {
 

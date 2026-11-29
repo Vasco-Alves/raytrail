@@ -32,7 +32,7 @@ namespace editor {
 
 	} // namespace
 
-	void ConsolePanel::add_log(const std::string& message, me::logger::LogLevel level) {
+	void ConsolePanel::add_log(const std::string& message, raytrail::logger::LogLevel level) {
 		s_Messages.push_back({ message, level });
 
 		if (s_Messages.size() > 1000) {
@@ -49,8 +49,8 @@ namespace editor {
 
 		int infos = 0, warnings = 0, errors = 0;
 		for (const auto& msg : s_Messages) {
-			if (msg.level == me::logger::LogLevel::Error) ++errors;
-			else if (msg.level == me::logger::LogLevel::Warning) ++warnings;
+			if (msg.level == raytrail::logger::LogLevel::Error) ++errors;
+			else if (msg.level == raytrail::logger::LogLevel::Warning) ++warnings;
 			else ++infos;
 		}
 
@@ -83,8 +83,8 @@ namespace editor {
 		rows.reserve(s_Messages.size());
 		for (int i = 0; i < (int)s_Messages.size(); ++i) {
 			const auto& msg = s_Messages[i];
-			const bool level_ok = (msg.level == me::logger::LogLevel::Error) ? m_ShowErrors
-				: (msg.level == me::logger::LogLevel::Warning) ? m_ShowWarnings : m_ShowInfo;
+			const bool level_ok = (msg.level == raytrail::logger::LogLevel::Error) ? m_ShowErrors
+				: (msg.level == raytrail::logger::LogLevel::Warning) ? m_ShowWarnings : m_ShowInfo;
 			if (level_ok && contains_ci(msg.text, m_Filter)) rows.push_back(i);
 		}
 
@@ -100,10 +100,10 @@ namespace editor {
 				const char* icon = ICON_FA_CIRCLE_INFO;
 				ImVec4 icon_col = ui::col::text_faint;
 				ImVec4 text_col = ui::col::text;
-				if (msg.level == me::logger::LogLevel::Warning) {
+				if (msg.level == raytrail::logger::LogLevel::Warning) {
 					icon = ICON_FA_TRIANGLE_EXCLAMATION;
 					icon_col = text_col = ui::col::warning;
-				} else if (msg.level == me::logger::LogLevel::Error) {
+				} else if (msg.level == raytrail::logger::LogLevel::Error) {
 					icon = ICON_FA_CIRCLE_XMARK;
 					icon_col = text_col = ui::col::danger;
 				} else if (msg.text.find("[LUA]") != std::string::npos) {

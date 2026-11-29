@@ -2,7 +2,7 @@
 
 // Every draw through this shader is instanced: one draw call per mesh, with
 // each object's world matrix and material in per-instance attributes
-// (me::render fills them; see InstanceData in renderer.cpp).
+// (raytrail::render fills them; see InstanceData in renderer.cpp).
 
 // Input vertex attributes
 in vec3 vertexPosition;

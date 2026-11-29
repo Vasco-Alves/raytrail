@@ -5,9 +5,9 @@
 #include <imgui.h>
 #include <nlohmann/json.hpp>
 
-#include <mini-engine-raylib/core/engine.hpp>
-#include <mini-engine-raylib/core/file_system.hpp>
-#include <mini-engine-raylib/core/logger.hpp>
+#include <raytrail/core/engine.hpp>
+#include <raytrail/core/file_system.hpp>
+#include <raytrail/core/logger.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -35,14 +35,14 @@ namespace editor {
 
 		// Refresh each track's saved name from the live Tag (entities are
 		// referenced by name in the sidecar, so renames must carry over).
-		auto& reg = me::get_registry();
+		auto& reg = raytrail::get_registry();
 		for (auto& tr : m_Animation.entity_tracks) {
-			if (tr.entity == me::entity::null || !reg.is_alive(tr.entity)) continue;
-			if (auto* tag = reg.try_get_component<me::components::TagComponent>(tr.entity))
+			if (tr.entity == raytrail::entity::null || !reg.is_alive(tr.entity)) continue;
+			if (auto* tag = reg.try_get_component<raytrail::components::TagComponent>(tr.entity))
 				if (!tag->name.empty()) tr.entity_name = tag->name;
 		}
 
-		auto physical = me::fs::resolve_if_virtual(anim_sidecar_path());
+		auto physical = raytrail::fs::resolve_if_virtual(anim_sidecar_path());
 
 		if (m_Animation.empty()) {
 			// No track: don't leave a stale sidecar behind.
@@ -59,16 +59,16 @@ namespace editor {
 		m_AnimationPanel.stop_preview();
 		if (m_CurrentScenePath.empty()) return;
 
-		std::ifstream ifs(me::fs::resolve_if_virtual(anim_sidecar_path()));
+		std::ifstream ifs(raytrail::fs::resolve_if_virtual(anim_sidecar_path()));
 		if (!ifs) return;
 		try {
 			nlohmann::json j;
 			ifs >> j;
 			m_Animation.from_json(j);
 			// Entity ids change on every scene load — re-bind tracks by name.
-			m_Animation.resolve_entities(me::get_registry());
+			m_Animation.resolve_entities(raytrail::get_registry());
 		} catch (...) {
-			me::logger::warn("Could not parse animation sidecar: " + anim_sidecar_path());
+			raytrail::logger::warn("Could not parse animation sidecar: " + anim_sidecar_path());
 		}
 	}
 
@@ -77,7 +77,7 @@ namespace editor {
 	void EditorApp::start_animation_render() {
 		// Output folder: renders/anim_<timestamp>/frame_0001.png ...
 		std::string renders_dir = (m_ProjectPath / "renders").string();
-		if (!me::fs::exists(renders_dir)) me::fs::create_directory(renders_dir);
+		if (!raytrail::fs::exists(renders_dir)) raytrail::fs::create_directory(renders_dir);
 
 		auto now = std::time(nullptr);
 		char time_str[64];
@@ -89,7 +89,7 @@ namespace editor {
 #endif
 		std::strftime(time_str, sizeof(time_str), "%Y%m%d_%H%M%S", &tm_buf);
 		m_AnimOutDir = (m_ProjectPath / "renders" / (std::string("anim_") + time_str)).string();
-		if (!me::fs::exists(m_AnimOutDir)) me::fs::create_directory(m_AnimOutDir);
+		if (!raytrail::fs::exists(m_AnimOutDir)) raytrail::fs::create_directory(m_AnimOutDir);
 
 		// Sanitize the settings (shared with the PNG export).
 		if (m_Raytracer.export_width < 1)  m_Raytracer.export_width = 1;
@@ -133,9 +133,9 @@ namespace editor {
 		if (m_Animation.entity_tracks.empty()) {
 			m_Raytracer.reset_accumulation();
 		} else {
-			apply_entity_tracks(m_Animation, t, me::get_registry());
-			me::world_update(0.0f); // rebuild model matrices before the BVH
-			m_Raytracer.reset_accumulation(&me::get_registry());
+			apply_entity_tracks(m_Animation, t, raytrail::get_registry());
+			raytrail::world_update(0.0f); // rebuild model matrices before the BVH
+			m_Raytracer.reset_accumulation(&raytrail::get_registry());
 		}
 	}
 
@@ -183,7 +183,7 @@ namespace editor {
 			ImGui::PushTextWrapPos(0.0f);
 			dim_text("Path-traces the current view at high resolution and saves a PNG in the project's renders/ folder.");
 			// A debug view exports as it is shown (Raytracer Settings > View).
-			if (m_Raytracer.debug_view != me::systems::DebugView::Image)
+			if (m_Raytracer.debug_view != raytrail::systems::DebugView::Image)
 				ImGui::TextColored(col::info, ICON_FA_CIRCLE_INFO "  The View is a debug view: it is what gets saved, not the image.");
 			ImGui::PopTextWrapPos();
 			ImGui::Spacing();
@@ -211,11 +211,11 @@ namespace editor {
 				ImGui::PushFont(nullptr, kFontSizeSmall);
 				ImGui::TextColored(col::text_faint, "%.1f MP per sample   ~%d MB VRAM   %d samples   %s backend",
 					mpx, vram_mb, m_Raytracer.export_samples,
-					m_Raytracer.current_backend == me::systems::RenderBackend::GPU ? "GPU" : "CPU");
+					m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU");
 				ImGui::PopFont();
 
 				const char* warning = nullptr;
-				if (m_Raytracer.current_backend == me::systems::RenderBackend::GPU) {
+				if (m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU) {
 					if (work > 120.0) warning = "Very heavy GPU export: the UI will be sluggish while it runs. "
 						"If your GPU driver still resets, switch the Backend to CPU.";
 					else if (work > 40.0) warning = "Heavy GPU export: rendered in bands; the UI may stutter.";
@@ -240,7 +240,7 @@ namespace editor {
 
 				// 1. Create directory and filename
 				std::string renders_dir = (m_ProjectPath / "renders").string();
-				if (!me::fs::exists(renders_dir)) me::fs::create_directory(renders_dir);
+				if (!raytrail::fs::exists(renders_dir)) raytrail::fs::create_directory(renders_dir);
 
 				auto now = std::time(nullptr);
 				char time_str[64];
@@ -376,7 +376,7 @@ namespace editor {
 			int samples_per_frame = (int)std::clamp(4'000'000LL / std::max(1LL, px), 1LL, 10LL);
 			for (int i = 0; i < samples_per_frame
 				&& m_Raytracer.get_sample_count() < m_Raytracer.export_samples; ++i) {
-				m_Raytracer.on_update(me::get_registry(), m_EditorCamera, m_EditorCameraTransform);
+				m_Raytracer.on_update(raytrail::get_registry(), m_EditorCamera, m_EditorCameraTransform);
 			}
 
 			if (m_Raytracer.get_sample_count() >= m_Raytracer.export_samples) {
@@ -436,7 +436,7 @@ namespace editor {
 			int spf = (int)std::clamp(4'000'000LL / std::max(1LL, px), 1LL, 10LL);
 			for (int i = 0; i < spf
 				&& m_Raytracer.get_sample_count() < m_Raytracer.export_samples; ++i) {
-				m_Raytracer.on_update(me::get_registry(), m_EditorCamera, m_EditorCameraTransform);
+				m_Raytracer.on_update(raytrail::get_registry(), m_EditorCamera, m_EditorCameraTransform);
 			}
 
 			// Frame converged -> save it, move the playhead to the next frame.
@@ -446,13 +446,13 @@ namespace editor {
 				if (!m_Raytracer.export_to_png((std::filesystem::path(m_AnimOutDir) / frame_name).string())) {
 					// Frames can't be written (folder gone, disk full): stop rather
 					// than render the rest for nothing.
-					me::logger::error("Animation render stopped: frame " + std::to_string(m_AnimRenderFrame + 1)
+					raytrail::logger::error("Animation render stopped: frame " + std::to_string(m_AnimRenderFrame + 1)
 						+ " could not be saved.");
 					finish_anim();
 					ImGui::CloseCurrentPopup();
 				} else if (++m_AnimRenderFrame >= m_AnimTotalFrames) {
-					me::logger::info("Animation rendered to: " + m_AnimOutDir);
-					me::logger::info("Join it with: ffmpeg -framerate " + std::to_string(m_AnimFps)
+					raytrail::logger::info("Animation rendered to: " + m_AnimOutDir);
+					raytrail::logger::info("Join it with: ffmpeg -framerate " + std::to_string(m_AnimFps)
 						+ " -i frame_%04d.png -c:v libx264 -pix_fmt yuv420p out.mp4");
 					ui::toast(ui::ToastKind::Success, "Animation rendered: " + std::to_string(m_AnimTotalFrames)
 						+ " frames in " + m_AnimOutDir);
@@ -466,7 +466,7 @@ namespace editor {
 
 			ImGui::Spacing();
 			if (ui::button("Cancel", ui::Kind::Secondary, ImVec2(360.0f * ui::ui_scale(), 0.0f))) {
-				me::logger::info("Animation render cancelled. Finished frames kept in: " + m_AnimOutDir);
+				raytrail::logger::info("Animation render cancelled. Finished frames kept in: " + m_AnimOutDir);
 				finish_anim();
 				ImGui::CloseCurrentPopup();
 			}

@@ -1,9 +1,9 @@
-#include "mini-engine-raylib/assets/assets.hpp"
+#include "raytrail/assets/assets.hpp"
 
-#include "mini-engine-raylib/core/vfs.hpp"
-#include "mini-engine-raylib/core/engine.hpp" 
-#include "mini-engine-raylib/ecs/components.hpp"
-#include "mini-engine-raylib/render/bvh.hpp"
+#include "raytrail/core/vfs.hpp"
+#include "raytrail/core/engine.hpp" 
+#include "raytrail/ecs/components.hpp"
+#include "raytrail/render/bvh.hpp"
 
 #include <unordered_map>
 #include <string>
@@ -13,7 +13,7 @@
 
 namespace fs = std::filesystem;
 
-namespace me::assets {
+namespace raytrail::assets {
 
 	namespace {
 		// ====================================================================
@@ -47,7 +47,7 @@ namespace me::assets {
 		struct ModelRec {
 			::Model model{};
 			int refs = 0;
-			me::raytracing::TriangleBVH bvh; // Every loaded model gets its own BLAS for raytracing
+			raytrail::raytracing::TriangleBVH bvh; // Every loaded model gets its own BLAS for raytracing
 		};
 
 		std::unordered_map<std::uint32_t, ModelRec> s_models;
@@ -101,7 +101,7 @@ namespace me::assets {
 
 		// 2. Load from disk if it doesn't exist
 		if (it == s_textures.end()) {
-			const std::string path = me::vfs::resolve(uri);
+			const std::string path = raytrail::vfs::resolve(uri);
 			::Image img = LoadImage(path.c_str());
 			if (img.data == nullptr) {
 				return TextureId{ 0 };
@@ -169,7 +169,7 @@ namespace me::assets {
 		return path ? path : "";
 	}
 
-	const me::raytracing::TriangleBVH* internal_get_model_bvh(ModelId id) {
+	const raytrail::raytracing::TriangleBVH* internal_get_model_bvh(ModelId id) {
 		if (id.handle == 0) return nullptr;
 		auto it = s_models.find(id.handle);
 		if (it == s_models.end()) return nullptr;
@@ -185,7 +185,7 @@ namespace me::assets {
 
 		// Load from disk if it doesn't exist
 		if (it == s_models.end()) {
-			const std::string path = me::vfs::resolve(uri);
+			const std::string path = raytrail::vfs::resolve(uri);
 			::Model mod = LoadModel(path.c_str());
 
 			// Raylib leaves mesh count at 0 if the load fails
@@ -227,4 +227,4 @@ namespace me::assets {
 		return s_models.find(id.handle) != s_models.end();
 	}
 
-} // namespace me::assets
+} // namespace raytrail::assets

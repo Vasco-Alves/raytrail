@@ -7,9 +7,9 @@
 #include "editor/core/entity_commands.hpp"
 #include "editor/core/icommands.hpp"
 
-#include <mini-engine-raylib/assets/assets.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/ecs/script_component.hpp>
+#include <raytrail/assets/assets.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/ecs/script_component.hpp>
 
 #include <raylib.h>
 #include <raymath.h>
@@ -52,12 +52,12 @@ namespace editor {
 
 	// Adds a model at `position` as one undoable step (a Tag named after the
 	// file, a Transform and the Model). Returns the new entity.
-	inline me::entity::entity_id spawn_model(me::Registry& reg, CommandHistory& history,
+	inline raytrail::entity::entity_id spawn_model(raytrail::Registry& reg, CommandHistory& history,
 		const std::string& vfs_path, Vector3 position) {
 		const std::string name = std::filesystem::path(vfs_path).stem().string();
 		auto cmd = std::make_unique<CreateEntityCommand>(reg, name);
-		cmd->at(tidy_position(position)).with([vfs_path](me::Entity e) {
-			e.add_component(me::components::Model3DComponent{ me::assets::load_model(vfs_path.c_str()), me::Color::white });
+		cmd->at(tidy_position(position)).with([vfs_path](raytrail::Entity e) {
+			e.add_component(raytrail::components::Model3DComponent{ raytrail::assets::load_model(vfs_path.c_str()), raytrail::Color::white });
 		});
 		auto* raw = cmd.get();
 		history.AddCommand(std::move(cmd));
@@ -66,18 +66,18 @@ namespace editor {
 
 	// Attaches a Lua script to an entity as one undoable step. Returns false
 	// when the entity already runs that script.
-	inline bool attach_script(me::Registry& reg, CommandHistory& history,
-		me::entity::entity_id entity, const std::string& vfs_path) {
+	inline bool attach_script(raytrail::Registry& reg, CommandHistory& history,
+		raytrail::entity::entity_id entity, const std::string& vfs_path) {
 		std::vector<std::string> paths;
-		if (auto* sc = reg.try_get_component<me::components::ScriptComponent>(entity))
+		if (auto* sc = reg.try_get_component<raytrail::components::ScriptComponent>(entity))
 			for (const auto& inst : sc->scripts) paths.push_back(inst.path);
 		if (std::find(paths.begin(), paths.end(), vfs_path) != paths.end()) return false;
 		paths.push_back(vfs_path);
 
-		me::ecs::json arr = me::ecs::json::array();
+		raytrail::ecs::json arr = raytrail::ecs::json::array();
 		for (const auto& p : paths) arr.push_back({ {"path", p} });
 		history.AddCommand(std::make_unique<ReplaceComponentCommand>(
-			reg, entity, "Script", me::ecs::json{ {"scripts", arr} }));
+			reg, entity, "Script", raytrail::ecs::json{ {"scripts", arr} }));
 		return true;
 	}
 

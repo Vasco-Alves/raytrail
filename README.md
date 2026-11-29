@@ -1,10 +1,12 @@
-# Mini Engine Raylib
+# Raytrail
 
-**A small scene engine built on [raylib](https://www.raylib.com/). Build a scene once — press Play to run it as a game, or press Render to path-trace it into stills and animations.**
+**A lab for learning how a path tracer makes an image, built on [raylib](https://www.raylib.com/). Build a scene, watch it trace on the CPU or the GPU, and open any pixel to see how it formed. The same scene also plays as a game.**
 
 > Version 1.1.1 · C++23 · MIT · Windows (primary), Linux (builds, lightly tested), macOS (experimental: CPU path tracing only — Apple's OpenGL has no compute shaders)
 
 ![Editor](docs/images/editor_hero.png)
+
+Raytrail was called Mini Engine Raylib up to version 1.1.1; that repository is archived.
 
 One scene description, many consumers: the ECS is the single source of truth, and the real-time rasterizer, the path tracer, the physics simulation, the scripting runtime and the animation system are all just different systems reading the same scene.
 
@@ -55,7 +57,7 @@ Switching is one click on the toolbar; the viewport frame, toolbar badge and win
 
 ```
 engine/     Static library `engine` — the runtime (no editor/UI dependencies)
-  include/mini-engine-raylib/   Public headers (the engine's API surface)
+  include/raytrail/   Public headers (the engine's API surface)
   src/                          Implementation
   assets/shaders/               Engine runtime shaders (lighting + raytracer compute),
                                 copied next to any engine front-end's executable
@@ -87,8 +89,8 @@ sudo apt install build-essential cmake ninja-build git \
 ```
 
 ```bash
-git clone --recursive https://github.com/Vasco-Alves/mini-engine-raylib.git
-cd mini-engine-raylib
+git clone --recursive https://github.com/Vasco-Alves/raytrail.git
+cd raytrail
 # (if you already cloned without submodules: git submodule update --init --recursive)
 ```
 
@@ -99,7 +101,7 @@ cmake --preset x64-debug        # or: x64-release, linux-debug, linux-release
 cmake --build --preset x64-debug
 ```
 
-Presets use the Ninja generator. The editor builds as **`MiniEngine`** (plus the `game` runtime) in `out/build/<preset>/bin/`, with `assets/` copied next to it automatically.
+Presets use the Ninja generator. The editor builds as **`Raytrail`** (plus the `game` runtime) in `out/build/<preset>/bin/`, with `assets/` copied next to it automatically.
 
 > Tip: CPU-backend path tracing is **10–30× faster** in a Release build — use `x64-release` for final CPU renders.
 
@@ -115,7 +117,7 @@ Four dev tools build alongside them but stay out of CTest: `shader_check` compil
 
 ## Running
 
-Launch `MiniEngine`. On first start you get the **Project Hub** — create a new project (which scaffolds `assets/{scenes,scripts,models,textures,audio}` under the chosen folder) or open a recent one.
+Launch `Raytrail`. On first start you get the **Project Hub** — create a new project (which scaffolds `assets/{scenes,scripts,models,textures,audio}` under the chosen folder) or open a recent one.
 
 **New projects start with the demo scene**: glass and mirror spheres, a gold dragon model, a glowing cube, a roughness lineup — and a physics cube with a Lua script and a sound attached. Press **Play** and hit **SPACE** to make it jump; press **RENDER** to path-trace the same scene; open the **Animation** panel for a ready-made camera move + glow ramp to try **Render Animation** with. (`Ctrl+N` still creates a clean minimal scene.)
 
@@ -213,7 +215,7 @@ cmake --build --preset x64-release
 cd out/build/x64-release && cpack -G ZIP -C Release
 ```
 
-This produces `mini-engine-raylib-<version>-win64.zip` containing the editor, the game runtime, the assets and the docs — a standalone, redistributable build.
+This produces `raytrail-<version>-win64.zip` containing the editor, the game runtime, the assets and the docs — a standalone, redistributable build.
 
 ## Roadmap / known limitations
 

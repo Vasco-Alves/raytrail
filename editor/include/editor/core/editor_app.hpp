@@ -6,9 +6,9 @@
 #include <map>
 #include <filesystem>
 
-#include <mini-engine-raylib/core/application.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/systems/raytracer_system.hpp>
+#include <raytrail/core/application.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/systems/raytracer_system.hpp>
 
 // --- Panels ---
 #include "editor/panels/scene_hierarchy_panel.hpp"
@@ -30,7 +30,7 @@ namespace editor {
 		Render = 2
 	};
 
-	class EditorApp : public me::Application {
+	class EditorApp : public raytrail::Application {
 	public:
 		EditorApp() = default;
 		~EditorApp() = default;
@@ -47,8 +47,8 @@ namespace editor {
 
 		// --- Sub-Systems ---
 		void poll_shortcuts();
-		void draw_raster_view(const me::components::TransformComponent* view_t,
-			const me::components::CameraComponent* view_c);
+		void draw_raster_view(const raytrail::components::TransformComponent* view_t,
+			const raytrail::components::CameraComponent* view_c);
 		void draw_menu_bar();
 		void draw_toolbar();
 		void draw_status_bar();
@@ -244,12 +244,12 @@ namespace editor {
 		std::string m_ExportPath = "";
 
 		// --- Camera ---
-		me::components::CameraComponent m_EditorCamera;
+		raytrail::components::CameraComponent m_EditorCamera;
 		// Three-quarter view of the origin, like Blender's default camera: it shows
 		// two sides and the top of an object instead of a flat front face. The
 		// rotation (atan(5/10) down, 225 deg) aims exactly at the default target, so
 		// the view doesn't jump when flying starts.
-		me::components::TransformComponent m_EditorCameraTransform = {
+		raytrail::components::TransformComponent m_EditorCameraTransform = {
 			{7.07f, 5.0f, 7.07f},
 			{-26.57f, 225.0f, 0.0f},
 			{1.0f, 1.0f, 1.0f}
@@ -258,12 +258,12 @@ namespace editor {
 		Vector3 m_OrbitTarget = { 0.0f, 0.0f, 0.0f };
 
 		// --- Sub-Systems ---
-		me::systems::RaytracerSystem m_Raytracer;
+		raytrail::systems::RaytracerSystem m_Raytracer;
 
 		// A debug view chosen while its GPU shader still has to be compiled: it
 		// takes over a few frames later, so that the toast saying the window is
 		// about to freeze while it compiles is on screen first.
-		me::systems::DebugView m_PendingDebugView = me::systems::DebugView::Image;
+		raytrail::systems::DebugView m_PendingDebugView = raytrail::systems::DebugView::Image;
 		int m_PendingDebugViewFrames = 0;
 
 		// Play mode renders through the path tracer (toolbar "RT" toggle, set in

@@ -36,7 +36,7 @@ uniform float dirLightIntensity;
 uniform int   hasDirLight;
 
 // ── Directional-light shadow map ────────────────────────────────────────────
-// Rendered by me::render::render_shadows() before the main pass. When the
+// Rendered by raytrail::render::render_shadows() before the main pass. When the
 // front-end never runs the pass, shadowsEnabled stays 0 (GL zero-initializes
 // uniforms) and lighting falls back to the unshadowed result.
 uniform sampler2D shadowMap;

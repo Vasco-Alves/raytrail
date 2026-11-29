@@ -1,8 +1,8 @@
-#include "mini-engine-raylib/systems/raytracer_system.hpp"
-#include "mini-engine-raylib/render/raytracing_math.hpp"
+#include "raytrail/systems/raytracer_system.hpp"
+#include "raytrail/render/raytracing_math.hpp"
 
-#include <mini-engine-raylib/core/logger.hpp>
-#include <mini-engine-raylib/core/file_system.hpp>
+#include <raytrail/core/logger.hpp>
+#include <raytrail/core/file_system.hpp>
 
 #include <rlgl.h>
 #include <raymath.h>
@@ -14,15 +14,15 @@
 #include <string>
 #include <vector>
 
-namespace me::systems {
+namespace raytrail::systems {
 
 	namespace {
 		// Uniformly samples a direction within the cone of half-angle acos(cos_max)
 		// around `dir`. cos_max == 1 returns `dir` exactly (a hard, point-like sample);
 		// smaller cos_max widens the cone, which softens shadows as samples accumulate.
 		Vector3 sample_cone(const Vector3& dir, float cos_max, uint32_t& seed) {
-			float r1 = me::raytracing::random_float(seed);
-			float r2 = me::raytracing::random_float(seed);
+			float r1 = raytrail::raytracing::random_float(seed);
+			float r2 = raytrail::raytracing::random_float(seed);
 			float cos_t = 1.0f - r1 * (1.0f - cos_max);
 			float sin_t = std::sqrt(std::max(0.0f, 1.0f - cos_t * cos_t));
 			float phi = 2.0f * PI * r2;
@@ -47,11 +47,11 @@ namespace me::systems {
 
 		// glMemoryBarrier isn't wrapped by rlgl: load it once through rlgl's loader.
 #if defined(_WIN32)
-#define ME_GL_APIENTRY __stdcall
+#define RAYTRAIL_GL_APIENTRY __stdcall
 #else
-#define ME_GL_APIENTRY
+#define RAYTRAIL_GL_APIENTRY
 #endif
-		using GlMemoryBarrierFn = void (ME_GL_APIENTRY*)(unsigned int);
+		using GlMemoryBarrierFn = void (RAYTRAIL_GL_APIENTRY*)(unsigned int);
 		constexpr unsigned int kGlTextureFetchBarrierBit = 0x00000008;
 		constexpr unsigned int kGlShaderImageAccessBarrierBit = 0x00000020;
 		constexpr unsigned int kGlTextureUpdateBarrierBit = 0x00000100;
@@ -64,7 +64,7 @@ namespace me::systems {
 		void image_writes_barrier() {
 			static const GlMemoryBarrierFn barrier = []() {
 				auto fn = reinterpret_cast<GlMemoryBarrierFn>(rlGetProcAddress("glMemoryBarrier"));
-				if (!fn) me::logger::warn("glMemoryBarrier unavailable: GPU samples may read stale data");
+				if (!fn) raytrail::logger::warn("glMemoryBarrier unavailable: GPU samples may read stale data");
 				return fn;
 			}();
 			if (barrier) barrier(kGlShaderImageAccessBarrierBit | kGlTextureFetchBarrierBit | kGlTextureUpdateBarrierBit);
@@ -80,7 +80,7 @@ namespace me::systems {
 				c = { std::sqrt(std::clamp(avg.x, 0.0f, 1.0f)), std::sqrt(std::clamp(avg.y, 0.0f, 1.0f)),
 					std::sqrt(std::clamp(avg.z, 0.0f, 1.0f)) };
 			} else if (view != DebugView::Normals) {
-				c = me::raytracing::heat_color(avg.x / std::max(heat_scale, 1e-6f));
+				c = raytrail::raytracing::heat_color(avg.x / std::max(heat_scale, 1e-6f));
 			}
 			return ::Color{
 				static_cast<unsigned char>(std::clamp(c.x, 0.0f, 1.0f) * 255.0f + 0.5f),
@@ -118,7 +118,7 @@ namespace me::systems {
 		m_RealtimeBuilt = false;
 
 		// --- LOAD COMPUTE SHADER ---
-		std::string compShaderSrc = me::fs::read_text("engine://shaders/raytracer.comp");
+		std::string compShaderSrc = raytrail::fs::read_text("engine://shaders/raytracer.comp");
 
 		if (!compShaderSrc.empty()) {
 			unsigned int csId = rlLoadShader(compShaderSrc.c_str(), RL_COMPUTE_SHADER);
@@ -128,15 +128,15 @@ namespace me::systems {
 				cache_gpu_uniform_locations(m_ComputeShaderProgram, m_Loc);
 				recreate_accum_texture();
 				create_specular_lut();
-				me::logger::info("Compute Shader compiled and linked successfully!");
+				raytrail::logger::info("Compute Shader compiled and linked successfully!");
 			} else {
-				me::logger::error("Failed to link compute shader program!");
+				raytrail::logger::error("Failed to link compute shader program!");
 			}
 		} else {
-			me::logger::error("Failed to load raytracer.comp!");
+			raytrail::logger::error("Failed to load raytracer.comp!");
 		}
 
-		me::logger::info("Raytracer initialized at " + std::to_string(width) + "x" + std::to_string(height));
+		raytrail::logger::info("Raytracer initialized at " + std::to_string(width) + "x" + std::to_string(height));
 	}
 
 	void RaytracerSystem::cache_gpu_uniform_locations(unsigned int program, GpuUniformLocs& l) {
@@ -180,7 +180,7 @@ namespace me::systems {
 		const char* defines = view == DebugView::Bounces
 			? "#define DEBUG_VIEWS\n#line 2\n"
 			: "#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n#line 2\n";
-		std::string src = me::fs::read_text("engine://shaders/raytracer.comp");
+		std::string src = raytrail::fs::read_text("engine://shaders/raytracer.comp");
 		const size_t eol = src.find('\n');
 		if (eol != std::string::npos) {
 			src.insert(eol + 1, defines);
@@ -189,7 +189,7 @@ namespace me::systems {
 		}
 		if (p.id == 0) {
 			p.failed = true;
-			me::logger::error("The compute shader's debug views build failed: the debug views render on the CPU");
+			raytrail::logger::error("The compute shader's debug views build failed: the debug views render on the CPU");
 			return false;
 		}
 		cache_gpu_uniform_locations(p.id, p.loc);
@@ -198,8 +198,8 @@ namespace me::systems {
 
 	void RaytracerSystem::create_specular_lut() {
 		if (m_SpecularLutTexture != 0) return;
-		const int n = me::raytracing::SPECULAR_LUT_SIZE;
-		const float* table = me::raytracing::specular_albedo_table();
+		const int n = raytrail::raytracing::SPECULAR_LUT_SIZE;
+		const float* table = raytrail::raytracing::specular_albedo_table();
 		std::vector<float> texels(static_cast<size_t>(n) * n * 4, 0.0f);
 		for (int k = 0; k < n * n; ++k) {
 			texels[k * 4 + 0] = table[k * 2 + 0]; // A
@@ -305,7 +305,7 @@ namespace me::systems {
 		m_FrameCount = 1;
 	}
 
-	void RaytracerSystem::reset_accumulation(me::Registry* registry) {
+	void RaytracerSystem::reset_accumulation(raytrail::Registry* registry) {
 		m_FrameCount = 1;
 		std::fill(m_AccumulationBuffer.begin(), m_AccumulationBuffer.end(),
 			Vector3{ 0.0f, 0.0f, 0.0f });
@@ -317,7 +317,7 @@ namespace me::systems {
 		}
 	}
 
-	void RaytracerSystem::render_realtime_frame(me::Registry& registry, const me::components::CameraComponent& camera, const me::components::TransformComponent& cam_transform) {
+	void RaytracerSystem::render_realtime_frame(raytrail::Registry& registry, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) {
 		// Borrow the progressive-accumulation machinery for an in-frame burst:
 		// N samples accumulate, the frame is done, and the next frame starts
 		// fresh because the scene has moved.
@@ -359,7 +359,7 @@ namespace me::systems {
 		debug_view = saved_view;
 	}
 
-	bool RaytracerSystem::focus_on_ray(me::Registry& /*registry*/, const Vector3& origin, const Vector3& dir) {
+	bool RaytracerSystem::focus_on_ray(raytrail::Registry& /*registry*/, const Vector3& origin, const Vector3& dir) {
 		if (m_BVH.empty()) return false;
 
 		Vector3 inv = {
@@ -372,13 +372,13 @@ namespace me::systems {
 
 		focus_distance = hit->hit_distance;
 		reset_accumulation(); // re-accumulate against the new focal plane
-		me::logger::info("Focus distance set to " + std::to_string(focus_distance));
+		raytrail::logger::info("Focus distance set to " + std::to_string(focus_distance));
 		return true;
 	}
 
-	me::raytracing::PathRecord RaytracerSystem::inspect_pixel(const me::components::CameraComponent& camera,
-		const me::components::TransformComponent& cam_transform, int x, int y, int width, int height, int sample) {
-		me::raytracing::PathRecord record;
+	raytrail::raytracing::PathRecord RaytracerSystem::inspect_pixel(const raytrail::components::CameraComponent& camera,
+		const raytrail::components::TransformComponent& cam_transform, int x, int y, int width, int height, int sample) {
+		raytrail::raytracing::PathRecord record;
 		record.x = x;
 		record.y = y;
 		record.sample = std::max(0, sample);
@@ -389,7 +389,7 @@ namespace me::systems {
 		const uint32_t k = static_cast<uint32_t>(record.sample);
 		const uint32_t frame_hash = pcg_mix(k + seed_salt * 1000003u);
 		uint32_t seed = static_cast<uint32_t>(y * width + x) ^ frame_hash;
-		const me::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, k + 1, seed);
+		const raytrail::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, k + 1, seed);
 		record.radiance = trace_ray(ray, 0, seed, true, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
 
 		// The firefly clamp, as on_update applies it to every sample.
@@ -401,8 +401,8 @@ namespace me::systems {
 		return record;
 	}
 
-	RaytracerSystem::PixelProbe RaytracerSystem::probe_pixel(const me::components::CameraComponent& camera,
-		const me::components::TransformComponent& cam_transform, int x, int y, int width, int height, int paths) {
+	RaytracerSystem::PixelProbe RaytracerSystem::probe_pixel(const raytrail::components::CameraComponent& camera,
+		const raytrail::components::TransformComponent& cam_transform, int x, int y, int width, int height, int paths) {
 		PixelProbe probe;
 		if (m_BVH.empty() || width < 1 || height < 1 || x < 0 || y < 0 || x >= width || y >= height) return probe;
 
@@ -414,7 +414,7 @@ namespace me::systems {
 
 		// The first sample's camera ray: what it hits, and what that cost.
 		uint32_t seed = 0;
-		const me::raytracing::Ray ray = camera_ray(0, seed);
+		const raytrail::raytracing::Ray ray = camera_ray(0, seed);
 		const Vector3 inv_dir = {
 			1.0f / (std::abs(ray.direction.x) > 1e-8f ? ray.direction.x : 1e-8f),
 			1.0f / (std::abs(ray.direction.y) > 1e-8f ? ray.direction.y : 1e-8f),
@@ -432,7 +432,7 @@ namespace me::systems {
 		probe.paths = std::max(0, paths);
 		int bounces = 0;
 		for (int k = 0; k < probe.paths; ++k) {
-			const me::raytracing::Ray path_ray = camera_ray(k, seed);
+			const raytrail::raytracing::Ray path_ray = camera_ray(k, seed);
 			int rays = 0;
 			trace_ray(path_ray, 0, seed, true, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
 			bounces += std::max(0, rays - 1);
@@ -441,7 +441,7 @@ namespace me::systems {
 		return probe;
 	}
 
-	void RaytracerSystem::prepare_cpu_scene(me::Registry& registry) {
+	void RaytracerSystem::prepare_cpu_scene(raytrail::Registry& registry) {
 		m_BVH.build(registry);
 		flatten_scene(registry);
 	}
@@ -465,14 +465,14 @@ namespace me::systems {
 			.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
 		};
 		if (!ExportImage(img, filepath.c_str())) {
-			me::logger::error("Could not save the render to: " + filepath);
+			raytrail::logger::error("Could not save the render to: " + filepath);
 			return false;
 		}
-		me::logger::info("Raytrace image saved to: " + filepath);
+		raytrail::logger::info("Raytrace image saved to: " + filepath);
 		return true;
 	}
 
-	void RaytracerSystem::on_update(me::Registry& registry, const me::components::CameraComponent& camera, const me::components::TransformComponent& cam_transform) {
+	void RaytracerSystem::on_update(raytrail::Registry& registry, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) {
 
 		// Lazy BVH build: handles the case where on_start fired before the scene was populated, so reset_accumulation had no registry to work with.
 		if (m_BVH.empty()) {
@@ -535,7 +535,7 @@ namespace me::systems {
 					// Generate the QMC anti-aliased camera ray.
 					// m_FrameCount drives the Halton sequence (starts at 1, never 0,
 					// which avoids the degenerate (0,0) sample at the pixel center).
-					me::raytracing::Ray ray = generate_camera_ray(x, y, m_Width, m_Height, camera, cam_transform, m_FrameCount, seed);
+					raytrail::raytracing::Ray ray = generate_camera_ray(x, y, m_Width, m_Height, camera, cam_transform, m_FrameCount, seed);
 
 					// Trace and accumulate.
 					Vector3 light;
@@ -606,18 +606,18 @@ namespace me::systems {
 		m_ActiveRegistry = nullptr;
 	}
 
-	me::raytracing::Ray RaytracerSystem::generate_camera_ray(
+	raytrail::raytracing::Ray RaytracerSystem::generate_camera_ray(
 		int x, int y, int width, int height,
-		const me::components::CameraComponent& camera,
-		const me::components::TransformComponent& cam_transform,
+		const raytrail::components::CameraComponent& camera,
+		const raytrail::components::TransformComponent& cam_transform,
 		uint32_t frame_count, uint32_t& seed) {
 
 		// Halton(base-2) for X, Halton(base-3) for Y.
 		// frame_count starts at 1, so we never evaluate the degenerate (0, 0)
 		// sample — which would always land exactly at the pixel centre and
 		// produce structured aliasing instead of smooth convergence.
-		float jitter_x = me::raytracing::halton(frame_count, 2) - 0.5f;
-		float jitter_y = me::raytracing::halton(frame_count, 3) - 0.5f;
+		float jitter_x = raytrail::raytracing::halton(frame_count, 2) - 0.5f;
+		float jitter_y = raytrail::raytracing::halton(frame_count, 3) - 0.5f;
 
 		float ndc_x = (2.0f * (x + 0.5f + jitter_x) / static_cast<float>(width)) - 1.0f;
 		float ndc_y = 1.0f - (2.0f * (y + 0.5f + jitter_y) / static_cast<float>(height));
@@ -652,8 +652,8 @@ namespace me::systems {
 		// value would render every pixel through the same lens point each frame, making
 		// the whole image lurch around between frames instead of blurring smoothly.
 		Vector3 focal_point = Vector3Add(eye, Vector3Scale(dir, focus_distance));
-		float lens_r = aperture * std::sqrt(me::raytracing::random_float(seed));
-		float lens_a = 2.0f * PI * me::raytracing::random_float(seed);
+		float lens_r = aperture * std::sqrt(raytrail::raytracing::random_float(seed));
+		float lens_a = 2.0f * PI * raytrail::raytracing::random_float(seed);
 		Vector3 lens_offset = Vector3Add(Vector3Scale(right, std::cos(lens_a) * lens_r), Vector3Scale(true_up, std::sin(lens_a) * lens_r));
 		Vector3 new_origin = Vector3Add(eye, lens_offset);
 		return { new_origin, Vector3Normalize(Vector3Subtract(focal_point, new_origin)) };
@@ -701,7 +701,7 @@ namespace me::systems {
 
 			// Fresnel loss at the interface (Schlick r0 is symmetric in ior vs 1/ior).
 			float cos_i = std::abs(Vector3DotProduct(dir, hit->normal));
-			float f = 1.0f - me::raytracing::reflectance(cos_i, hit->ior);
+			float f = 1.0f - raytrail::raytracing::reflectance(cos_i, hit->ior);
 			trans.x *= f; trans.y *= f; trans.z *= f;
 
 			// A back-face hit means the segment just crossed was inside the glass.
@@ -722,9 +722,9 @@ namespace me::systems {
 		return trans;
 	}
 
-	Vector3 RaytracerSystem::direct_light(const me::raytracing::Shading& s, const Vector3& shadow_origin, uint32_t& seed,
-		std::vector<me::raytracing::ShadowSample>* shadows) {
-		using namespace me::raytracing;
+	Vector3 RaytracerSystem::direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, uint32_t& seed,
+		std::vector<raytrail::raytracing::ShadowSample>* shadows) {
+		using namespace raytrail::raytracing;
 		Vector3 direct = { 0.0f, 0.0f, 0.0f };
 		// Adds one light sample's contribution (and records it for the inspector).
 		const auto add = [&](ShadowSample::Light light, int index, const Vector3& dir, float length,
@@ -846,8 +846,8 @@ namespace me::systems {
 		return direct;
 	}
 
-	Vector3 RaytracerSystem::debug_sample(DebugView view, const me::raytracing::Ray& ray, uint32_t& seed) {
-		using namespace me::raytracing;
+	Vector3 RaytracerSystem::debug_sample(DebugView view, const raytrail::raytracing::Ray& ray, uint32_t& seed) {
+		using namespace raytrail::raytracing;
 		if (view == DebugView::Bounces) {
 			int rays = 0;
 			trace_ray(ray, 0, seed, true, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
@@ -869,9 +869,9 @@ namespace me::systems {
 		return hit->base_color;
 	}
 
-	Vector3 RaytracerSystem::trace_ray(const me::raytracing::Ray& ray, int depth, uint32_t& seed, bool allow_emissive,
-		Vector3 throughput, me::raytracing::PathRecord* record, int* rays) {
-		using namespace me::raytracing;
+	Vector3 RaytracerSystem::trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, bool allow_emissive,
+		Vector3 throughput, raytrail::raytracing::PathRecord* record, int* rays) {
+		using namespace raytrail::raytracing;
 
 		// Hits 0..max_bounces are shaded, as in the GPU loop (bounce <= max_bounces):
 		// "Max Bounces = N" means N bounces after the camera ray's hit.
@@ -1103,7 +1103,7 @@ namespace me::systems {
 		};
 	}
 
-	uint64_t RaytracerSystem::scene_content_hash(me::Registry& registry) const {
+	uint64_t RaytracerSystem::scene_content_hash(raytrail::Registry& registry) const {
 		// FNV-1a over the raw bytes of every component pool the BVH/flattener read.
 		// Hashing whole struct arrays (rather than enumerating fields) is correct by
 		// construction: any change to any field — position, material, light, or the
@@ -1128,7 +1128,7 @@ namespace me::systems {
 			}
 			fold(&n, sizeof(n));
 			};
-		using namespace me::components;
+		using namespace raytrail::components;
 		hash_pool(registry.view<TransformComponent>());
 		hash_pool(registry.view<Shape3DComponent>());
 		hash_pool(registry.view<Model3DComponent>());
@@ -1138,15 +1138,15 @@ namespace me::systems {
 		return h;
 	}
 
-	void RaytracerSystem::rebuild_model_geometry(me::Registry& registry) {
+	void RaytracerSystem::rebuild_model_geometry(raytrail::Registry& registry) {
 		// The models the scene uses, as (handle, BVH address) — the address
 		// catches a model that was unloaded and loaded again under the same
 		// handle. Sorted, so a top-level rebuild that only reorders the
 		// entities doesn't count as a change.
 		std::vector<std::pair<uint32_t, const void*>> models;
-		for (auto [e, model] : registry.view<me::components::Model3DComponent>()) {
+		for (auto [e, model] : registry.view<raytrail::components::Model3DComponent>()) {
 			(void)e;
-			const auto* blas = me::assets::internal_get_model_bvh(model.model);
+			const auto* blas = raytrail::assets::internal_get_model_bvh(model.model);
 			if (!blas || blas->m_nodes.empty()) continue;
 			models.push_back({ model.model.handle, blas });
 		}
@@ -1161,13 +1161,13 @@ namespace me::systems {
 		m_GPUTriangles.clear();
 		m_BlasRoots.clear();
 		for (const auto& [handle, ptr] : models) {
-			const auto* blas = static_cast<const me::raytracing::TriangleBVH*>(ptr);
+			const auto* blas = static_cast<const raytrail::raytracing::TriangleBVH*>(ptr);
 			const int root = static_cast<int>(m_GPUBlasNodes.size());
 			const uint32_t triangle_offset = static_cast<uint32_t>(m_GPUTriangles.size());
 			m_BlasRoots[handle] = root;
 
 			for (const auto& b_node : blas->m_nodes) {
-				me::render::gpu::GPUNode gb_node;
+				raytrail::render::gpu::GPUNode gb_node;
 				gb_node.bounds_min = b_node.bounds.min;
 				gb_node.bounds_max = b_node.bounds.max;
 				gb_node.count = b_node.triangle_count;
@@ -1178,7 +1178,7 @@ namespace me::systems {
 			}
 			for (uint32_t j = 0; j < blas->m_triangle_indices.size(); ++j) {
 				const auto& tri = blas->m_triangles[blas->m_triangle_indices[j]];
-				me::render::gpu::GPUTriangle g_tri;
+				raytrail::render::gpu::GPUTriangle g_tri;
 				g_tri.v0 = tri.v0; g_tri.v1 = tri.v1; g_tri.v2 = tri.v2;
 				m_GPUTriangles.push_back(g_tri);
 			}
@@ -1187,7 +1187,7 @@ namespace me::systems {
 		m_BlasDirty = true;
 	}
 
-	void RaytracerSystem::flatten_scene(me::Registry& registry) {
+	void RaytracerSystem::flatten_scene(raytrail::Registry& registry) {
 		m_GPUNodes.clear();
 		m_GPUMaterials.clear();
 		m_GPUPrimitives.clear();
@@ -1202,7 +1202,7 @@ namespace me::systems {
 		// 1. FLATTEN THE TOP-LEVEL BVH (TLAS)
 		// ========================================================
 		for (const auto& cpu_node : m_BVH.m_nodes) {
-			me::render::gpu::GPUNode gpu_node;
+			raytrail::render::gpu::GPUNode gpu_node;
 			gpu_node.bounds_min = cpu_node.bounds.min;
 			gpu_node.bounds_max = cpu_node.bounds.max;
 			gpu_node.count = cpu_node.triangle_count;
@@ -1222,15 +1222,15 @@ namespace me::systems {
 		for (uint32_t i = 0; i < m_BVH.m_prim_indices.size(); ++i) {
 			uint32_t original_prim_idx = m_BVH.m_prim_indices[i];
 			const auto& cpu_prim = m_BVH.m_prims[original_prim_idx];
-			me::entity::entity_id e = cpu_prim.entity;
+			raytrail::entity::entity_id e = cpu_prim.entity;
 
-			me::render::gpu::GPUPrimitive gpu_prim{};
+			raytrail::render::gpu::GPUPrimitive gpu_prim{};
 			gpu_prim.blas_root_index = -1; // Default to no BLAS
 
-			auto* t = registry.try_get_component<me::components::TransformComponent>(e);
-			auto* shape = registry.try_get_component<me::components::Shape3DComponent>(e);
-			auto* model = registry.try_get_component<me::components::Model3DComponent>(e);
-			auto* mat = registry.try_get_component<me::components::MaterialComponent>(e);
+			auto* t = registry.try_get_component<raytrail::components::TransformComponent>(e);
+			auto* shape = registry.try_get_component<raytrail::components::Shape3DComponent>(e);
+			auto* model = registry.try_get_component<raytrail::components::Model3DComponent>(e);
+			auto* mat = registry.try_get_component<raytrail::components::MaterialComponent>(e);
 
 			// --- Setup Matrices ---
 			if (t) {
@@ -1239,7 +1239,7 @@ namespace me::systems {
 			}
 
 			// --- Setup Material ---
-			me::render::gpu::GPUMaterial gpu_mat{};
+			raytrail::render::gpu::GPUMaterial gpu_mat{};
 			if (mat) {
 				gpu_mat.base_color = { std::pow(mat->albedo.r / 255.0f, 2.2f), std::pow(mat->albedo.g / 255.0f, 2.2f), std::pow(mat->albedo.b / 255.0f, 2.2f) };
 				gpu_mat.roughness = mat->roughness;
@@ -1249,7 +1249,7 @@ namespace me::systems {
 				gpu_mat.ior = mat->ior;
 				gpu_mat.tint_strength = mat->tint_strength;
 			} else {
-				me::Color base_col = shape ? shape->color : (model ? model->tint : me::Color::white);
+				raytrail::Color base_col = shape ? shape->color : (model ? model->tint : raytrail::Color::white);
 				gpu_mat.base_color = { std::pow(base_col.r / 255.0f, 2.2f), std::pow(base_col.g / 255.0f, 2.2f), std::pow(base_col.b / 255.0f, 2.2f) };
 				gpu_mat.roughness = 1.0f;
 				gpu_mat.metallic = 0.0f;
@@ -1266,13 +1266,13 @@ namespace me::systems {
 			// illuminate the rest of the scene. Infinite planes are skipped: their
 			// bounding sphere would be enormous and behave like a sky-sized light.
 			if (gpu_mat.emission > 0.0f && t) {
-				bool is_plane = shape && shape->type == me::components::Shape3DComponent::Plane;
+				bool is_plane = shape && shape->type == raytrail::components::Shape3DComponent::Plane;
 				if (!is_plane) {
-					me::render::gpu::GPUEmitter em{};
+					raytrail::render::gpu::GPUEmitter em{};
 					const auto& box = cpu_prim.aabb;
 					em.position = box.centroid();
 
-					if (shape && shape->type == me::components::Shape3DComponent::Sphere) {
+					if (shape && shape->type == raytrail::components::Shape3DComponent::Sphere) {
 						// Exact radius from the world box (the sphere's own scale would
 						// miss a parent's); for an ellipsoid, its largest semi-axis.
 						em.radius = 0.5f * std::max({ box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z });
@@ -1294,9 +1294,9 @@ namespace me::systems {
 
 			// --- Setup Types & Models (BLAS) ---
 			if (shape) {
-				if (shape->type == me::components::Shape3DComponent::Sphere) gpu_prim.type = 0;
-				else if (shape->type == me::components::Shape3DComponent::Plane) gpu_prim.type = 1;
-				else if (shape->type == me::components::Shape3DComponent::Cube) gpu_prim.type = 2;
+				if (shape->type == raytrail::components::Shape3DComponent::Sphere) gpu_prim.type = 0;
+				else if (shape->type == raytrail::components::Shape3DComponent::Plane) gpu_prim.type = 1;
+				else if (shape->type == raytrail::components::Shape3DComponent::Cube) gpu_prim.type = 2;
 			} else if (model) {
 				// A model points at its geometry in the shared model buffers
 				// (rebuild_model_geometry); entities using the same model share it.
@@ -1314,10 +1314,10 @@ namespace me::systems {
 		m_GPUPointLights.clear();
 		m_GPUDirLights.clear();
 
-		for (auto [e, l] : registry.view<me::components::LightComponent>()) {
-			auto* lt = registry.try_get_component<me::components::TransformComponent>(e);
+		for (auto [e, l] : registry.view<raytrail::components::LightComponent>()) {
+			auto* lt = registry.try_get_component<raytrail::components::TransformComponent>(e);
 			if (!lt) continue;
-			me::render::gpu::GPUPointLight gl{};
+			raytrail::render::gpu::GPUPointLight gl{};
 			gl.position = lt->world_position(); // a child light follows its parent
 			gl.radius = l.radius;
 			gl.color = { std::pow(l.color.r / 255.0f, 2.2f), std::pow(l.color.g / 255.0f, 2.2f), std::pow(l.color.b / 255.0f, 2.2f) };
@@ -1325,13 +1325,13 @@ namespace me::systems {
 			m_GPUPointLights.push_back(gl);
 		}
 
-		for (auto [e, dl] : registry.view<me::components::DirectionalLightComponent>()) {
-			auto* lt = registry.try_get_component<me::components::TransformComponent>(e);
+		for (auto [e, dl] : registry.view<raytrail::components::DirectionalLightComponent>()) {
+			auto* lt = registry.try_get_component<raytrail::components::TransformComponent>(e);
 			if (!lt) continue;
 			float pitch = lt->rotation.x * DEG2RAD;
 			float yaw = lt->rotation.y * DEG2RAD;
 			Vector3 fwd = Vector3Normalize({ std::cos(pitch) * std::sin(yaw), -std::sin(pitch), std::cos(pitch) * std::cos(yaw) });
-			me::render::gpu::GPUDirLight gd{};
+			raytrail::render::gpu::GPUDirLight gd{};
 			gd.direction = { -fwd.x, -fwd.y, -fwd.z }; // TOWARD the light
 			gd.cos_angular = std::cos(dl.angular_radius * DEG2RAD);
 			gd.color = { std::pow(dl.color.r / 255.0f, 2.2f), std::pow(dl.color.g / 255.0f, 2.2f), std::pow(dl.color.b / 255.0f, 2.2f) };
@@ -1350,7 +1350,7 @@ namespace me::systems {
 			std::to_string(m_GPUEmitters.size()) + " Emitters.";
 		if (summary != m_LastFlattenSummary) {
 			m_LastFlattenSummary = summary;
-			me::logger::info("GPU Buffers Flattened: " + summary);
+			raytrail::logger::info("GPU Buffers Flattened: " + summary);
 		}
 	}
 
@@ -1370,7 +1370,7 @@ namespace me::systems {
 	}
 
 	void RaytracerSystem::upload_to_gpu() {
-		using namespace me::render::gpu;
+		using namespace raytrail::render::gpu;
 
 		// Empty pools still need a 1-element buffer (a bound SSBO can't be zero
 		// sized); the matching count uniform keeps the shader from reading it.
@@ -1397,7 +1397,7 @@ namespace me::systems {
 		up(m_ssboEmitters, m_capEmitters, m_GPUEmitters, &de, sizeof(de));
 	}
 
-	void RaytracerSystem::render_gpu_path(me::Registry& registry, const me::components::CameraComponent& camera, const me::components::TransformComponent& cam_transform) {
+	void RaytracerSystem::render_gpu_path(raytrail::Registry& registry, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) {
 
 		// The image's kernel, or the view's debug build (on_update made sure it exists).
 		const bool debug = debug_view != DebugView::Image;
@@ -1509,4 +1509,4 @@ namespace me::systems {
 		rlDisableShader();
 	}
 
-} // namespace me::systems
+} // namespace raytrail::systems

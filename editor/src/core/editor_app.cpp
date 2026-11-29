@@ -17,24 +17,24 @@
 #include <ctime>
 #include <cstdio>
 
-#include <mini-engine-raylib/core/engine.hpp>
-#include <mini-engine-raylib/core/version.hpp>
-#include <mini-engine-raylib/core/vfs.hpp>
-#include <mini-engine-raylib/core/file_system.hpp>
-#include <mini-engine-raylib/core/events.hpp>
-#include <mini-engine-raylib/core/logger.hpp>
-#include <mini-engine-raylib/input/input.hpp>
-#include <mini-engine-raylib/audio/audio.hpp>
-#include <mini-engine-raylib/render/renderer.hpp>
-#include <mini-engine-raylib/scene/scene_manager.hpp>
-#include <mini-engine-raylib/ecs/script_component.hpp>
-#include <mini-engine-raylib/ecs/audio_components.hpp>
-#include <mini-engine-raylib/ecs/physics_components.hpp>
-#include <mini-engine-raylib/ecs/component_registry.hpp>
-#include <mini-engine-raylib/systems/camera_system.hpp>
-#include <mini-engine-raylib/systems/physics_system.hpp>
-#include <mini-engine-raylib/systems/audio_system.hpp>
-#include <mini-engine-raylib/render/bvh.hpp> // a model's local bounds (selection outline)
+#include <raytrail/core/engine.hpp>
+#include <raytrail/core/version.hpp>
+#include <raytrail/core/vfs.hpp>
+#include <raytrail/core/file_system.hpp>
+#include <raytrail/core/events.hpp>
+#include <raytrail/core/logger.hpp>
+#include <raytrail/input/input.hpp>
+#include <raytrail/audio/audio.hpp>
+#include <raytrail/render/renderer.hpp>
+#include <raytrail/scene/scene_manager.hpp>
+#include <raytrail/ecs/script_component.hpp>
+#include <raytrail/ecs/audio_components.hpp>
+#include <raytrail/ecs/physics_components.hpp>
+#include <raytrail/ecs/component_registry.hpp>
+#include <raytrail/systems/camera_system.hpp>
+#include <raytrail/systems/physics_system.hpp>
+#include <raytrail/systems/audio_system.hpp>
+#include <raytrail/render/bvh.hpp> // a model's local bounds (selection outline)
 
 namespace editor {
 
@@ -62,9 +62,9 @@ namespace editor {
 		// bounds (primitive, or the model's mesh bounds), or a small box for
 		// things with no geometry (lights, cameras, empties). The active
 		// entity, which has the gizmo and fills the Inspector, is brighter.
-		void draw_selection_outlines(me::Registry& reg, const std::vector<me::entity::entity_id>& selection,
-			me::entity::entity_id active) {
-			using namespace me::components;
+		void draw_selection_outlines(raytrail::Registry& reg, const std::vector<raytrail::entity::entity_id>& selection,
+			raytrail::entity::entity_id active) {
+			using namespace raytrail::components;
 			for (auto e : selection) {
 				if (!reg.is_alive(e)) continue;
 				auto* t = reg.try_get_component<TransformComponent>(e);
@@ -73,7 +73,7 @@ namespace editor {
 				Matrix m = t->model_matrix;
 				Vector3 lo = { -1.0f, -1.0f, -1.0f }, hi = { 1.0f, 1.0f, 1.0f }; // unit primitives span -1..1
 				const auto* model = reg.try_get_component<Model3DComponent>(e);
-				const auto* blas = model ? me::assets::internal_get_model_bvh(model->model) : nullptr;
+				const auto* blas = model ? raytrail::assets::internal_get_model_bvh(model->model) : nullptr;
 				if (auto* shape = reg.try_get_component<Shape3DComponent>(e)) {
 					if (shape->type == Shape3DComponent::Plane) lo.y = hi.y = 0.0f;
 				} else if (blas && blas->local_bounds.valid()) {
@@ -94,13 +94,13 @@ namespace editor {
 	} // namespace
 
 	void EditorApp::on_start() {
-		me::input::bind_digital_axis("MoveY", me::input::Key::Q, me::input::Key::E, 1.0f);
+		raytrail::input::bind_digital_axis("MoveY", raytrail::input::Key::Q, raytrail::input::Key::E, 1.0f);
 
 		// Mount the root folder (where the executable lives)
-		me::vfs::mount("root", ".");
+		raytrail::vfs::mount("root", ".");
 
 		// Mount the engine assets folder
-		me::vfs::mount("engine", "assets");
+		raytrail::vfs::mount("engine", "assets");
 
 		// Window/taskbar icon (the .exe file icon is baked in via resources/app.rc).
 		{
@@ -125,7 +125,7 @@ namespace editor {
 		// so a fresh install looks the same as the author's setup.
 		ImGui::GetIO().IniFilename = nullptr;
 		{
-			auto user_file = me::vfs::resolve("root://layout_edit.ini");
+			auto user_file = raytrail::vfs::resolve("root://layout_edit.ini");
 			if (std::filesystem::exists(user_file)) m_PendingLayoutLoad = "root://layout_edit.ini";
 			else m_PendingLayoutLoad = "root://assets/layouts/layout_edit.ini"; // skipped if absent
 		}
@@ -151,40 +151,40 @@ namespace editor {
 				ui::toast(ui::ToastKind::Info, "Stop playing to add models to the scene.");
 				return;
 			}
-			const auto id = spawn_model(me::get_registry(), m_CommandHistory, vfs_path,
+			const auto id = spawn_model(raytrail::get_registry(), m_CommandHistory, vfs_path,
 				view_spawn_point(m_EditorCameraTransform.position, m_EditorCamera.target));
-			me::get_event_bus().publish<me::events::EntitySelectedEvent>(id);
+			raytrail::get_event_bus().publish<raytrail::events::EntitySelectedEvent>(id);
 			};
 
 		load_engine_config();
 		m_ViewportPanel.on_start();
 		apply_frame_pacing();
 
-		me::render::init();
-		me::physics::init();
+		raytrail::render::init();
+		raytrail::physics::init();
 
 		// Any edit, undo or redo marks the scene dirty (window-title "*") and, in
 		// Render mode, restarts the raytracer accumulation.
 		m_CommandHistory.on_scene_changed = [this]() {
 			m_SceneDirty = true;
 			if (m_SceneState == SceneState::Render) {
-				m_Raytracer.reset_accumulation(&me::get_registry());
+				m_Raytracer.reset_accumulation(&raytrail::get_registry());
 			}
 			};
 	}
 
 	void EditorApp::on_shutdown() {
-		me::physics::shutdown();
-		me::render::shutdown();
+		raytrail::physics::shutdown();
+		raytrail::render::shutdown();
 		m_ViewportPanel.on_shutdown();
 		rlImGuiShutdown();
 	}
 
 	void EditorApp::subcribe_events() {
-		auto& bus = me::get_event_bus();
-		bus.subscribe<me::events::LogEvent>([](auto* e) {
+		auto& bus = raytrail::get_event_bus();
+		bus.subscribe<raytrail::events::LogEvent>([](auto* e) {
 			ConsolePanel::add_log(e->message, e->level);
-			if (e->level == me::logger::LogLevel::Info) return;
+			if (e->level == raytrail::logger::LogLevel::Info) return;
 
 			// Warnings and errors also show as a notice, so they're seen with
 			// the Console closed: the first line (details stay in the Console),
@@ -199,20 +199,20 @@ namespace editor {
 				while (cut > 0 && (static_cast<unsigned char>(line[cut]) & 0xC0) == 0x80) --cut;
 				line = line.substr(0, cut) + "...";
 			}
-			const bool error = (e->level == me::logger::LogLevel::Error);
+			const bool error = (e->level == raytrail::logger::LogLevel::Error);
 			ui::toast(error ? ui::ToastKind::Error : ui::ToastKind::Warning, std::move(line),
 				error ? "log.error" : "log.warning");
 			});
-		bus.subscribe<me::events::SceneLoadedEvent>([this](auto* e) {
+		bus.subscribe<raytrail::events::SceneLoadedEvent>([this](auto* e) {
 			// Every load rebuilds all entities under new ids, so the undo
 			// history (and the selection) can't survive the swap.
 			m_CommandHistory.Clear();
-			m_HierarchyPanel.set_selected_entity(me::entity::null);
+			m_HierarchyPanel.set_selected_entity(raytrail::entity::null);
 			// A load during play is a runtime transition (Lua's Scene.load), not
 			// an editing operation: leave the current-scene path, the dirty flag
 			// and the animation sidecar alone — otherwise Ctrl+S after stopping
 			// would write the restored edit scene over the script-loaded file.
-			if (me::is_playing()) return;
+			if (raytrail::is_playing()) return;
 			if (e->filepath.find(".temp_play.json") == std::string::npos) {
 				m_CurrentScenePath = e->filepath;
 				m_SceneDirty = false; // freshly loaded == on-disk state
@@ -220,36 +220,36 @@ namespace editor {
 				remember_last_scene(); // reopen this scene next time the project loads
 			}
 			});
-		bus.subscribe<me::events::SceneOpenRequestEvent>([this](auto* e) {
+		bus.subscribe<raytrail::events::SceneOpenRequestEvent>([this](auto* e) {
 			request_open_scene(e->filepath);
 			});
-		bus.subscribe<me::events::EntitySelectedEvent>([this](auto* e) {
+		bus.subscribe<raytrail::events::EntitySelectedEvent>([this](auto* e) {
 			if (e->toggle) m_HierarchyPanel.toggle_selected(e->entity_id);
 			else m_HierarchyPanel.set_selected_entity(e->entity_id);
 
 			// Orbit around the active entity.
-			auto& reg = me::get_registry();
+			auto& reg = raytrail::get_registry();
 			const auto active = m_HierarchyPanel.get_selected_entity().get_id();
-			if (auto* t = reg.try_get_component<me::components::TransformComponent>(active)) {
+			if (auto* t = reg.try_get_component<raytrail::components::TransformComponent>(active)) {
 				m_OrbitTarget = { t->position.x, t->position.y, t->position.z };
 			}
 			});
 
-		bus.subscribe<me::events::PlayStateChangedEvent>([](auto* e) {});
-		bus.subscribe<me::events::PauseStateChangedEvent>([](auto* e) {});
+		bus.subscribe<raytrail::events::PlayStateChangedEvent>([](auto* e) {});
+		bus.subscribe<raytrail::events::PauseStateChangedEvent>([](auto* e) {});
 
 		// Lua's Engine.quit(): in the editor that means "leave play mode" — but it
 		// fires mid-script-update, and stopping reloads the scene (destroying the
 		// script pool being iterated). Park it; on_update honors it after the frame.
-		bus.subscribe<me::events::QuitRequestedEvent>([this](auto*) {
-			if (me::is_playing()) m_QuitToEditorRequested = true;
+		bus.subscribe<raytrail::events::QuitRequestedEvent>([this](auto*) {
+			if (raytrail::is_playing()) m_QuitToEditorRequested = true;
 			});
 	}
 
 	void EditorApp::on_resize(int width, int height) {}
 
 	void EditorApp::on_update(float dt) {
-		if (me::input::action_pressed("Quit") && !ImGui::GetIO().WantCaptureKeyboard) {
+		if (raytrail::input::action_pressed("Quit") && !ImGui::GetIO().WantCaptureKeyboard) {
 			request_exit(); // prompts about unsaved changes instead of dropping them
 		}
 
@@ -280,17 +280,17 @@ namespace editor {
 			if (!m_PlaytestFocused) {
 				if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && m_ViewportPanel.is_hovered()) {
 					m_PlaytestFocused = true;
-					me::input::set_input_gate(true); // game gets input; its lock intent applies
+					raytrail::input::set_input_gate(true); // game gets input; its lock intent applies
 				}
 			} else if (IsKeyPressed(KEY_ESCAPE)) {
 				m_PlaytestFocused = false;
-				me::input::set_input_gate(false); // free the mouse for the editor
+				raytrail::input::set_input_gate(false); // free the mouse for the editor
 			}
 		} else if (m_SceneState == SceneState::Play) {
 			// Play with no scene camera: the editor fly-cam is the view, so keep
 			// input flowing to it (gate open) and skip the focus handover.
 			m_PlaytestFocused = false;
-			if (!me::input::is_input_gate_open()) me::input::set_input_gate(true);
+			if (!raytrail::input::is_input_gate_open()) raytrail::input::set_input_gate(true);
 		}
 
 		if (m_FlySpeedToastTimer > 0.0f) m_FlySpeedToastTimer -= dt;
@@ -312,9 +312,9 @@ namespace editor {
 				try {
 					std::filesystem::copy(dropped_files.paths[i], target_dir / std::filesystem::path(dropped_files.paths[i]).filename(),
 						std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
-					me::logger::info("Imported: " + std::filesystem::path(dropped_files.paths[i]).filename().string());
+					raytrail::logger::info("Imported: " + std::filesystem::path(dropped_files.paths[i]).filename().string());
 				} catch (const std::exception& e) {
-					me::logger::error("Failed to import file: " + std::string(e.what()));
+					raytrail::logger::error("Failed to import file: " + std::string(e.what()));
 				}
 			}
 			UnloadDroppedFiles(dropped_files);
@@ -327,9 +327,9 @@ namespace editor {
 		// camera is in charge and the mouse belongs to the game, so the RMB-to-fly
 		// grab must not run here or right-clicking would steal/release the cursor.
 		if (!game_owns_view) {
-			if (m_ViewportPanel.is_hovered() && me::input::action_pressed("MouseRight")) {
+			if (m_ViewportPanel.is_hovered() && raytrail::input::action_pressed("MouseRight")) {
 				m_IsFlying = true;
-				me::input::lock_cursor();
+				raytrail::input::lock_cursor();
 			}
 
 			if (m_IsFlying) {
@@ -343,13 +343,13 @@ namespace editor {
 
 				bool orbiting = IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT);
 				if (orbiting)
-					me::camera::orbit_editor_camera(m_EditorCameraTransform, m_EditorCamera, m_OrbitTarget, dt);
+					raytrail::camera::orbit_editor_camera(m_EditorCameraTransform, m_EditorCamera, m_OrbitTarget, dt);
 				else
-					me::camera::update_editor_camera(m_EditorCameraTransform, m_EditorCamera, dt);
+					raytrail::camera::update_editor_camera(m_EditorCameraTransform, m_EditorCamera, dt);
 
-				if (me::input::action_released("MouseRight")) {
+				if (raytrail::input::action_released("MouseRight")) {
 					m_IsFlying = false;
-					me::input::unlock_cursor();
+					raytrail::input::unlock_cursor();
 				}
 			}
 		}
@@ -365,19 +365,19 @@ namespace editor {
 				m_Raytracer.debug_view = m_PendingDebugView;
 				m_Raytracer.reset_accumulation();
 			}
-			m_Raytracer.on_update(me::get_registry(), m_EditorCamera, m_EditorCameraTransform);
+			m_Raytracer.on_update(raytrail::get_registry(), m_EditorCamera, m_EditorCameraTransform);
 		}
 		update_render_pacing();
 
 		// RT Play mode: one burst of path-traced samples per frame, rendered from
 		// the scene's active camera (the same view the raster play pass would use).
 		if (m_SceneState == SceneState::Play && m_RaytracePlayMode && !m_IsExporting) {
-			auto& reg = me::get_registry();
-			const me::components::TransformComponent* view_t = &m_EditorCameraTransform;
-			const me::components::CameraComponent* view_c = &m_EditorCamera;
-			for (auto [e, cam] : reg.view<me::components::CameraComponent>()) {
+			auto& reg = raytrail::get_registry();
+			const raytrail::components::TransformComponent* view_t = &m_EditorCameraTransform;
+			const raytrail::components::CameraComponent* view_c = &m_EditorCamera;
+			for (auto [e, cam] : reg.view<raytrail::components::CameraComponent>()) {
 				if (!cam.active) continue;
-				if (auto* t = reg.try_get_component<me::components::TransformComponent>(e)) {
+				if (auto* t = reg.try_get_component<raytrail::components::TransformComponent>(e)) {
 					view_t = t;
 					view_c = &cam;
 					break;
@@ -398,7 +398,7 @@ namespace editor {
 		Vector3 editor_forward = Vector3Normalize(Vector3Subtract(editor_target, editor_pos));
 		Vector3 editor_up = { m_EditorCamera.up.x, m_EditorCamera.up.y, m_EditorCamera.up.z };
 
-		me::systems::audio_update(me::get_registry(), editor_pos, editor_forward, editor_up);
+		raytrail::systems::audio_update(raytrail::get_registry(), editor_pos, editor_forward, editor_up);
 	}
 
 	void EditorApp::on_render() {
@@ -410,13 +410,13 @@ namespace editor {
 		// Choose the viewport camera: the editor fly-cam while editing; the active
 		// scene CameraComponent while playing (falling back to the editor cam if the
 		// scene has none, so the view never goes black).
-		const me::components::TransformComponent* view_t = &m_EditorCameraTransform;
-		const me::components::CameraComponent* view_c = &m_EditorCamera;
+		const raytrail::components::TransformComponent* view_t = &m_EditorCameraTransform;
+		const raytrail::components::CameraComponent* view_c = &m_EditorCamera;
 		if (m_SceneState == SceneState::Play) {
-			auto& reg = me::get_registry();
-			for (auto [e, cam] : reg.view<me::components::CameraComponent>()) {
+			auto& reg = raytrail::get_registry();
+			for (auto [e, cam] : reg.view<raytrail::components::CameraComponent>()) {
 				if (!cam.active) continue;
-				if (auto* t = reg.try_get_component<me::components::TransformComponent>(e)) {
+				if (auto* t = reg.try_get_component<raytrail::components::TransformComponent>(e)) {
 					view_t = t;
 					view_c = &cam;
 					break;
@@ -441,19 +441,19 @@ namespace editor {
 		// Layout files are saved/loaded by name so the same machinery serves the
 		// user's custom layout AND the automatic per-mode (Edit/Render) layouts.
 		if (!m_PendingLayoutSave.empty()) {
-			std::string path = me::vfs::resolve(m_PendingLayoutSave);
+			std::string path = raytrail::vfs::resolve(m_PendingLayoutSave);
 			ImGui::SaveIniSettingsToDisk(path.c_str());
-			me::logger::info("Saved layout to: " + path);
+			raytrail::logger::info("Saved layout to: " + path);
 			ui::toast(ui::ToastKind::Success, "Layout saved");
 			m_PendingLayoutSave.clear();
 		}
 
 		if (!m_PendingLayoutLoad.empty()) {
-			std::string path = me::vfs::resolve(m_PendingLayoutLoad);
+			std::string path = raytrail::vfs::resolve(m_PendingLayoutLoad);
 			// A mode layout that was never saved simply keeps the current layout.
 			if (std::filesystem::exists(path)) {
 				ImGui::LoadIniSettingsFromDisk(path.c_str());
-				me::logger::info("Loaded layout from: " + path);
+				raytrail::logger::info("Loaded layout from: " + path);
 			}
 			m_PendingLayoutLoad.clear();
 		}
@@ -476,11 +476,11 @@ namespace editor {
 		// The Hierarchy's "+" menu places new entities where the editor view looks.
 		m_HierarchyPanel.set_view(m_EditorCameraTransform.position, m_EditorCamera.target);
 		if (panels.hierarchy) m_HierarchyPanel.on_imgui_render(m_CommandHistory);
-		me::Entity selected_entity = m_HierarchyPanel.get_selected_entity();
+		raytrail::Entity selected_entity = m_HierarchyPanel.get_selected_entity();
 
 		// Keep orbit target in sync with whatever is selected
 		if (selected_entity.is_valid()) {
-			auto* t = selected_entity.try_get_component<me::components::TransformComponent>();
+			auto* t = selected_entity.try_get_component<raytrail::components::TransformComponent>();
 			if (t) m_OrbitTarget = { t->position.x, t->position.y, t->position.z };
 		}
 
@@ -550,16 +550,16 @@ namespace editor {
 
 	// The rasterized viewport (Edit, and Play with the rasterizer): shadow map,
 	// scene, grid, editor gizmos and selection, into the viewport texture.
-	void EditorApp::draw_raster_view(const me::components::TransformComponent* view_t,
-		const me::components::CameraComponent* view_c) {
+	void EditorApp::draw_raster_view(const raytrail::components::TransformComponent* view_t,
+		const raytrail::components::CameraComponent* view_c) {
 		// 1. Shadow pass — binds its own depth framebuffer, so it must run BEFORE the viewport texture is bound.
-		me::render::render_shadows({ view_t->position.x, view_t->position.y, view_t->position.z });
+		raytrail::render::render_shadows({ view_t->position.x, view_t->position.y, view_t->position.z });
 
 		// 2. Render the 3D World to the Viewport Texture
 		m_ViewportPanel.begin_render();
 
-		me::render::clear_world(me::Color{ 30, 30, 30, 255 });
-		me::render::render_world(view_t, view_c);
+		raytrail::render::clear_world(raytrail::Color{ 30, 30, 30, 255 });
+		raytrail::render::render_world(view_t, view_c);
 
 		// --- Pack ECS data into a raw Raylib struct to draw the grid & gizmos ---
 		Camera3D gridCam = { 0 };
@@ -578,17 +578,17 @@ namespace editor {
 		// DRAW EDITOR GIZMOS (Lights, Cameras, etc.)
 		// ==========================================
 		if (m_SceneState == SceneState::Edit) {
-			auto& reg = me::get_registry();
+			auto& reg = raytrail::get_registry();
 
 			// 1. Point Light Gizmos (A simple wireframe sphere)
-			for (auto [e, l, t] : reg.view<me::components::LightComponent, me::components::TransformComponent>()) {
+			for (auto [e, l, t] : reg.view<raytrail::components::LightComponent, raytrail::components::TransformComponent>()) {
 				(void)e;
 				::Color c = { l.color.r, l.color.g, l.color.b, 255 };
 				DrawSphereWires(t.world_position(), 0.25f, 8, 8, c);
 			}
 
 			// 2. Directional Light Gizmo (A sphere with a directional arrow)
-			for (auto [e, dl, t] : reg.view<me::components::DirectionalLightComponent, me::components::TransformComponent>()) {
+			for (auto [e, dl, t] : reg.view<raytrail::components::DirectionalLightComponent, raytrail::components::TransformComponent>()) {
 				(void)e;
 				::Color c = { dl.color.r, dl.color.g, dl.color.b, 255 };
 				Vector3 pos = t.world_position();
@@ -614,7 +614,7 @@ namespace editor {
 			}
 
 			// 3. Camera Gizmos (a wireframe body + the view frustum toward the target)
-			for (auto [e, cam, t] : reg.view<me::components::CameraComponent, me::components::TransformComponent>()) {
+			for (auto [e, cam, t] : reg.view<raytrail::components::CameraComponent, raytrail::components::TransformComponent>()) {
 				(void)e;
 
 				// The active (rendering) camera draws warm yellow; inactive ones gray.
@@ -669,7 +669,7 @@ namespace editor {
 		}
 
 		// --- Draw Physics Hitboxes ---
-		me::physics::draw_debug(me::get_registry());
+		raytrail::physics::draw_debug(raytrail::get_registry());
 
 		EndMode3D();
 		m_ViewportPanel.end_render();
@@ -679,7 +679,7 @@ namespace editor {
 		bool ctrl = ImGui::GetIO().KeyCtrl;
 		bool shift = ImGui::GetIO().KeyShift;
 		bool wantText = ImGui::GetIO().WantTextInput;
-		me::entity::entity_id selected = m_HierarchyPanel.get_selected_entity();
+		raytrail::entity::entity_id selected = m_HierarchyPanel.get_selected_entity();
 
 		// Play / Stop toggle (Ctrl + P) — the ONLY editor shortcut allowed during
 		// Play. Everything below either edits the scene or competes for keys the
@@ -691,7 +691,7 @@ namespace editor {
 		if (!wantText && !m_IsFlying && ctrl && ImGui::IsKeyPressed(ImGuiKey_P, false)) {
 			if (m_SceneState == SceneState::Edit) {
 				on_play();
-				me::set_paused(false);
+				raytrail::set_paused(false);
 			} else if (m_SceneState == SceneState::Render) {
 				exit_render_mode(); // on_stop() would restore a Play snapshot that doesn't exist
 			} else {
@@ -710,7 +710,7 @@ namespace editor {
 			if (ctrl && shift && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
 				open_save_as_modal();
 			} else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) {
-				if (save_scene()) me::logger::info("Saved scene in " + m_CurrentScenePath);
+				if (save_scene()) raytrail::logger::info("Saved scene in " + m_CurrentScenePath);
 			}
 
 			// New Scene (Ctrl + N)
@@ -733,29 +733,29 @@ namespace editor {
 
 			// 4. Escape to deselect, Ctrl + A to select everything
 			if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-				m_HierarchyPanel.set_selected_entity(me::entity::null);
+				m_HierarchyPanel.set_selected_entity(raytrail::entity::null);
 			}
 			if (ctrl && ImGui::IsKeyPressed(ImGuiKey_A)) {
 				m_HierarchyPanel.select_all();
 			}
 
 			// 5. Delete the selected entities (undoable)
-			if (selected != me::entity::null && ImGui::IsKeyPressed(ImGuiKey_Delete)) {
+			if (selected != raytrail::entity::null && ImGui::IsKeyPressed(ImGuiKey_Delete)) {
 				delete_selected_entity();
 			}
 
 			// 6. Duplicate them (Ctrl + D, undoable)
-			if (selected != me::entity::null && ctrl && ImGui::IsKeyPressed(ImGuiKey_D)) {
+			if (selected != raytrail::entity::null && ctrl && ImGui::IsKeyPressed(ImGuiKey_D)) {
 				duplicate_selected_entity();
 			}
 
 			// 7. Rename selected entity (F2)
-			if (selected != me::entity::null && ImGui::IsKeyPressed(ImGuiKey_F2)) {
+			if (selected != raytrail::entity::null && ImGui::IsKeyPressed(ImGuiKey_F2)) {
 				m_HierarchyPanel.begin_rename(selected);
 			}
 
-			if (selected != me::entity::null && ImGui::IsKeyPressed(ImGuiKey_F)) {
-				auto* transform = me::get_registry().try_get_component<me::components::TransformComponent>(selected);
+			if (selected != raytrail::entity::null && ImGui::IsKeyPressed(ImGuiKey_F)) {
+				auto* transform = raytrail::get_registry().try_get_component<raytrail::components::TransformComponent>(selected);
 				if (transform) {
 					Vector3 wp = transform->world_position();
 					m_OrbitTarget = { wp.x, wp.y, wp.z };
@@ -802,12 +802,12 @@ namespace editor {
 		m_LastProjectLocation = path.parent_path().generic_string();
 		m_HubPanel.set_project_location(m_LastProjectLocation);
 
-		me::vfs::mount("game", (path / "assets").string());
-		me::fs::create_directory("game://scenes");
-		me::fs::create_directory("game://scripts");
-		me::fs::create_directory("game://models");
-		me::fs::create_directory("game://textures");
-		me::fs::create_directory("game://audio");
+		raytrail::vfs::mount("game", (path / "assets").string());
+		raytrail::fs::create_directory("game://scenes");
+		raytrail::fs::create_directory("game://scripts");
+		raytrail::fs::create_directory("game://models");
+		raytrail::fs::create_directory("game://textures");
+		raytrail::fs::create_directory("game://audio");
 
 		// Seed the new project with the shipped demo (scene + model + script +
 		// sound + a sample animation), so the first thing a user sees shows both
@@ -818,7 +818,7 @@ namespace editor {
 		if (std::filesystem::exists(demo_dir)) {
 			std::filesystem::copy(demo_dir, path / "assets",
 				std::filesystem::copy_options::recursive | std::filesystem::copy_options::skip_existing, ec);
-			if (ec) me::logger::warn("Could not seed the demo project: " + ec.message());
+			if (ec) raytrail::logger::warn("Could not seed the demo project: " + ec.message());
 		}
 
 		load_project(path);
@@ -828,7 +828,7 @@ namespace editor {
 		// Guard every entry point (hub, recents, future CLI): loading a project
 		// folder that doesn't exist would crash the content browser's iterator.
 		if (!std::filesystem::exists(path)) {
-			me::logger::error("Project folder not found: " + path.generic_string());
+			raytrail::logger::error("Project folder not found: " + path.generic_string());
 			return;
 		}
 
@@ -837,9 +837,9 @@ namespace editor {
 
 		m_ProjectPath = path;
 		m_IsProjectLoaded = true;
-		me::vfs::mount("game", (m_ProjectPath / "assets").string());
+		raytrail::vfs::mount("game", (m_ProjectPath / "assets").string());
 
-		m_HierarchyPanel.set_context(&me::get_registry());
+		m_HierarchyPanel.set_context(&raytrail::get_registry());
 		m_BrowserPanel.set_project_path(path);
 
 		// Reopen the scene last edited in this project (see resolve_startup_scene).
@@ -848,7 +848,7 @@ namespace editor {
 		std::string startup_scene = resolve_startup_scene(path);
 		if (!startup_scene.empty()) {
 			m_CurrentScenePath = startup_scene;
-			me::scene_manager::load(startup_scene); // SceneLoadedEvent does the bookkeeping
+			raytrail::scene_manager::load(startup_scene); // SceneLoadedEvent does the bookkeeping
 		} else {
 			new_scene();
 			m_CurrentScenePath.clear(); // untitled until the first Save As
@@ -861,7 +861,7 @@ namespace editor {
 	std::string EditorApp::resolve_startup_scene(const std::filesystem::path& path) {
 		// 1. The scene last edited in this project, if it still exists on disk.
 		if (auto it = m_LastScenes.find(path.generic_string()); it != m_LastScenes.end()) {
-			if (me::fs::exists(it->second)) return it->second;
+			if (raytrail::fs::exists(it->second)) return it->second;
 		}
 
 		// 2. Otherwise the first real scene in the project's scenes folder
@@ -892,44 +892,44 @@ namespace editor {
 	}
 
 	void EditorApp::new_scene() {
-		me::scene_manager::clear();
-		m_HierarchyPanel.set_selected_entity(me::entity::null);
+		raytrail::scene_manager::clear();
+		m_HierarchyPanel.set_selected_entity(raytrail::entity::null);
 		// The history references entities from the old scene — they're gone now.
 		m_CommandHistory.Clear();
 		m_SceneDirty = true; // unsaved until the first Ctrl+S
 
 		// Create a Directional Light Source (The Sun)
-		auto sun = me::get_registry().create_entity();
-		sun.add_component(me::components::TagComponent{ "Directional Light" });
-		sun.add_component(me::components::TransformComponent{
+		auto sun = raytrail::get_registry().create_entity();
+		sun.add_component(raytrail::components::TagComponent{ "Directional Light" });
+		sun.add_component(raytrail::components::TransformComponent{
 			{0.0f, 20.0f, 0.0f},   // Position
 			{35.0f, 135.0f, 0.0f}, // Rotation: pitch > 0 aims down; lights the default view from the front-left
 			{1.0f, 1.0f, 1.0f}     // Scale
 			});
-		sun.add_component(me::components::DirectionalLightComponent{ me::Color::white, 1.0f });
+		sun.add_component(raytrail::components::DirectionalLightComponent{ raytrail::Color::white, 1.0f });
 
 		// Create a simple Cube
-		auto cube = me::get_registry().create_entity();
-		cube.add_component(me::components::TagComponent{ "Cube" });
-		cube.add_component(me::components::TransformComponent{ {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f} });
-		cube.add_component(me::components::Shape3DComponent{ me::components::Shape3DComponent::Cube, me::Color::white });
+		auto cube = raytrail::get_registry().create_entity();
+		cube.add_component(raytrail::components::TagComponent{ "Cube" });
+		cube.add_component(raytrail::components::TransformComponent{ {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f} });
+		cube.add_component(raytrail::components::Shape3DComponent{ raytrail::components::Shape3DComponent::Cube, raytrail::Color::white });
 
 		// Grid of colorfull balls
 		//for (int x = 0; x < 10; ++x) {
 		//	for (int y = 0; y < 10; ++y) {
 		//		for (int z = 0; z < 10; ++z) {
-		//			auto e = me::get_registry().create_entity();
+		//			auto e = raytrail::get_registry().create_entity();
 
-		//			me::components::TransformComponent t;
+		//			raytrail::components::TransformComponent t;
 		//			t.position = { x * 2.5f - 10.0f, y * 2.5f, z * 2.5f - 10.0f };
 		//			t.scale = { 1.0f, 1.0f, 1.0f };
 		//			t.is_dirty = true;
-		//			me::get_registry().add_component(e, t);
+		//			raytrail::get_registry().add_component(e, t);
 
-		//			me::components::Shape3DComponent s;
-		//			s.type = me::components::Shape3DComponent::Sphere;
-		//			s.color = me::Color{ (unsigned char)(x * 25), (unsigned char)(y * 25), (unsigned char)(z * 25), 255 };
-		//			me::get_registry().add_component(e, s);
+		//			raytrail::components::Shape3DComponent s;
+		//			s.type = raytrail::components::Shape3DComponent::Sphere;
+		//			s.color = raytrail::Color{ (unsigned char)(x * 25), (unsigned char)(y * 25), (unsigned char)(z * 25), 255 };
+		//			raytrail::get_registry().add_component(e, s);
 		//		}
 		//	}
 		//}
@@ -940,7 +940,7 @@ namespace editor {
 		// route Save to Save As so the user names the file instead of failing.
 		if (m_CurrentScenePath.empty()) { open_save_as_modal(); return false; }
 		// A failed write leaves the scene dirty; its error shows as a notice.
-		if (!me::scene_manager::save(m_CurrentScenePath)) return false;
+		if (!raytrail::scene_manager::save(m_CurrentScenePath)) return false;
 		save_animation_sidecar();
 		m_SceneDirty = false;
 		ui::toast(ui::ToastKind::Success, "Saved " + m_CurrentScenePath.substr(m_CurrentScenePath.find_last_of('/') + 1));
@@ -981,7 +981,7 @@ namespace editor {
 
 		const char* user_file = to_render ? "root://layout_render.ini" : "root://layout_edit.ini";
 		const char* shipped = to_render ? "root://assets/layouts/layout_render.ini" : "root://assets/layouts/layout_edit.ini";
-		m_PendingLayoutLoad = std::filesystem::exists(me::vfs::resolve(user_file)) ? user_file : shipped;
+		m_PendingLayoutLoad = std::filesystem::exists(raytrail::vfs::resolve(user_file)) ? user_file : shipped;
 	}
 
 	void EditorApp::save_current_layout() {
@@ -1001,7 +1001,7 @@ namespace editor {
 	// assets folder; copy assets/layouts/ back into editor/assets/ in the repo
 	// to make it part of the source tree.
 	void EditorApp::save_layout_as_default() {
-		std::filesystem::path dir = me::vfs::resolve("root://assets/layouts");
+		std::filesystem::path dir = raytrail::vfs::resolve("root://assets/layouts");
 		std::error_code ec;
 		std::filesystem::create_directories(dir, ec);
 
@@ -1024,18 +1024,18 @@ namespace editor {
 		std::ofstream ofs(dir / "default_panels.json");
 		if (ofs) ofs << pj.dump(4);
 
-		me::logger::info("Saved shipped default (" + std::string(render ? "Render" : "Edit") + ") to: " + file.string());
-		me::logger::info("To ship it with the app, copy assets/layouts/ into editor/assets/ in the repo.");
+		raytrail::logger::info("Saved shipped default (" + std::string(render ? "Render" : "Edit") + ") to: " + file.string());
+		raytrail::logger::info("To ship it with the app, copy assets/layouts/ into editor/assets/ in the repo.");
 		ui::toast(ui::ToastKind::Success, std::string("Saved as the default ") + (render ? "Render" : "Edit") + " layout");
 	}
 
 	void EditorApp::apply_frame_pacing() {
 		if (m_SceneState == SceneState::Render && !m_RenderIdle) {
-			me::set_target_fps(0); // uncapped — accumulate samples as fast as possible
+			raytrail::set_target_fps(0); // uncapped — accumulate samples as fast as possible
 		} else {
 			int refresh = GetMonitorRefreshRate(GetCurrentMonitor());
-			me::set_target_fps(refresh > 0 ? refresh : 60);
-			// me::set_target_fps(0); // Uncapped edit mode: enable only to measure raw viewport FPS (stress tests)
+			raytrail::set_target_fps(refresh > 0 ? refresh : 60);
+			// raytrail::set_target_fps(0); // Uncapped edit mode: enable only to measure raw viewport FPS (stress tests)
 		}
 	}
 
@@ -1060,8 +1060,8 @@ namespace editor {
 		} else if (m_SceneState == SceneState::Render) {
 			exit_render_mode();
 		}
-		me::scene_manager::load(vfs_path); // SceneLoadedEvent does the bookkeeping
-		me::logger::info("Opened scene: " + vfs_path);
+		raytrail::scene_manager::load(vfs_path); // SceneLoadedEvent does the bookkeeping
+		raytrail::logger::info("Opened scene: " + vfs_path);
 	}
 
 	void EditorApp::request_exit() {
@@ -1069,7 +1069,7 @@ namespace editor {
 			m_PendingAction = PendingAction::Exit;
 			m_ShowUnsavedModal = true;
 		} else {
-			me::close_application();
+			raytrail::close_application();
 		}
 	}
 
@@ -1099,7 +1099,7 @@ namespace editor {
 
 		switch (action) {
 		case PendingAction::Exit:
-			me::close_application();
+			raytrail::close_application();
 			break;
 		case PendingAction::NewScene:
 			m_ShowNewSceneModal = true;
@@ -1113,15 +1113,15 @@ namespace editor {
 		}
 	}
 
-	// "<scene>[*] - <project> - Mini Engine" in the OS window title, like most
+	// "<scene>[*] - <project> - Raytrail" in the OS window title, like most
 	// editors; the star marks unsaved changes.
 	void EditorApp::update_window_title() {
-		std::string title = "Mini Engine";
+		std::string title = "Raytrail";
 		if (m_IsProjectLoaded) {
 			std::string scene = m_CurrentScenePath.empty() ? "Untitled" : m_CurrentScenePath;
 			if (auto pos = scene.find_last_of('/'); pos != std::string::npos) scene = scene.substr(pos + 1);
 			if (m_SceneDirty) scene += " *";
-			title = scene + "  -  " + m_ProjectPath.filename().string() + "  -  Mini Engine";
+			title = scene + "  -  " + m_ProjectPath.filename().string() + "  -  Raytrail";
 			if (m_SceneState == SceneState::Play)        title += "  [Playing]";
 			else if (m_SceneState == SceneState::Render) title += "  [Rendering]";
 		}
@@ -1135,9 +1135,9 @@ namespace editor {
 	// has a Transform can drive the play view. When none exists, on_render falls
 	// back to the editor fly-cam, so we keep that camera drivable during Play.
 	bool EditorApp::has_active_scene_camera() {
-		auto& reg = me::get_registry();
-		for (auto [e, cam] : reg.view<me::components::CameraComponent>()) {
-			if (cam.active && reg.try_get_component<me::components::TransformComponent>(e))
+		auto& reg = raytrail::get_registry();
+		for (auto [e, cam] : reg.view<raytrail::components::CameraComponent>()) {
+			if (cam.active && reg.try_get_component<raytrail::components::TransformComponent>(e))
 				return true;
 		}
 		return false;
@@ -1145,11 +1145,11 @@ namespace editor {
 
 	void EditorApp::on_play() {
 		m_SceneState = SceneState::Play;
-		me::logger::info("Mode set to: PLAYING");
-		me::scene_manager::save("game://scenes/.temp_play.json");
+		raytrail::logger::info("Mode set to: PLAYING");
+		raytrail::scene_manager::save("game://scenes/.temp_play.json");
 
 		// Start the physics simulation and load the bodies
-		me::physics::on_play(me::get_registry());
+		raytrail::physics::on_play(raytrail::get_registry());
 
 		// RT Play: bring the path tracer up at the viewport resolution (scaled),
 		// exactly like entering Render mode does.
@@ -1166,10 +1166,10 @@ namespace editor {
 		// free, so you can tweak panels first. Click the viewport to engage.
 		m_PlaytestFocused = false;
 		m_IsFlying = false; // never carry an editor fly-grab into play
-		me::input::set_input_gate(false);
+		raytrail::input::set_input_gate(false);
 
-		me::set_playing(true);
-		me::get_event_bus().publish<me::events::PlayStateChangedEvent>(true);
+		raytrail::set_playing(true);
+		raytrail::get_event_bus().publish<raytrail::events::PlayStateChangedEvent>(true);
 	}
 
 	void EditorApp::on_stop() {
@@ -1177,18 +1177,18 @@ namespace editor {
 		m_SceneState = SceneState::Edit;
 		apply_frame_pacing();
 		switch_mode_layout(prev, SceneState::Edit); // no-op when stopping Play
-		me::logger::info("Mode set to: EDIT");
-		me::set_playing(false);
-		me::get_event_bus().publish<me::events::PlayStateChangedEvent>(false);
+		raytrail::logger::info("Mode set to: EDIT");
+		raytrail::set_playing(false);
+		raytrail::get_event_bus().publish<raytrail::events::PlayStateChangedEvent>(false);
 
 		// Returning to the editor: re-open the input gate (edit-mode camera fly
 		// needs it) and release the cursor a game script may have locked.
 		m_PlaytestFocused = false;
-		me::input::set_input_gate(true);
-		me::input::unlock_cursor();
+		raytrail::input::set_input_gate(true);
+		raytrail::input::unlock_cursor();
 
 		// Destroy all live physics bodies
-		me::physics::on_stop();
+		raytrail::physics::on_stop();
 
 		// RT Play owned the raytracer for the session — free the VRAM/buffers.
 		if (m_RaytracePlayMode) m_Raytracer.on_stop();
@@ -1196,22 +1196,22 @@ namespace editor {
 		// ==========================================
 		// SILENCE ALL ACTIVE AUDIO
 		// ==========================================
-		auto& registry = me::get_registry();
+		auto& registry = raytrail::get_registry();
 
 		// Stop any looping music streams
-		for (auto [e, music] : registry.view<me::components::BackgroundMusicComponent>()) {
+		for (auto [e, music] : registry.view<raytrail::components::BackgroundMusicComponent>()) {
 			(void)e;
-			me::audio::stop_music(music.stream);
+			raytrail::audio::stop_music(music.stream);
 		}
 
 		// Stop any long-playing sound effects
-		for (auto [e, sfx] : registry.view<me::components::AudioSourceComponent>()) {
+		for (auto [e, sfx] : registry.view<raytrail::components::AudioSourceComponent>()) {
 			(void)e;
-			me::audio::stop(sfx.clip);
+			raytrail::audio::stop(sfx.clip);
 		}
 
-		me::scene_manager::load("game://scenes/.temp_play.json");
-		me::fs::remove("game://scenes/.temp_play.json");
+		raytrail::scene_manager::load("game://scenes/.temp_play.json");
+		raytrail::fs::remove("game://scenes/.temp_play.json");
 
 		// Reloading the scene re-creates every entity under new ids, so the
 		// pre-play history would act on dead entities — drop it.
@@ -1235,8 +1235,8 @@ namespace editor {
 		fs::path runtime = exe_dir / "game";
 #endif
 		if (!fs::exists(runtime)) {
-			me::logger::error("Game runtime not found next to the editor (" + runtime.string() + ").");
-			me::logger::error("Packaged install: restore the missing file. Source build: build the 'game' target.");
+			raytrail::logger::error("Game runtime not found next to the editor (" + runtime.string() + ").");
+			raytrail::logger::error("Packaged install: restore the missing file. Source build: build the 'game' target.");
 			return;
 		}
 
@@ -1247,9 +1247,9 @@ namespace editor {
 			std::ifstream rt_check(runtime, std::ios::binary);
 			std::string runtime_bytes((std::istreambuf_iterator<char>(rt_check)), std::istreambuf_iterator<char>());
 			if (runtime_bytes.find("me-runtime-cap:raytraced;") == std::string::npos) {
-				me::logger::error("Export aborted: the game runtime next to the editor is from an older build "
+				raytrail::logger::error("Export aborted: the game runtime next to the editor is from an older build "
 					"without the raytraced renderer - the exported game would silently fall back to raster.");
-				me::logger::error("Rebuild the 'game' target with the same build as the editor, then export again. (" + runtime.string() + ")");
+				raytrail::logger::error("Rebuild the 'game' target with the same build as the editor, then export again. (" + runtime.string() + ")");
 				return;
 			}
 		}
@@ -1258,7 +1258,7 @@ namespace editor {
 		fs::path out = m_ExportGameDir;
 		fs::create_directories(out, ec);
 		if (!fs::exists(out)) {
-			me::logger::error("Could not create the export folder: " + out.string());
+			raytrail::logger::error("Could not create the export folder: " + out.string());
 			return;
 		}
 
@@ -1270,7 +1270,7 @@ namespace editor {
 #endif
 		fs::copy_file(runtime, game_exe, fs::copy_options::overwrite_existing, ec);
 		if (ec) {
-			me::logger::error("Export failed copying the runtime: " + ec.message());
+			raytrail::logger::error("Export failed copying the runtime: " + ec.message());
 			return;
 		}
 
@@ -1278,7 +1278,7 @@ namespace editor {
 		fs::create_directories(out / "assets" / "shaders", ec);
 		fs::copy(exe_dir / "assets" / "shaders", out / "assets" / "shaders",
 			fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-		if (ec) me::logger::warn("Export: copying engine shaders reported: " + ec.message());
+		if (ec) raytrail::logger::warn("Export: copying engine shaders reported: " + ec.message());
 
 		// 3. The project's content. Start clean so deleted assets don't linger.
 		fs::remove_all(out / "data", ec);
@@ -1286,7 +1286,7 @@ namespace editor {
 		fs::copy(m_ProjectPath / "assets", out / "data",
 			fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
 		if (ec) {
-			me::logger::error("Export failed copying project assets: " + ec.message());
+			raytrail::logger::error("Export failed copying project assets: " + ec.message());
 			return;
 		}
 		fs::remove(out / "data" / "scenes" / ".temp_play.json", ec); // editor-only scratch
@@ -1321,11 +1321,11 @@ namespace editor {
 		}
 		std::ofstream ofs(out / "game_config.json");
 		if (!ofs || !(ofs << j.dump(4))) {
-			me::logger::error("Export failed writing game_config.json in: " + out.string());
+			raytrail::logger::error("Export failed writing game_config.json in: " + out.string());
 			return;
 		}
 
-		me::logger::info("Game exported to: " + out.string());
+		raytrail::logger::info("Game exported to: " + out.string());
 		ui::toast(ui::ToastKind::Success, "Exported " + name + " to " + out.string());
 		editor::utils::open_folder_dialog(out.string());
 	}
@@ -1537,9 +1537,9 @@ namespace editor {
 			if (ImGui::BeginMenu("View")) {
 
 				// Lighting Toggle Checkbox
-				bool lighting = me::render::is_lighting_enabled();
+				bool lighting = raytrail::render::is_lighting_enabled();
 				if (ImGui::MenuItemEx("Lit Mode (Lighting)", ICON_FA_LIGHTBULB, nullptr, lighting)) {
-					me::render::set_lighting_enabled(!lighting);
+					raytrail::render::set_lighting_enabled(!lighting);
 				}
 
 				if (ImGui::MenuItemEx("Stats Overlay", ICON_FA_CHART_SIMPLE, nullptr, m_ShowStats)) m_ShowStats = !m_ShowStats;
@@ -1569,7 +1569,7 @@ namespace editor {
 			if (ImGui::BeginMenu("Help")) {
 				if (ImGui::MenuItemEx("Controls", ICON_FA_KEYBOARD, nullptr, m_ShowControlsWindow)) m_ShowControlsWindow = !m_ShowControlsWindow;
 				ImGui::Separator();
-				if (ImGui::MenuItemEx("About Mini Engine", ICON_FA_CIRCLE_INFO)) m_ShowAboutModal = true;
+				if (ImGui::MenuItemEx("About Raytrail", ICON_FA_CIRCLE_INFO)) m_ShowAboutModal = true;
 				ImGui::EndMenu();
 			}
 
@@ -1598,7 +1598,7 @@ namespace editor {
 		int scaled_height = std::max(1, (int)(raw_height * m_Raytracer.resolution_scale));
 
 		m_Raytracer.on_start(scaled_width, scaled_height);
-		m_Raytracer.reset_accumulation(&me::get_registry());
+		m_Raytracer.reset_accumulation(&raytrail::get_registry());
 	}
 
 	void EditorApp::exit_render_mode() {
@@ -1670,7 +1670,7 @@ namespace editor {
 
 				if (button(play_label, Kind::Success)) {
 					on_play();
-					me::set_paused(false);
+					raytrail::set_paused(false);
 				}
 				tooltip(m_RaytracePlayMode ? "Play the scene through the path tracer" : "Play the scene", "Ctrl+P");
 
@@ -1696,7 +1696,7 @@ namespace editor {
 				tooltip("Path-trace the scene in the viewport, then export images or animations");
 
 			} else if (m_SceneState == SceneState::Play) {
-				const bool is_paused = me::is_paused();
+				const bool is_paused = raytrail::is_paused();
 				const char* stop_label = ICON_FA_STOP "  Stop";
 				const char* pause_label = is_paused ? ICON_FA_PLAY "  Resume" : ICON_FA_PAUSE "  Pause";
 				const float step_w = frame_h + 6.0f;
@@ -1707,13 +1707,13 @@ namespace editor {
 
 				ImGui::SameLine(0.0f, 6.0f);
 				if (button(pause_label, is_paused ? Kind::Success : Kind::Warning)) {
-					me::set_paused(!is_paused);
-					me::get_event_bus().publish<me::events::PauseStateChangedEvent>(!is_paused);
+					raytrail::set_paused(!is_paused);
+					raytrail::get_event_bus().publish<raytrail::events::PauseStateChangedEvent>(!is_paused);
 				}
 
 				ImGui::SameLine(0.0f, 6.0f);
 				if (!is_paused) ImGui::BeginDisabled();
-				if (button(ICON_FA_FORWARD_STEP "##Step", Kind::Secondary, ImVec2(step_w, 0.0f))) me::step(1);
+				if (button(ICON_FA_FORWARD_STEP "##Step", Kind::Secondary, ImVec2(step_w, 0.0f))) raytrail::step(1);
 				if (!is_paused) ImGui::EndDisabled();
 				tooltip("Advance one frame (while paused)");
 
@@ -1819,14 +1819,14 @@ namespace editor {
 			}
 
 			// Selection: the active entity, and how many more are selected.
-			me::Entity selected = m_HierarchyPanel.get_selected_entity();
+			raytrail::Entity selected = m_HierarchyPanel.get_selected_entity();
 			if (selected.is_valid()) {
 				std::string name = "Entity";
-				if (auto* tag = selected.try_get_component<me::components::TagComponent>())
+				if (auto* tag = selected.try_get_component<raytrail::components::TagComponent>())
 					if (!tag->name.empty()) name = tag->name;
 				int others = -1;
 				for (auto e : m_HierarchyPanel.get_selection())
-					if (me::get_registry().is_alive(e)) ++others;
+					if (raytrail::get_registry().is_alive(e)) ++others;
 				ImGui::SameLine(0.0f, 24.0f);
 				ImGui::TextColored(col::text_faint, ICON_FA_ARROW_POINTER);
 				ImGui::SameLine(0.0f, 6.0f);
@@ -1839,11 +1839,11 @@ namespace editor {
 
 			// Counters (right-aligned).
 			int entity_count = 0;
-			for (auto e : me::get_registry().view<me::components::TransformComponent>()) { (void)e; ++entity_count; }
+			for (auto e : raytrail::get_registry().view<raytrail::components::TransformComponent>()) { (void)e; ++entity_count; }
 			char right[160];
 			if (m_SceneState == SceneState::Render) {
 				snprintf(right, sizeof(right), "%s  %dx%d     %d entities     %d FPS",
-					m_Raytracer.current_backend == me::systems::RenderBackend::GPU ? "GPU" : "CPU",
+					m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU",
 					m_Raytracer.get_width(), m_Raytracer.get_height(), entity_count, GetFPS());
 			} else {
 				snprintf(right, sizeof(right), "%d entities     %d FPS  (%.1f ms)", entity_count, GetFPS(), GetFrameTime() * 1000.0f);
@@ -1881,7 +1881,7 @@ namespace editor {
 
 		// --- What the view shows: the image or a debug view (Render mode) ---
 		if (!rt_play_active && section_header("##View", ICON_FA_EYE, "View")) {
-			using me::systems::DebugView;
+			using raytrail::systems::DebugView;
 			struct ViewOption { const char* name; const char* about; };
 			static const ViewOption views[] = {
 				{ "Image", "The path-traced image." },
@@ -1909,7 +1909,7 @@ namespace editor {
 					// driver has it cached takes several seconds, and the window
 					// freezes meanwhile. So the toast goes first and the view follows
 					// a few frames later, once the toast is on screen.
-					if (chosen == DebugView::Bounces && m_Raytracer.current_backend == me::systems::RenderBackend::GPU &&
+					if (chosen == DebugView::Bounces && m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU &&
 						m_Raytracer.gpu_ready() && !m_Raytracer.gpu_debug_ready(chosen)) {
 						ui::toast(ui::ToastKind::Info, "Compiling the GPU shader for the Bounces view: the first time can take a few seconds.");
 						m_PendingDebugView = chosen;
@@ -1945,8 +1945,8 @@ namespace editor {
 				const char* backend_names[] = { "CPU path tracer", "GPU compute shader" };
 				int current_backend = (int)m_Raytracer.current_backend;
 				if (ImGui::Combo("##Backend", &current_backend, backend_names, IM_ARRAYSIZE(backend_names))) {
-					m_Raytracer.current_backend = (me::systems::RenderBackend)current_backend;
-					m_Raytracer.reset_accumulation(&me::get_registry());
+					m_Raytracer.current_backend = (raytrail::systems::RenderBackend)current_backend;
+					m_Raytracer.reset_accumulation(&raytrail::get_registry());
 				}
 
 				property("Progress");
@@ -1958,7 +1958,7 @@ namespace editor {
 
 				property("Accumulate", "Average samples over frames while the view is still.\nOff: every frame is a fresh, noisy sample.");
 				if (ImGui::Checkbox("##Accumulate", &m_Raytracer.accumulate)) {
-					if (m_Raytracer.accumulate) m_Raytracer.reset_accumulation(&me::get_registry());
+					if (m_Raytracer.accumulate) m_Raytracer.reset_accumulation(&raytrail::get_registry());
 				}
 
 				property("Preview Samples", "How many samples the preview accumulates before it stops refining.");
@@ -1989,7 +1989,7 @@ namespace editor {
 		if (section_header("##Features", ICON_FA_WAND_MAGIC_SPARKLES, "Features")) {
 			// Presets are shortcuts for the four toggles below. Noise comes from
 			// random sampling, so the lighter presets are both sharper and faster.
-			using Preset = me::systems::RenderQualityPreset;
+			using Preset = raytrail::systems::RenderQualityPreset;
 			struct PresetButton { const char* label; Preset preset; const char* tip; };
 			static const PresetButton presets[] = {
 				{ "Full", Preset::Full, "Everything on: GI, soft shadows, reflections, glass.\nReference quality - needs accumulation to converge." },
@@ -2107,13 +2107,13 @@ namespace editor {
 			if (ImGui::Begin("##StatsOverlay", nullptr, overlay_flags)) {
 				ImGui::Text("FPS: %d (%.2f ms)", GetFPS(), GetFrameTime() * 1000.0f);
 				int entity_count = 0;
-				for (auto e : me::get_registry().view<me::components::TransformComponent>()) { (void)e; ++entity_count; }
+				for (auto e : raytrail::get_registry().view<raytrail::components::TransformComponent>()) { (void)e; ++entity_count; }
 				ImGui::Text("Entities: %d", entity_count);
 				if (m_SceneState == SceneState::Render) {
 					ImGui::Separator();
 					ImGui::Text("Raytracer: %dx%d (%s)",
 						m_Raytracer.get_width(), m_Raytracer.get_height(),
-						m_Raytracer.current_backend == me::systems::RenderBackend::GPU ? "GPU" : "CPU");
+						m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU");
 					ImGui::Text("Samples: %d / %d", m_Raytracer.get_sample_count(), m_Raytracer.preview_samples);
 				}
 			}
@@ -2180,7 +2180,7 @@ namespace editor {
 				const bool saved = save_scene();
 				if (saved) {
 					remember_last_scene();
-					me::logger::info("Saved scene as " + m_CurrentScenePath);
+					raytrail::logger::info("Saved scene as " + m_CurrentScenePath);
 				} else {
 					m_CurrentScenePath = previous_path; // nothing was written under the new name
 				}
@@ -2294,14 +2294,14 @@ namespace editor {
 		// ==========================================
 		// ABOUT MODAL + CONTROLS WINDOW (Help menu)
 		// ==========================================
-		if (m_ShowAboutModal) ImGui::OpenPopup("About Mini Engine");
-		if (ImGui::BeginPopupModal("About Mini Engine", &m_ShowAboutModal, ImGuiWindowFlags_AlwaysAutoResize)) {
-			heading("Mini Engine");
+		if (m_ShowAboutModal) ImGui::OpenPopup("About Raytrail");
+		if (ImGui::BeginPopupModal("About Raytrail", &m_ShowAboutModal, ImGuiWindowFlags_AlwaysAutoResize)) {
+			heading("Raytrail");
 			ImGui::SameLine();
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextColored(col::text_faint, "v%s", ME_VERSION_STRING);
-			dim_text("A small scene engine built on raylib.");
-			dim_text("Build a scene once: play it as a game, or render it as film.");
+			ImGui::TextColored(col::text_faint, "v%s", RAYTRAIL_VERSION_STRING);
+			dim_text("A lab for learning how a path tracer makes an image.");
+			dim_text("Build a scene, watch it trace, open any pixel to see how it formed.");
 			ImGui::Spacing();
 			ImGui::TextUnformatted("(c) 2025-2026 Vasco Alves - MIT License");
 			ImGui::PushFont(nullptr, kFontSizeSmall);

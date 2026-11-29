@@ -12,17 +12,17 @@
 #include <memory>
 #include <raylib.h>
 #include <raymath.h>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/ecs/audio_components.hpp>
-#include <mini-engine-raylib/assets/assets.hpp>
-#include <mini-engine-raylib/audio/audio.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/ecs/audio_components.hpp>
+#include <raytrail/assets/assets.hpp>
+#include <raytrail/audio/audio.hpp>
 
 namespace editor {
 
 	namespace {
 
-		std::string entity_name(me::Registry& reg, me::entity::entity_id e) {
-			auto* tag = reg.try_get_component<me::components::TagComponent>(e);
+		std::string entity_name(raytrail::Registry& reg, raytrail::entity::entity_id e) {
+			auto* tag = reg.try_get_component<raytrail::components::TagComponent>(e);
 			if (tag && !tag->name.empty()) return tag->name;
 			return "Entity " + std::to_string(e);
 		}
@@ -34,21 +34,21 @@ namespace editor {
 
 		// True when `ancestor` is `entity` or one of its parents. Bounded, since
 		// a corrupt scene can hold a parent cycle.
-		bool is_self_or_ancestor(me::Registry& reg, me::entity::entity_id ancestor, me::entity::entity_id entity) {
-			for (int depth = 0; entity != me::entity::null && depth < 1024; ++depth) {
+		bool is_self_or_ancestor(raytrail::Registry& reg, raytrail::entity::entity_id ancestor, raytrail::entity::entity_id entity) {
+			for (int depth = 0; entity != raytrail::entity::null && depth < 1024; ++depth) {
 				if (entity == ancestor) return true;
-				auto* t = reg.try_get_component<me::components::TransformComponent>(entity);
-				entity = t ? t->parent : me::entity::null;
+				auto* t = reg.try_get_component<raytrail::components::TransformComponent>(entity);
+				entity = t ? t->parent : raytrail::entity::null;
 			}
 			return false;
 		}
 
 	} // namespace
 
-	void SceneHierarchyPanel::set_context(me::Registry* context) {
+	void SceneHierarchyPanel::set_context(raytrail::Registry* context) {
 		m_Context = context;
-		set_selected_entity(me::entity::null);
-		m_RenamingEntity = me::entity::null;
+		set_selected_entity(raytrail::entity::null);
+		m_RenamingEntity = raytrail::entity::null;
 		m_RowOrder.clear();
 	}
 
@@ -56,26 +56,26 @@ namespace editor {
 	// SELECTION
 	// =====================================================================
 
-	bool SceneHierarchyPanel::is_selected(me::entity::entity_id entity) const {
-		return entity != me::entity::null &&
+	bool SceneHierarchyPanel::is_selected(raytrail::entity::entity_id entity) const {
+		return entity != raytrail::entity::null &&
 			std::find(m_Selection.begin(), m_Selection.end(), entity) != m_Selection.end();
 	}
 
-	void SceneHierarchyPanel::set_selected_entity(me::entity::entity_id entity) {
+	void SceneHierarchyPanel::set_selected_entity(raytrail::entity::entity_id entity) {
 		m_Selection.clear();
-		if (entity != me::entity::null) m_Selection.push_back(entity);
+		if (entity != raytrail::entity::null) m_Selection.push_back(entity);
 		m_SelectionContext = entity;
 		m_RangeAnchor = entity;
-		m_PendingClick = me::entity::null;
+		m_PendingClick = raytrail::entity::null;
 	}
 
-	void SceneHierarchyPanel::toggle_selected(me::entity::entity_id entity) {
-		if (entity == me::entity::null) return;
+	void SceneHierarchyPanel::toggle_selected(raytrail::entity::entity_id entity) {
+		if (entity == raytrail::entity::null) return;
 		auto it = std::find(m_Selection.begin(), m_Selection.end(), entity);
 		if (it != m_Selection.end()) {
 			m_Selection.erase(it);
 			if (m_SelectionContext == entity)
-				m_SelectionContext = m_Selection.empty() ? me::entity::null : m_Selection.back();
+				m_SelectionContext = m_Selection.empty() ? raytrail::entity::null : m_Selection.back();
 		} else {
 			m_Selection.push_back(entity);
 			m_SelectionContext = entity;
@@ -83,38 +83,38 @@ namespace editor {
 		m_RangeAnchor = entity;
 	}
 
-	void SceneHierarchyPanel::set_selection(const std::vector<me::entity::entity_id>& entities, me::entity::entity_id active) {
+	void SceneHierarchyPanel::set_selection(const std::vector<raytrail::entity::entity_id>& entities, raytrail::entity::entity_id active) {
 		m_Selection.clear();
 		for (auto e : entities)
-			if (e != me::entity::null && !is_selected(e)) m_Selection.push_back(e);
+			if (e != raytrail::entity::null && !is_selected(e)) m_Selection.push_back(e);
 		m_SelectionContext = is_selected(active) ? active
-			: (m_Selection.empty() ? me::entity::null : m_Selection.back());
+			: (m_Selection.empty() ? raytrail::entity::null : m_Selection.back());
 		m_RangeAnchor = m_SelectionContext;
-		m_PendingClick = me::entity::null;
+		m_PendingClick = raytrail::entity::null;
 	}
 
 	void SceneHierarchyPanel::select_all() {
 		if (!m_Context) return;
-		std::vector<me::entity::entity_id> all;
-		for (auto [e, t] : m_Context->view<me::components::TransformComponent>()) {
+		std::vector<raytrail::entity::entity_id> all;
+		for (auto [e, t] : m_Context->view<raytrail::components::TransformComponent>()) {
 			(void)t;
 			all.push_back(e);
 		}
 		set_selection(all, m_SelectionContext);
 	}
 
-	std::vector<me::entity::entity_id> SceneHierarchyPanel::selection_roots() const {
-		std::vector<me::entity::entity_id> roots;
+	std::vector<raytrail::entity::entity_id> SceneHierarchyPanel::selection_roots() const {
+		std::vector<raytrail::entity::entity_id> roots;
 		if (!m_Context) return roots;
 		for (auto e : m_Selection) {
 			if (!m_Context->is_alive(e)) continue;
-			auto* t = m_Context->try_get_component<me::components::TransformComponent>(e);
+			auto* t = m_Context->try_get_component<raytrail::components::TransformComponent>(e);
 			bool covered = false;
-			me::entity::entity_id p = t ? t->parent : me::entity::null;
-			for (int depth = 0; p != me::entity::null && depth < 1024; ++depth) {
+			raytrail::entity::entity_id p = t ? t->parent : raytrail::entity::null;
+			for (int depth = 0; p != raytrail::entity::null && depth < 1024; ++depth) {
 				if (is_selected(p)) { covered = true; break; }
-				auto* pt = m_Context->try_get_component<me::components::TransformComponent>(p);
-				p = pt ? pt->parent : me::entity::null;
+				auto* pt = m_Context->try_get_component<raytrail::components::TransformComponent>(p);
+				p = pt ? pt->parent : raytrail::entity::null;
 			}
 			if (!covered) roots.push_back(e);
 		}
@@ -125,14 +125,14 @@ namespace editor {
 		if (!m_Context) return;
 		const size_t before = m_Selection.size();
 		m_Selection.erase(std::remove_if(m_Selection.begin(), m_Selection.end(),
-			[this](me::entity::entity_id e) { return !m_Context->is_alive(e); }), m_Selection.end());
+			[this](raytrail::entity::entity_id e) { return !m_Context->is_alive(e); }), m_Selection.end());
 		if (m_Selection.size() != before && !is_selected(m_SelectionContext))
-			m_SelectionContext = m_Selection.empty() ? me::entity::null : m_Selection.back();
-		if (m_SelectionContext != me::entity::null && !m_Context->is_alive(m_SelectionContext))
-			m_SelectionContext = me::entity::null;
+			m_SelectionContext = m_Selection.empty() ? raytrail::entity::null : m_Selection.back();
+		if (m_SelectionContext != raytrail::entity::null && !m_Context->is_alive(m_SelectionContext))
+			m_SelectionContext = raytrail::entity::null;
 	}
 
-	void SceneHierarchyPanel::select_range(me::entity::entity_id to) {
+	void SceneHierarchyPanel::select_range(raytrail::entity::entity_id to) {
 		auto a = std::find(m_RowOrder.begin(), m_RowOrder.end(), m_RangeAnchor);
 		auto b = std::find(m_RowOrder.begin(), m_RowOrder.end(), to);
 		if (a == m_RowOrder.end() || b == m_RowOrder.end()) {
@@ -141,11 +141,11 @@ namespace editor {
 		}
 		if (a > b) std::swap(a, b);
 		const auto anchor = m_RangeAnchor;
-		set_selection(std::vector<me::entity::entity_id>(a, b + 1), to);
+		set_selection(std::vector<raytrail::entity::entity_id>(a, b + 1), to);
 		m_RangeAnchor = anchor; // further Shift+clicks pivot around the same row
 	}
 
-	std::vector<me::entity::entity_id> SceneHierarchyPanel::drag_movers(me::entity::entity_id dragged) const {
+	std::vector<raytrail::entity::entity_id> SceneHierarchyPanel::drag_movers(raytrail::entity::entity_id dragged) const {
 		if (is_selected(dragged)) return selection_roots();
 		return { dragged };
 	}
@@ -156,20 +156,20 @@ namespace editor {
 
 	void SceneHierarchyPanel::delete_selection(editor::CommandHistory& command_history) {
 		if (!m_Context) return;
-		std::vector<me::entity::entity_id> targets;
+		std::vector<raytrail::entity::entity_id> targets;
 		for (auto e : m_Selection)
 			if (m_Context->is_alive(e)) targets.push_back(e);
 		if (targets.empty()) return;
 		// Undoable: snapshots the entities (components + hierarchy). Children
 		// left out of the selection are orphaned to the root.
 		command_history.AddCommand(std::make_unique<editor::DeleteEntitiesCommand>(*m_Context, targets));
-		set_selected_entity(me::entity::null);
+		set_selected_entity(raytrail::entity::null);
 	}
 
 	void SceneHierarchyPanel::duplicate_selection(editor::CommandHistory& command_history) {
 		if (!m_Context) return;
 		auto batch = std::make_unique<editor::BatchCommand>();
-		std::vector<std::pair<me::entity::entity_id, editor::DuplicateEntityCommand*>> dups;
+		std::vector<std::pair<raytrail::entity::entity_id, editor::DuplicateEntityCommand*>> dups;
 		for (auto e : m_Selection) {
 			if (!m_Context->is_alive(e)) continue;
 			auto cmd = std::make_unique<editor::DuplicateEntityCommand>(*m_Context, e);
@@ -180,10 +180,10 @@ namespace editor {
 		command_history.AddCommand(std::move(batch));
 
 		// The copies become the selection, the active one's copy active.
-		std::vector<me::entity::entity_id> clones;
-		me::entity::entity_id active_clone = me::entity::null;
+		std::vector<raytrail::entity::entity_id> clones;
+		raytrail::entity::entity_id active_clone = raytrail::entity::null;
 		for (const auto& [source, cmd] : dups) {
-			if (cmd->clone_id() == me::entity::null) continue;
+			if (cmd->clone_id() == raytrail::entity::null) continue;
 			clones.push_back(cmd->clone_id());
 			if (source == m_SelectionContext) active_clone = cmd->clone_id();
 		}
@@ -194,20 +194,20 @@ namespace editor {
 		if (!m_Context) return;
 		auto batch = std::make_unique<editor::BatchCommand>();
 		for (auto e : selection_roots()) {
-			auto* t = m_Context->try_get_component<me::components::TransformComponent>(e);
-			if (!t || t->parent == me::entity::null) continue;
-			batch->add(std::make_unique<editor::ReparentCommand>(*m_Context, e, me::entity::null)); // stays put in the world
+			auto* t = m_Context->try_get_component<raytrail::components::TransformComponent>(e);
+			if (!t || t->parent == raytrail::entity::null) continue;
+			batch->add(std::make_unique<editor::ReparentCommand>(*m_Context, e, raytrail::entity::null)); // stays put in the world
 		}
 		if (!batch->empty()) command_history.AddCommand(std::move(batch));
 	}
 
-	void SceneHierarchyPanel::begin_rename(me::entity::entity_id entity) {
-		if (!m_Context || entity == me::entity::null || !m_Context->is_alive(entity)) return;
+	void SceneHierarchyPanel::begin_rename(raytrail::entity::entity_id entity) {
+		if (!m_Context || entity == raytrail::entity::null || !m_Context->is_alive(entity)) return;
 
 		m_RenamingEntity = entity;
 		m_RenameFocusPending = true;
 
-		auto* tag = m_Context->try_get_component<me::components::TagComponent>(entity);
+		auto* tag = m_Context->try_get_component<raytrail::components::TagComponent>(entity);
 		std::string current = (tag && !tag->name.empty()) ? tag->name : ("Entity " + std::to_string(entity));
 		snprintf(m_RenameBuffer, sizeof(m_RenameBuffer), "%s", current.c_str());
 	}
@@ -231,7 +231,7 @@ namespace editor {
 			ImGui::OpenPopup("##CreateEntityPopup");
 		ui::tooltip("Create an entity");
 		if (ImGui::BeginPopup("##CreateEntityPopup")) {
-			draw_create_menu(command_history, me::entity::null);
+			draw_create_menu(command_history, raytrail::entity::null);
 			ImGui::EndPopup();
 		}
 		ImGui::Spacing();
@@ -250,9 +250,9 @@ namespace editor {
 			any_entity = true;
 		} else {
 			// Only kick off the drawing chain at top-level entities.
-			for (auto [entity, t] : m_Context->view<me::components::TransformComponent>()) {
+			for (auto [entity, t] : m_Context->view<raytrail::components::TransformComponent>()) {
 				any_entity = true;
-				if (t.parent == me::entity::null) draw_entity_node(entity, command_history);
+				if (t.parent == raytrail::entity::null) draw_entity_node(entity, command_history);
 			}
 		}
 		ImGui::PopStyleVar(2);
@@ -262,9 +262,9 @@ namespace editor {
 
 		// A plain click inside a multi-selection becomes a single selection on
 		// release, unless it started a drag of the whole set.
-		if (m_PendingClick != me::entity::null && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+		if (m_PendingClick != raytrail::entity::null && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
 			if (!m_DragStarted) set_selected_entity(m_PendingClick);
-			m_PendingClick = me::entity::null;
+			m_PendingClick = raytrail::entity::null;
 		}
 		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) m_DragStarted = false;
 
@@ -273,12 +273,12 @@ namespace editor {
 		// leaves modified clicks on tree nodes to the caller), so the window
 		// alone would read as clicked.
 		if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered()) {
-			set_selected_entity(me::entity::null);
+			set_selected_entity(raytrail::entity::null);
 		}
 
 		// Right-click empty space -> create menu.
 		if (ImGui::BeginPopupContextWindow("HierarchyContext", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
-			draw_create_menu(command_history, me::entity::null);
+			draw_create_menu(command_history, raytrail::entity::null);
 			ImGui::EndPopup();
 		}
 
@@ -286,13 +286,13 @@ namespace editor {
 		ImGui::Dummy(ImGui::GetContentRegionAvail()); // invisible drop zone filling the rest
 		if (ImGui::BeginDragDropTarget()) {
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("HIERARCHY_ENTITY")) {
-				const me::entity::entity_id dropped = *(const me::entity::entity_id*)payload->Data;
+				const raytrail::entity::entity_id dropped = *(const raytrail::entity::entity_id*)payload->Data;
 				auto batch = std::make_unique<editor::BatchCommand>();
 				for (auto e : drag_movers(dropped)) {
-					auto* t = m_Context->try_get_component<me::components::TransformComponent>(e);
-					if (!t || t->parent == me::entity::null) continue;
+					auto* t = m_Context->try_get_component<raytrail::components::TransformComponent>(e);
+					if (!t || t->parent == raytrail::entity::null) continue;
 					// Undoable; the entity stays where it is in the world.
-					batch->add(std::make_unique<editor::ReparentCommand>(*m_Context, e, me::entity::null));
+					batch->add(std::make_unique<editor::ReparentCommand>(*m_Context, e, raytrail::entity::null));
 				}
 				if (!batch->empty()) command_history.AddCommand(std::move(batch));
 			}
@@ -305,16 +305,16 @@ namespace editor {
 		m_RowOrder.swap(m_RowOrderBuilding);
 	}
 
-	void SceneHierarchyPanel::draw_create_menu(editor::CommandHistory& command_history, me::entity::entity_id parent) {
-		using namespace me::components;
+	void SceneHierarchyPanel::draw_create_menu(editor::CommandHistory& command_history, raytrail::entity::entity_id parent) {
+		using namespace raytrail::components;
 
 		// New root entities appear where the view meets the ground; under a
 		// parent they stay at the parent's origin (positions are local there).
 		const Vector3 ground = view_spawn_point(m_ViewEye, m_ViewTarget);
 		auto create = [&](const char* name, std::optional<Shape3DComponent::Type> primitive, Vector3 position,
-			std::function<void(me::Entity)> setup = nullptr, Vector3 rotation = { 0.0f, 0.0f, 0.0f }) {
+			std::function<void(raytrail::Entity)> setup = nullptr, Vector3 rotation = { 0.0f, 0.0f, 0.0f }) {
 			auto cmd = std::make_unique<editor::CreateEntityCommand>(*m_Context, name, parent, primitive);
-			if (parent == me::entity::null) cmd->at(position, rotation);
+			if (parent == raytrail::entity::null) cmd->at(position, rotation);
 			if (setup) cmd->with(std::move(setup));
 			auto* raw = cmd.get();
 			command_history.AddCommand(std::move(cmd));
@@ -337,13 +337,13 @@ namespace editor {
 			// Intensity 10 from 3 units up lights the ground about as brightly as
 			// the default sun (10 / 3^2 = 1.1).
 			create("Point Light", std::nullopt, Vector3Add(ground, { 0.0f, 3.0f, 0.0f }),
-				[](me::Entity e) { e.add_component(LightComponent{ me::Color::white, 10.0f, 0.1f }); });
+				[](raytrail::Entity e) { e.add_component(LightComponent{ raytrail::Color::white, 10.0f, 0.1f }); });
 		}
 		if (ImGui::MenuItem(ICON_FA_SUN "  Directional Light")) {
 			// Same sun as a new scene's: pitched down, lighting the default view
 			// from the front-left. Its position doesn't matter, only its rotation.
 			create("Directional Light", std::nullopt, { 0.0f, 20.0f, 0.0f },
-				[](me::Entity e) { e.add_component(DirectionalLightComponent{ me::Color::white, 1.0f }); },
+				[](raytrail::Entity e) { e.add_component(DirectionalLightComponent{ raytrail::Color::white, 1.0f }); },
 				{ 35.0f, 135.0f, 0.0f });
 		}
 		if (ImGui::MenuItem(ICON_FA_VIDEO "  Camera")) {
@@ -355,7 +355,7 @@ namespace editor {
 				if (c.active) { has_active = true; break; }
 			}
 			const Vector3 target = m_ViewTarget;
-			create("Camera", std::nullopt, m_ViewEye, [target, has_active](me::Entity e) {
+			create("Camera", std::nullopt, m_ViewEye, [target, has_active](raytrail::Entity e) {
 				CameraComponent cam;
 				cam.target = target;
 				cam.active = !has_active;
@@ -367,7 +367,7 @@ namespace editor {
 	void SceneHierarchyPanel::draw_filtered(editor::CommandHistory& command_history) {
 		const std::string needle = to_lower(m_Filter);
 		int shown = 0;
-		for (auto [entity, t] : m_Context->view<me::components::TransformComponent>()) {
+		for (auto [entity, t] : m_Context->view<raytrail::components::TransformComponent>()) {
 			(void)t;
 			if (to_lower(entity_name(*m_Context, entity)).find(needle) == std::string::npos) continue;
 			draw_entity_node(entity, command_history, /*flat*/ true);
@@ -381,7 +381,7 @@ namespace editor {
 
 	// Inline rename: replaces the entity's row with an InputText.
 	// Enter / clicking away commits (undoable); Escape cancels.
-	void SceneHierarchyPanel::draw_rename_field(me::entity::entity_id entity, editor::CommandHistory& command_history) {
+	void SceneHierarchyPanel::draw_rename_field(raytrail::entity::entity_id entity, editor::CommandHistory& command_history) {
 		ImGui::PushID((int)entity);
 		ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x);
 
@@ -396,27 +396,27 @@ namespace editor {
 		if (done) {
 			bool cancelled = ImGui::IsKeyPressed(ImGuiKey_Escape);
 			if (!cancelled && m_RenameBuffer[0] != '\0') {
-				auto* tag = m_Context->try_get_component<me::components::TagComponent>(entity);
-				me::components::TagComponent before = tag ? *tag : me::components::TagComponent{ "" };
-				me::components::TagComponent after{ std::string(m_RenameBuffer) };
+				auto* tag = m_Context->try_get_component<raytrail::components::TagComponent>(entity);
+				raytrail::components::TagComponent before = tag ? *tag : raytrail::components::TagComponent{ "" };
+				raytrail::components::TagComponent after{ std::string(m_RenameBuffer) };
 
-				if (!tag) m_Context->add_component<me::components::TagComponent>(entity, before);
+				if (!tag) m_Context->add_component<raytrail::components::TagComponent>(entity, before);
 				if (after.name != before.name) {
-					command_history.AddCommand(std::make_unique<editor::ModifyComponentCommand<me::components::TagComponent>>(
+					command_history.AddCommand(std::make_unique<editor::ModifyComponentCommand<raytrail::components::TagComponent>>(
 						m_Context->get_entity(entity), before, after));
 				}
 			}
-			m_RenamingEntity = me::entity::null;
+			m_RenamingEntity = raytrail::entity::null;
 		}
 
 		ImGui::PopItemWidth();
 		ImGui::PopID();
 	}
 
-	void SceneHierarchyPanel::draw_entity_node(me::entity::entity_id entity, editor::CommandHistory& command_history, bool flat) {
+	void SceneHierarchyPanel::draw_entity_node(raytrail::entity::entity_id entity, editor::CommandHistory& command_history, bool flat) {
 		if (!m_Context->is_alive(entity)) return;
 
-		auto* transform = m_Context->try_get_component<me::components::TransformComponent>(entity);
+		auto* transform = m_Context->try_get_component<raytrail::components::TransformComponent>(entity);
 		if (!transform) return;
 
 		m_RowOrderBuilding.push_back(entity);
@@ -472,7 +472,7 @@ namespace editor {
 		// ==========================================
 		if (ImGui::BeginDragDropSource()) {
 			m_DragStarted = true;
-			ImGui::SetDragDropPayload("HIERARCHY_ENTITY", &entity, sizeof(me::entity::entity_id));
+			ImGui::SetDragDropPayload("HIERARCHY_ENTITY", &entity, sizeof(raytrail::entity::entity_id));
 			const size_t movers = drag_movers(entity).size();
 			if (movers > 1) ImGui::Text(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT "  Move %d entities", (int)movers);
 			else ImGui::Text(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT "  Move %s", display_name.c_str());
@@ -484,13 +484,13 @@ namespace editor {
 		// ==========================================
 		if (ImGui::BeginDragDropTarget()) {
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("HIERARCHY_ENTITY")) {
-				const me::entity::entity_id dropped = *(const me::entity::entity_id*)payload->Data;
+				const raytrail::entity::entity_id dropped = *(const raytrail::entity::entity_id*)payload->Data;
 
 				auto batch = std::make_unique<editor::BatchCommand>();
 				for (auto mover : drag_movers(dropped)) {
 					// Not onto itself or into its own subtree (a parent cycle).
 					if (is_self_or_ancestor(*m_Context, mover, entity)) continue;
-					auto* mover_t = m_Context->try_get_component<me::components::TransformComponent>(mover);
+					auto* mover_t = m_Context->try_get_component<raytrail::components::TransformComponent>(mover);
 					if (!mover_t || mover_t->parent == entity) continue;
 
 					// Undoable; the mover keeps its place, rotation and size in
@@ -525,8 +525,8 @@ namespace editor {
 			// Unparent (undoable), when something selected has a parent.
 			bool any_parented = false;
 			for (auto e : selection_roots()) {
-				auto* t = m_Context->try_get_component<me::components::TransformComponent>(e);
-				if (t && t->parent != me::entity::null) { any_parented = true; break; }
+				auto* t = m_Context->try_get_component<raytrail::components::TransformComponent>(e);
+				if (t && t->parent != raytrail::entity::null) { any_parented = true; break; }
 			}
 			if (any_parented && ImGui::MenuItem(ICON_FA_ARROW_TURN_UP "  Unparent (Move to Root)")) {
 				unparent_selection(command_history);
@@ -547,7 +547,7 @@ namespace editor {
 		// can reallocate the component storage `transform` points into, or
 		// deleted this one (its children were orphaned to the root).
 		transform = m_Context->is_alive(entity)
-			? m_Context->try_get_component<me::components::TransformComponent>(entity) : nullptr;
+			? m_Context->try_get_component<raytrail::components::TransformComponent>(entity) : nullptr;
 		if (opened) {
 			if (!flat && transform) {
 				// Copy the vector so the iterator survives a child being deleted mid-loop

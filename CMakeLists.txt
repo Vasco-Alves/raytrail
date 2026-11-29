@@ -3,9 +3,9 @@ cmake_minimum_required(VERSION 3.21)
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 
 project(
-    "mini-engine-raylib"
+    "raytrail"
     VERSION 1.1.1
-    DESCRIPTION "A small scene engine built on raylib: play scenes as games or path-trace them into film"
+    DESCRIPTION "A lab for learning how a path tracer makes an image, built on raylib"
     LANGUAGES CXX
 )
 
@@ -111,18 +111,18 @@ install(DIRECTORY "${CMAKE_SOURCE_DIR}/editor/assets/" DESTINATION assets COMPON
 install(FILES README.md LICENSE CHANGELOG.md DESTINATION . COMPONENT runtime)
 
 set(CPACK_GENERATOR ZIP)
-set(CPACK_PACKAGE_NAME "mini-engine-raylib")
+set(CPACK_PACKAGE_NAME "raytrail")
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
 
 # Platform tag in the archive name (one release ships one zip per platform).
 if(WIN32)
-    set(ME_PLATFORM_TAG "win64")
+    set(RAYTRAIL_PLATFORM_TAG "win64")
 elseif(APPLE)
-    set(ME_PLATFORM_TAG "macos-${CMAKE_SYSTEM_PROCESSOR}")
+    set(RAYTRAIL_PLATFORM_TAG "macos-${CMAKE_SYSTEM_PROCESSOR}")
 else()
-    set(ME_PLATFORM_TAG "linux-${CMAKE_SYSTEM_PROCESSOR}")
+    set(RAYTRAIL_PLATFORM_TAG "linux-${CMAKE_SYSTEM_PROCESSOR}")
 endif()
-set(CPACK_PACKAGE_FILE_NAME "mini-engine-raylib-${PROJECT_VERSION}-${ME_PLATFORM_TAG}")
+set(CPACK_PACKAGE_FILE_NAME "raytrail-${PROJECT_VERSION}-${RAYTRAIL_PLATFORM_TAG}")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
 # ELF binaries carry their symbol table inline, so an unstripped Linux archive is
 # several times the size of the Windows one (whose symbols live in separate .pdb

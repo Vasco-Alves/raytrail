@@ -1,32 +1,32 @@
-#include "mini-engine-raylib/systems/transform_system.hpp"
-#include "mini-engine-raylib/core/engine.hpp"
-#include "mini-engine-raylib/core/logger.hpp"
-#include "mini-engine-raylib/ecs/components.hpp"
-#include <mini-ecs/registry.hpp>
+#include "raytrail/systems/transform_system.hpp"
+#include "raytrail/core/engine.hpp"
+#include "raytrail/core/logger.hpp"
+#include "raytrail/ecs/components.hpp"
+#include <raytrail/ecs/ecs.hpp>
 #include <raymath.h>
 
 #include <unordered_set>
 
-namespace me::systems {
+namespace raytrail::systems {
 
 	namespace {
 		// Guards the hierarchy crawl against cycles in corrupt or hand-edited
 		// scene files (A parenting B parenting A would recurse forever and
 		// overflow the stack). Static so the set's capacity is reused each frame.
-		std::unordered_set<me::entity::entity_id> s_visited;
+		std::unordered_set<raytrail::entity::entity_id> s_visited;
 		bool s_cycle_warned = false;
 	}
 
-	void update_transform_node(me::Registry& reg, me::entity::entity_id e, const Matrix& parent_matrix, bool parent_dirty) {
+	void update_transform_node(raytrail::Registry& reg, raytrail::entity::entity_id e, const Matrix& parent_matrix, bool parent_dirty) {
 		if (!s_visited.insert(e).second) {
 			if (!s_cycle_warned) {
-				me::logger::warn("Transform hierarchy contains a cycle - breaking the loop (check the scene file).");
+				raytrail::logger::warn("Transform hierarchy contains a cycle - breaking the loop (check the scene file).");
 				s_cycle_warned = true;
 			}
 			return;
 		}
 
-		auto* t = reg.try_get_component<me::components::TransformComponent>(e);
+		auto* t = reg.try_get_component<raytrail::components::TransformComponent>(e);
 		if (!t) return;
 
 		bool pos_changed = !Vector3Equals(t->position, t->last_position);
@@ -87,19 +87,19 @@ namespace me::systems {
 	}
 
 	void transform_update() {
-		transform_update(me::get_registry());
+		transform_update(raytrail::get_registry());
 	}
 
-	void transform_update(me::Registry& reg) {
+	void transform_update(raytrail::Registry& reg) {
 		Matrix identity = MatrixIdentity();
 		s_visited.clear();
 
 		// Sweep 1: roots — no parent, or a parent that doesn't resolve (a
 		// corrupt file or a stale id). Treating broken parents as roots keeps
 		// those entities updating and visible instead of frozen forever.
-		for (auto [e, t] : reg.view<me::components::TransformComponent>()) {
-			bool parent_resolves = t.parent != me::entity::null
-				&& reg.try_get_component<me::components::TransformComponent>(t.parent) != nullptr;
+		for (auto [e, t] : reg.view<raytrail::components::TransformComponent>()) {
+			bool parent_resolves = t.parent != raytrail::entity::null
+				&& reg.try_get_component<raytrail::components::TransformComponent>(t.parent) != nullptr;
 			if (!parent_resolves) {
 				// Updating the root node will automatically recurse and update all its children
 				update_transform_node(reg, e, identity, false);
@@ -109,11 +109,11 @@ namespace me::systems {
 		// Sweep 2: anything still unvisited sits in a parent cycle with no
 		// root (e.g. A and B parenting each other). Update each standalone so
 		// the entities stay visible and editable rather than disappearing.
-		for (auto [e, t] : reg.view<me::components::TransformComponent>()) {
+		for (auto [e, t] : reg.view<raytrail::components::TransformComponent>()) {
 			(void)t;
 			if (!s_visited.contains(e)) {
 				if (!s_cycle_warned) {
-					me::logger::warn("Transform hierarchy contains a cycle - breaking the loop (check the scene file).");
+					raytrail::logger::warn("Transform hierarchy contains a cycle - breaking the loop (check the scene file).");
 					s_cycle_warned = true;
 				}
 				update_transform_node(reg, e, identity, false);

@@ -3,10 +3,10 @@
 
 #include <imgui_internal.h> // FindWindowByName: open next to the Raytracer Settings
 
-#include <mini-engine-raylib/core/engine.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/systems/raytracer_system.hpp>
-#include <mini-ecs/registry.hpp>
+#include <raytrail/core/engine.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/systems/raytracer_system.hpp>
+#include <raytrail/ecs/ecs.hpp>
 
 #include <raymath.h>
 
@@ -20,9 +20,9 @@ namespace editor {
 
 	namespace {
 
-		using me::raytracing::PathRecord;
-		using me::raytracing::PathVertex;
-		using me::raytracing::ShadowSample;
+		using raytrail::raytracing::PathRecord;
+		using raytrail::raytracing::PathVertex;
+		using raytrail::raytracing::ShadowSample;
 
 		// Colours of the rays, by how each one was made.
 		constexpr ImU32 kCameraRay = IM_COL32(242, 242, 242, 255);
@@ -62,7 +62,7 @@ namespace editor {
 			ImVec2 origin{}, size{};
 			static constexpr float kNear = 0.01f;
 
-			Projector(const me::components::CameraComponent& camera, const me::components::TransformComponent& t,
+			Projector(const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& t,
 				ImVec2 o, ImVec2 s) : origin(o), size(s) {
 				eye = t.world_position();
 				fwd = Vector3Normalize(Vector3Subtract({ camera.target.x, camera.target.y, camera.target.z }, eye));
@@ -96,9 +96,9 @@ namespace editor {
 		};
 
 		std::string entity_name(uint32_t id) {
-			auto& reg = me::get_registry();
+			auto& reg = raytrail::get_registry();
 			if (id != 0 && reg.is_alive(id)) {
-				if (const auto* tag = reg.try_get_component<me::components::TagComponent>(id)) {
+				if (const auto* tag = reg.try_get_component<raytrail::components::TagComponent>(id)) {
 					if (!tag->name.empty()) return tag->name;
 				}
 			}
@@ -149,8 +149,8 @@ namespace editor {
 		m_Hovered = -1;
 	}
 
-	void PathInspectorPanel::on_imgui_render(me::systems::RaytracerSystem& raytracer,
-		const me::components::CameraComponent& camera, const me::components::TransformComponent& cam_transform) {
+	void PathInspectorPanel::on_imgui_render(raytrail::systems::RaytracerSystem& raytracer,
+		const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) {
 		// Open as a tab next to the Raytracer Settings the first time.
 		if (ImGuiWindow* settings = ImGui::FindWindowByName("Raytracer Settings"); settings && settings->DockId)
 			ImGui::SetNextWindowDockID(settings->DockId, ImGuiCond_FirstUseEver);
@@ -332,7 +332,7 @@ namespace editor {
 	}
 
 	void PathInspectorPanel::draw_overlay(ImDrawList* dl, ImVec2 origin, ImVec2 size,
-		const me::components::CameraComponent& camera, const me::components::TransformComponent& cam_transform) const {
+		const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) const {
 		if (m_Record.empty() || size.x <= 0.0f || size.y <= 0.0f) return;
 		const Projector proj(camera, cam_transform, origin, size);
 		const float scale = ui::ui_scale();

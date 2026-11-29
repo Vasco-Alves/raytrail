@@ -4,15 +4,15 @@
 #include "editor/ui/toast.hpp"
 #include "editor/ui/ui.hpp"
 
-#include <mini-engine-raylib/core/engine.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/ecs/physics_components.hpp>
-#include <mini-engine-raylib/ecs/audio_components.hpp>
-#include <mini-engine-raylib/ecs/script_component.hpp>
-#include <mini-engine-raylib/assets/assets.hpp>
-#include <mini-engine-raylib/audio/audio.hpp>
-#include <mini-engine-raylib/core/logger.hpp>
-#include <mini-engine-raylib/render/color.hpp>
+#include <raytrail/core/engine.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/ecs/physics_components.hpp>
+#include <raytrail/ecs/audio_components.hpp>
+#include <raytrail/ecs/script_component.hpp>
+#include <raytrail/assets/assets.hpp>
+#include <raytrail/audio/audio.hpp>
+#include <raytrail/core/logger.hpp>
+#include <raytrail/render/color.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cstdint>
@@ -27,16 +27,16 @@ namespace editor {
 
 	namespace {
 
-		// --- Color conversion between me::Color (0-255) and ImGui's float[4] (0-1) ---
-		inline void color_to_floats(const me::Color& c, float out[4]) {
+		// --- Color conversion between raytrail::Color (0-255) and ImGui's float[4] (0-1) ---
+		inline void color_to_floats(const raytrail::Color& c, float out[4]) {
 			out[0] = c.r / 255.0f;
 			out[1] = c.g / 255.0f;
 			out[2] = c.b / 255.0f;
 			out[3] = c.a / 255.0f;
 		}
 
-		inline me::Color color_from_floats(const float in[4]) {
-			return me::Color{
+		inline raytrail::Color color_from_floats(const float in[4]) {
+			return raytrail::Color{
 				static_cast<std::uint8_t>(in[0] * 255.0f),
 				static_cast<std::uint8_t>(in[1] * 255.0f),
 				static_cast<std::uint8_t>(in[2] * 255.0f),
@@ -55,33 +55,33 @@ namespace editor {
 		struct ComponentClipboard {
 			std::string meta;    // registry name ("" = empty)
 			std::string label;   // for menus and notices
-			me::ecs::json data;  // the component, as the registry saves it
+			raytrail::ecs::json data;  // the component, as the registry saves it
 			// Transform pastes position, rotation and scale only: replacing the
 			// whole component would drop its hierarchy links.
-			me::components::TransformComponent transform;
+			raytrail::components::TransformComponent transform;
 		};
 		ComponentClipboard s_Clipboard;
 
 		// The selection while the Inspector draws: paste targets.
-		const std::vector<me::entity::entity_id>* s_Selection = nullptr;
+		const std::vector<raytrail::entity::entity_id>* s_Selection = nullptr;
 
 		// A paste a menu asked for, run once the panel has drawn: replacing a
 		// component mid-draw would move the storage the widgets below still
 		// point into.
 		struct PendingPaste {
-			std::vector<me::entity::entity_id> targets;
+			std::vector<raytrail::entity::entity_id> targets;
 			bool only_missing = false; // add where absent, leave the rest
 		};
 		std::optional<PendingPaste> s_PendingPaste;
 
 		// Every selected entity when `entity` is part of a multi-selection,
 		// otherwise just `entity`.
-		std::vector<me::entity::entity_id> paste_targets(me::Entity entity) {
-			auto& reg = me::get_registry();
+		std::vector<raytrail::entity::entity_id> paste_targets(raytrail::Entity entity) {
+			auto& reg = raytrail::get_registry();
 			const auto id = entity.get_id();
 			if (s_Selection && s_Selection->size() > 1 &&
 				std::find(s_Selection->begin(), s_Selection->end(), id) != s_Selection->end()) {
-				std::vector<me::entity::entity_id> targets;
+				std::vector<raytrail::entity::entity_id> targets;
 				for (auto e : *s_Selection)
 					if (reg.is_alive(e)) targets.push_back(e);
 				return targets;
@@ -89,14 +89,14 @@ namespace editor {
 			return { id };
 		}
 
-		void copy_component(me::Entity entity, const char* meta_name, const char* label) {
-			auto& reg = me::get_registry();
-			const auto* meta = me::ecs::find(meta_name);
+		void copy_component(raytrail::Entity entity, const char* meta_name, const char* label) {
+			auto& reg = raytrail::get_registry();
+			const auto* meta = raytrail::ecs::find(meta_name);
 			if (!meta || !meta->has(reg, entity.get_id())) return;
 			s_Clipboard.meta = meta_name;
 			s_Clipboard.label = label;
 			s_Clipboard.data = meta->save(reg, entity.get_id());
-			if (auto* t = entity.try_get_component<me::components::TransformComponent>()) s_Clipboard.transform = *t;
+			if (auto* t = entity.try_get_component<raytrail::components::TransformComponent>()) s_Clipboard.transform = *t;
 			ui::toast(ui::ToastKind::Info, std::string("Copied ") + label);
 		}
 
@@ -107,8 +107,8 @@ namespace editor {
 			const PendingPaste request = std::move(*s_PendingPaste);
 			s_PendingPaste.reset();
 
-			auto& reg = me::get_registry();
-			const auto* meta = me::ecs::find(s_Clipboard.meta);
+			auto& reg = raytrail::get_registry();
+			const auto* meta = raytrail::ecs::find(s_Clipboard.meta);
 			if (!meta) return;
 
 			auto batch = std::make_unique<editor::BatchCommand>();
@@ -116,14 +116,14 @@ namespace editor {
 				if (!reg.is_alive(id)) continue;
 				if (request.only_missing && meta->has(reg, id)) continue;
 				if (s_Clipboard.meta == "Transform") {
-					auto* t = reg.try_get_component<me::components::TransformComponent>(id);
+					auto* t = reg.try_get_component<raytrail::components::TransformComponent>(id);
 					if (!t) continue;
-					me::components::TransformComponent after = *t;
+					raytrail::components::TransformComponent after = *t;
 					after.position = s_Clipboard.transform.position;
 					after.rotation = s_Clipboard.transform.rotation;
 					after.rotation_quat = s_Clipboard.transform.rotation_quat;
 					after.scale = s_Clipboard.transform.scale;
-					batch->add(std::make_unique<editor::ModifyComponentCommand<me::components::TransformComponent>>(
+					batch->add(std::make_unique<editor::ModifyComponentCommand<raytrail::components::TransformComponent>>(
 						reg.get_entity(id), *t, after));
 				} else {
 					batch->add(std::make_unique<editor::ReplaceComponentCommand>(reg, id, s_Clipboard.meta, s_Clipboard.data));
@@ -143,7 +143,7 @@ namespace editor {
 		class ComponentSection {
 		public:
 			// `meta` is the component's registry name (copy, paste, ImGui id).
-			ComponentSection(me::Entity entity, const char* meta, const char* icon, const char* label, bool removable = true) {
+			ComponentSection(raytrail::Entity entity, const char* meta, const char* icon, const char* label, bool removable = true) {
 				ImGui::PushID(meta);
 				m_Opened = ui::section_header("##Header", icon, label);
 				const ImVec2 hmin = ImGui::GetItemRectMin();
@@ -201,16 +201,16 @@ namespace editor {
 		// Removes a component through the undo history. The command snapshots the
 		// component (asset paths included), so Ctrl+Z restores it intact, and the
 		// registry releases any native handle the component owns.
-		void remove_via_history(me::Entity entity, const char* meta_name, editor::CommandHistory& history) {
+		void remove_via_history(raytrail::Entity entity, const char* meta_name, editor::CommandHistory& history) {
 			history.AddCommand(std::make_unique<editor::RemoveComponentCommand>(
-				me::get_registry(), entity.get_id(), meta_name));
+				raytrail::get_registry(), entity.get_id(), meta_name));
 		}
 
 		// Records an Undo command when an edit on the preceding widget completes.
 		// Call immediately after the widget. One shared snapshot per component type
 		// is sufficient: only a single widget can be active at any moment.
 		template <typename T>
-		void track_edit(me::Entity entity, T* comp, editor::CommandHistory& history) {
+		void track_edit(raytrail::Entity entity, T* comp, editor::CommandHistory& history) {
 			static T s_start{};
 			if (ImGui::IsItemActivated()) s_start = *comp;
 			if (ImGui::IsItemDeactivatedAfterEdit()) {
@@ -220,7 +220,7 @@ namespace editor {
 
 		// Same, for a widget made of several items (vector fields, checkbox rows).
 		template <typename T>
-		void track_edit(me::Entity entity, T* comp, editor::CommandHistory& history, const ui::EditResult& edit) {
+		void track_edit(raytrail::Entity entity, T* comp, editor::CommandHistory& history, const ui::EditResult& edit) {
 			static T s_start{};
 			if (edit.activated) s_start = *comp;
 			if (edit.deactivated_after_edit) {
@@ -241,8 +241,8 @@ namespace editor {
 		// HEADER: entity icon + name
 		// =================================================================
 
-		void draw_header(me::Entity entity, editor::CommandHistory& command_history) {
-			const ui::EntityIcon icon = ui::entity_icon(me::get_registry(), entity.get_id());
+		void draw_header(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			const ui::EntityIcon icon = ui::entity_icon(raytrail::get_registry(), entity.get_id());
 			const float h = ImGui::GetFrameHeight();
 
 			// Icon tile.
@@ -254,7 +254,7 @@ namespace editor {
 			ImGui::Dummy(ImVec2(h, h));
 			ImGui::SameLine();
 
-			auto* tag = entity.try_get_component<me::components::TagComponent>();
+			auto* tag = entity.try_get_component<raytrail::components::TagComponent>();
 			if (tag) {
 				char buffer[256];
 				snprintf(buffer, sizeof(buffer), "%s", tag->name.c_str());
@@ -274,8 +274,8 @@ namespace editor {
 		// PER-COMPONENT PANELS
 		// =================================================================
 
-		void draw_transform(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* transform = entity.try_get_component<me::components::TransformComponent>();
+		void draw_transform(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* transform = entity.try_get_component<raytrail::components::TransformComponent>();
 			if (!transform) return;
 
 			// Every entity has a transform, so it has no remove button.
@@ -293,8 +293,8 @@ namespace editor {
 			}
 		}
 
-		void draw_shape3d(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* shape = entity.try_get_component<me::components::Shape3DComponent>();
+		void draw_shape3d(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* shape = entity.try_get_component<raytrail::components::Shape3DComponent>();
 			if (!shape) return;
 
 			ComponentSection section(entity, "MeshRenderer", ICON_FA_SHAPES, "Shape 3D");
@@ -306,7 +306,7 @@ namespace editor {
 				const char* types[] = { "Cube", "Sphere", "Plane" };
 				int current_type = static_cast<int>(shape->type);
 				if (ImGui::Combo("##Primitive", &current_type, types, 3)) {
-					shape->type = static_cast<me::components::Shape3DComponent::Type>(current_type);
+					shape->type = static_cast<raytrail::components::Shape3DComponent::Type>(current_type);
 				}
 				track_edit(entity, shape, command_history);
 
@@ -323,8 +323,8 @@ namespace editor {
 			}
 		}
 
-		void draw_material(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* mat = entity.try_get_component<me::components::MaterialComponent>();
+		void draw_material(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* mat = entity.try_get_component<raytrail::components::MaterialComponent>();
 			if (!mat) return;
 
 			ComponentSection section(entity, "Material", ICON_FA_PALETTE, "Material");
@@ -367,8 +367,8 @@ namespace editor {
 			}
 		}
 
-		void draw_model3d(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* modelComp = entity.try_get_component<me::components::Model3DComponent>();
+		void draw_model3d(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* modelComp = entity.try_get_component<raytrail::components::Model3DComponent>();
 			if (!modelComp) return;
 
 			ComponentSection section(entity, "Model", ICON_FA_CUBES, "3D Model");
@@ -377,7 +377,7 @@ namespace editor {
 
 			if (ui::begin_properties("##Props")) {
 				ui::property("Model", "Drop a .obj or .glb from the Content Browser to swap it.");
-				const std::string uri = me::assets::model_uri(modelComp->model);
+				const std::string uri = raytrail::assets::model_uri(modelComp->model);
 				const bool empty = uri.empty();
 				ui::asset_slot("##Model", ICON_FA_CUBES, empty ? "None (drop a .obj / .glb)" : file_name(uri).c_str(), empty);
 				if (!empty) ui::tooltip(uri.c_str());
@@ -387,11 +387,11 @@ namespace editor {
 						const char* dropped_path = (const char*)payload->Data;
 						std::filesystem::path fp = dropped_path;
 						if (fp.extension() == ".glb" || fp.extension() == ".obj") {
-							if (modelComp->model.handle != 0) me::assets::release(modelComp->model);
-							modelComp->model = me::assets::load_model(dropped_path);
-							me::logger::info(std::string("Successfully swapped model to: ") + dropped_path);
+							if (modelComp->model.handle != 0) raytrail::assets::release(modelComp->model);
+							modelComp->model = raytrail::assets::load_model(dropped_path);
+							raytrail::logger::info(std::string("Successfully swapped model to: ") + dropped_path);
 						} else {
-							me::logger::warn("You can only drop .obj or .glb files onto a Model3DComponent.");
+							raytrail::logger::warn("You can only drop .obj or .glb files onto a Model3DComponent.");
 						}
 					}
 					ImGui::EndDragDropTarget();
@@ -400,8 +400,8 @@ namespace editor {
 			}
 		}
 
-		void draw_light(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* light = entity.try_get_component<me::components::LightComponent>();
+		void draw_light(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* light = entity.try_get_component<raytrail::components::LightComponent>();
 			if (!light) return;
 
 			ComponentSection section(entity, "Light", ICON_FA_LIGHTBULB, "Light");
@@ -426,8 +426,8 @@ namespace editor {
 			}
 		}
 
-		void draw_directional_light(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* light = entity.try_get_component<me::components::DirectionalLightComponent>();
+		void draw_directional_light(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* light = entity.try_get_component<raytrail::components::DirectionalLightComponent>();
 			if (!light) return;
 
 			ComponentSection section(entity, "DirectionalLight", ICON_FA_SUN, "Directional Light");
@@ -472,8 +472,8 @@ namespace editor {
 			}
 		}
 
-		void draw_camera(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* cam = entity.try_get_component<me::components::CameraComponent>();
+		void draw_camera(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* cam = entity.try_get_component<raytrail::components::CameraComponent>();
 			if (!cam) return;
 
 			ComponentSection section(entity, "Camera", ICON_FA_VIDEO, "Camera");
@@ -504,8 +504,8 @@ namespace editor {
 			}
 		}
 
-		void draw_rigidbody(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* rb = entity.try_get_component<me::components::RigidBodyComponent>();
+		void draw_rigidbody(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* rb = entity.try_get_component<raytrail::components::RigidBodyComponent>();
 			if (!rb) return;
 
 			ComponentSection section(entity, "RigidBody", ICON_FA_WEIGHT_HANGING, "Rigid Body");
@@ -517,11 +517,11 @@ namespace editor {
 				const char* body_types[] = { "Static", "Dynamic", "Kinematic" };
 				int current_type = static_cast<int>(rb->type);
 				if (ImGui::Combo("##BodyType", &current_type, body_types, 3)) {
-					rb->type = static_cast<me::components::RigidBodyType>(current_type);
+					rb->type = static_cast<raytrail::components::RigidBodyType>(current_type);
 				}
 				track_edit(entity, rb, command_history);
 
-				if (rb->type == me::components::RigidBodyType::Dynamic) {
+				if (rb->type == raytrail::components::RigidBodyType::Dynamic) {
 					ui::property("Mass");
 					ImGui::DragFloat("##Mass", &rb->mass, fine(0.1f), 0.001f, 1000.0f);
 					track_edit(entity, rb, command_history);
@@ -553,8 +553,8 @@ namespace editor {
 			}
 		}
 
-		void draw_box_collider(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* col = entity.try_get_component<me::components::BoxColliderComponent>();
+		void draw_box_collider(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* col = entity.try_get_component<raytrail::components::BoxColliderComponent>();
 			if (!col) return;
 
 			ComponentSection section(entity, "BoxCollider", ICON_FA_BOX, "Box Collider");
@@ -572,8 +572,8 @@ namespace editor {
 			}
 		}
 
-		void draw_sphere_collider(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* col = entity.try_get_component<me::components::SphereColliderComponent>();
+		void draw_sphere_collider(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* col = entity.try_get_component<raytrail::components::SphereColliderComponent>();
 			if (!col) return;
 
 			ComponentSection section(entity, "SphereCollider", ICON_FA_GLOBE, "Sphere Collider");
@@ -609,8 +609,8 @@ namespace editor {
 			return accepted;
 		}
 
-		void draw_audio_source(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* audio = entity.try_get_component<me::components::AudioSourceComponent>();
+		void draw_audio_source(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* audio = entity.try_get_component<raytrail::components::AudioSourceComponent>();
 			if (!audio) return;
 
 			ComponentSection section(entity, "AudioSource", ICON_FA_VOLUME_HIGH, "Audio Source");
@@ -623,9 +623,9 @@ namespace editor {
 				ui::asset_slot("##Clip", ICON_FA_FILE_AUDIO, empty ? "None (drop a sound)" : file_name(audio->filepath).c_str(), empty);
 				std::string dropped;
 				if (accept_audio_drop(dropped)) {
-					if (audio->clip.handle != 0) me::audio::release(audio->clip);
+					if (audio->clip.handle != 0) raytrail::audio::release(audio->clip);
 					audio->filepath = dropped;
-					audio->clip = me::audio::load(dropped.c_str());
+					audio->clip = raytrail::audio::load(dropped.c_str());
 				}
 
 				ui::property("Volume");
@@ -658,8 +658,8 @@ namespace editor {
 			}
 		}
 
-		void draw_audio_listener(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* listener = entity.try_get_component<me::components::AudioListenerComponent>();
+		void draw_audio_listener(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* listener = entity.try_get_component<raytrail::components::AudioListenerComponent>();
 			if (!listener) return;
 
 			ComponentSection section(entity, "AudioListener", ICON_FA_HEADPHONES, "Audio Listener");
@@ -674,8 +674,8 @@ namespace editor {
 			}
 		}
 
-		void draw_background_music(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* bgm = entity.try_get_component<me::components::BackgroundMusicComponent>();
+		void draw_background_music(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* bgm = entity.try_get_component<raytrail::components::BackgroundMusicComponent>();
 			if (!bgm) return;
 
 			ComponentSection section(entity, "BackgroundMusic", ICON_FA_MUSIC, "Background Music");
@@ -688,9 +688,9 @@ namespace editor {
 				ui::asset_slot("##Track", ICON_FA_FILE_AUDIO, empty ? "None (drop a track)" : file_name(bgm->filepath).c_str(), empty);
 				std::string dropped;
 				if (accept_audio_drop(dropped)) {
-					if (bgm->stream.handle != 0) me::audio::release(bgm->stream);
+					if (bgm->stream.handle != 0) raytrail::audio::release(bgm->stream);
 					bgm->filepath = dropped;
-					bgm->stream = me::audio::load_music(dropped.c_str());
+					bgm->stream = raytrail::audio::load_music(dropped.c_str());
 				}
 
 				ui::property("Volume");
@@ -722,26 +722,26 @@ namespace editor {
 			}
 		}
 
-		void draw_script(me::Entity entity, editor::CommandHistory& command_history) {
-			auto* script_comp = entity.try_get_component<me::components::ScriptComponent>();
+		void draw_script(raytrail::Entity entity, editor::CommandHistory& command_history) {
+			auto* script_comp = entity.try_get_component<raytrail::components::ScriptComponent>();
 
 			// Script attach/detach goes through the undo history as a whole-
 			// component snapshot; the registry re-creates instances from paths.
 			auto current_paths = [&]() {
 				std::vector<std::string> p;
-				if (auto* sc = entity.try_get_component<me::components::ScriptComponent>())
+				if (auto* sc = entity.try_get_component<raytrail::components::ScriptComponent>())
 					for (const auto& inst : sc->scripts) p.push_back(inst.path);
 				return p;
 				};
 			auto commit_scripts = [&](const std::vector<std::string>& paths) {
-				me::ecs::json state = nullptr;
+				raytrail::ecs::json state = nullptr;
 				if (!paths.empty()) {
-					me::ecs::json arr = me::ecs::json::array();
+					raytrail::ecs::json arr = raytrail::ecs::json::array();
 					for (const auto& p : paths) arr.push_back({ {"path", p} });
-					state = me::ecs::json{ {"scripts", arr} };
+					state = raytrail::ecs::json{ {"scripts", arr} };
 				}
 				command_history.AddCommand(std::make_unique<editor::ReplaceComponentCommand>(
-					me::get_registry(), entity.get_id(), "Script", std::move(state)));
+					raytrail::get_registry(), entity.get_id(), "Script", std::move(state)));
 				};
 
 			if (script_comp) {
@@ -772,7 +772,7 @@ namespace editor {
 							paths.erase(paths.begin() + script_to_delete);
 							commit_scripts(paths); // empty list removes the component
 						}
-						script_comp = entity.try_get_component<me::components::ScriptComponent>();
+						script_comp = entity.try_get_component<raytrail::components::ScriptComponent>();
 					}
 				}
 			}
@@ -802,7 +802,7 @@ namespace editor {
 		// (driven by on_imgui_render) and the Add-Component menu.
 		// =================================================================
 
-		template <typename T> bool insp_has(me::Entity e) { return e.has_component<T>(); }
+		template <typename T> bool insp_has(raytrail::Entity e) { return e.has_component<T>(); }
 
 		enum class AddGroup { Rendering, Physics, Audio };
 
@@ -810,13 +810,13 @@ namespace editor {
 			const char* label;                                   // Add-menu text
 			const char* icon;                                    // Add-menu icon
 			AddGroup group;                                      // Add-menu sections
-			bool (*has)(me::Entity);
-			void (*draw)(me::Entity, editor::CommandHistory&);   // nullptr => addable but no panel yet
-			const char* meta_name;                               // me::ecs registry key (drives undoable add)
+			bool (*has)(raytrail::Entity);
+			void (*draw)(raytrail::Entity, editor::CommandHistory&);   // nullptr => addable but no panel yet
+			const char* meta_name;                               // raytrail::ecs registry key (drives undoable add)
 		};
 
 		const std::vector<InspectorComponent>& inspector_components() {
-			using namespace me::components;
+			using namespace raytrail::components;
 			static const std::vector<InspectorComponent> table = {
 				{ "3D Primitive Shape", ICON_FA_SHAPES,         AddGroup::Rendering, insp_has<Shape3DComponent>,          draw_shape3d,           "MeshRenderer" },
 				{ "3D Model",           ICON_FA_CUBES,          AddGroup::Rendering, insp_has<Model3DComponent>,          draw_model3d,           "Model" },
@@ -842,7 +842,7 @@ namespace editor {
 			}
 		}
 
-		void draw_add_component_menu(me::Entity entity, editor::CommandHistory& command_history) {
+		void draw_add_component_menu(raytrail::Entity entity, editor::CommandHistory& command_history) {
 			ImGui::Spacing();
 			if (ui::button(ICON_FA_PLUS "  Add Component", ui::Kind::Primary, ImVec2(-FLT_MIN, ImGui::GetFrameHeight() + 6.0f))) {
 				ImGui::OpenPopup("AddComponentPopup");
@@ -852,9 +852,9 @@ namespace editor {
 				// A copied component (other than Transform, which every entity
 				// has) can go onto the entities that don't have it yet.
 				if (!s_Clipboard.meta.empty() && s_Clipboard.meta != "Transform") {
-					auto& reg = me::get_registry();
-					const auto* meta = me::ecs::find(s_Clipboard.meta);
-					std::vector<me::entity::entity_id> missing;
+					auto& reg = raytrail::get_registry();
+					const auto* meta = raytrail::ecs::find(s_Clipboard.meta);
+					std::vector<raytrail::entity::entity_id> missing;
 					for (auto id : paste_targets(entity))
 						if (meta && !meta->has(reg, id)) missing.push_back(id);
 
@@ -879,7 +879,7 @@ namespace editor {
 					const bool present = c.has(entity);
 					if (ImGui::MenuItem(label, nullptr, false, !present)) {
 						command_history.AddCommand(std::make_unique<editor::AddComponentCommand>(
-							me::get_registry(), entity.get_id(), c.meta_name));
+							raytrail::get_registry(), entity.get_id(), c.meta_name));
 					}
 				}
 				ImGui::EndPopup();
@@ -888,7 +888,7 @@ namespace editor {
 
 	} // namespace
 
-	void InspectorPanel::on_imgui_render(me::Entity selected_entity, const std::vector<me::entity::entity_id>& selection,
+	void InspectorPanel::on_imgui_render(raytrail::Entity selected_entity, const std::vector<raytrail::entity::entity_id>& selection,
 		editor::CommandHistory& command_history) {
 		ImGui::Begin("Inspector");
 		s_Selection = &selection;
@@ -902,7 +902,7 @@ namespace editor {
 			// With several selected, the fields edit the active entity only.
 			int selected_count = 0;
 			for (auto e : selection)
-				if (me::get_registry().is_alive(e)) ++selected_count;
+				if (raytrail::get_registry().is_alive(e)) ++selected_count;
 			if (selected_count > 1) {
 				ImGui::TextColored(ui::col::text_dim, ICON_FA_LAYER_GROUP "  %d selected", selected_count);
 				ImGui::SameLine();

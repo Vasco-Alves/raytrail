@@ -3,7 +3,7 @@
 #include "editor/core/scene_animation.hpp"
 #include "editor/core/icommands.hpp"
 
-#include <mini-ecs/entity.hpp>
+#include <raytrail/ecs/ecs.hpp>
 #include <functional>
 
 namespace editor {
@@ -17,19 +17,19 @@ namespace editor {
 	class AnimationPanel {
 	public:
 		void on_imgui_render(SceneAnimation& anim,
-			me::components::TransformComponent& cam_transform,
-			me::components::CameraComponent& camera,
-			me::systems::RaytracerSystem& raytracer,
-			me::Entity selected_entity,
+			raytrail::components::TransformComponent& cam_transform,
+			raytrail::components::CameraComponent& camera,
+			raytrail::systems::RaytracerSystem& raytracer,
+			raytrail::Entity selected_entity,
 			bool in_render_mode,
 			editor::CommandHistory& history,
 			const std::function<void()>& request_render);
 
 		// Advances preview playback; call once per frame with dt.
 		void update_preview(float dt, SceneAnimation& anim,
-			me::components::TransformComponent& cam_transform,
-			me::components::CameraComponent& camera,
-			me::systems::RaytracerSystem& raytracer,
+			raytrail::components::TransformComponent& cam_transform,
+			raytrail::components::CameraComponent& camera,
+			raytrail::systems::RaytracerSystem& raytracer,
 			bool in_render_mode);
 
 		bool is_previewing() const { return m_Previewing; }
@@ -38,9 +38,9 @@ namespace editor {
 	private:
 		// Moves the whole animation (camera + environment + entity tracks) to t.
 		void apply(SceneAnimation& anim, float t,
-			me::components::TransformComponent& cam_transform,
-			me::components::CameraComponent& camera,
-			me::systems::RaytracerSystem& raytracer,
+			raytrail::components::TransformComponent& cam_transform,
+			raytrail::components::CameraComponent& camera,
+			raytrail::systems::RaytracerSystem& raytracer,
 			bool in_render_mode);
 
 		// --- Playback ---

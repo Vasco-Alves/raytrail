@@ -1,4 +1,4 @@
-// The shipped game runtime: a minimal me::Application that loads a packaged
+// The shipped game runtime: a minimal raytrail::Application that loads a packaged
 // project and runs it in play mode. Next to this executable the editor's
 // "File > Export Game..." places:
 //
@@ -10,18 +10,18 @@
 // No editor, no ImGui — just the engine loop: scripts -> physics -> transforms,
 // rendered from the scene's active CameraComponent.
 
-#include <mini-engine-raylib/core/engine.hpp>
-#include <mini-engine-raylib/core/application.hpp>
-#include <mini-engine-raylib/core/vfs.hpp>
-#include <mini-engine-raylib/core/events.hpp>
-#include <mini-engine-raylib/core/logger.hpp>
-#include <mini-engine-raylib/render/renderer.hpp>
-#include <mini-engine-raylib/scene/scene_manager.hpp>
-#include <mini-engine-raylib/systems/physics_system.hpp>
-#include <mini-engine-raylib/systems/audio_system.hpp>
-#include <mini-engine-raylib/systems/raytracer_system.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-ecs/registry.hpp>
+#include <raytrail/core/engine.hpp>
+#include <raytrail/core/application.hpp>
+#include <raytrail/core/vfs.hpp>
+#include <raytrail/core/events.hpp>
+#include <raytrail/core/logger.hpp>
+#include <raytrail/render/renderer.hpp>
+#include <raytrail/scene/scene_manager.hpp>
+#include <raytrail/systems/physics_system.hpp>
+#include <raytrail/systems/audio_system.hpp>
+#include <raytrail/systems/raytracer_system.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/ecs/ecs.hpp>
 
 #include <raylib.h>
 #include <raymath.h>
@@ -45,7 +45,7 @@ namespace {
 	constexpr const char* kCapRaytraced = "me-runtime-cap:raytraced;";
 
 	struct GameConfig {
-		std::string name = "Mini Engine Game";
+		std::string name = "Raytrail Game";
 		std::string main_scene = "game://scenes/main.json";
 		int width = 1280;
 		int height = 720;
@@ -107,12 +107,12 @@ namespace {
 				cfg.rt_indirect = rt.value("indirect", cfg.rt_indirect);
 			}
 		} catch (...) {
-			me::logger::warn("game_config.json could not be parsed - using defaults.");
+			raytrail::logger::warn("game_config.json could not be parsed - using defaults.");
 		}
 		return cfg;
 	}
 
-	class GameApp : public me::Application {
+	class GameApp : public raytrail::Application {
 	public:
 		explicit GameApp(GameConfig cfg) : m_Config(std::move(cfg)) {}
 
@@ -120,37 +120,37 @@ namespace {
 			// The engine logs through the event bus (the editor shows them in its
 			// console panel); a shipped game has no console panel, so echo them to
 			// stdout — otherwise load errors in an exported game vanish silently.
-			me::get_event_bus().subscribe<me::events::LogEvent>([](me::events::LogEvent* e) {
-				const char* tag = e->level == me::logger::LogLevel::Error ? "[ERROR] "
-					: e->level == me::logger::LogLevel::Warning ? "[WARN]  " : "[INFO]  ";
+			raytrail::get_event_bus().subscribe<raytrail::events::LogEvent>([](raytrail::events::LogEvent* e) {
+				const char* tag = e->level == raytrail::logger::LogLevel::Error ? "[ERROR] "
+					: e->level == raytrail::logger::LogLevel::Warning ? "[WARN]  " : "[INFO]  ";
 				std::printf("%s%s\n", tag, e->message.c_str());
 				std::fflush(stdout);
 				});
 
-			me::logger::info(std::string("Runtime capabilities: ") + kCapRaytraced);
+			raytrail::logger::info(std::string("Runtime capabilities: ") + kCapRaytraced);
 
 			// Mounts mirror the editor's: engine shaders next to the exe, the
 			// packaged project content under data/.
-			me::vfs::mount("engine", "assets");
-			me::vfs::mount("game", "data");
+			raytrail::vfs::mount("engine", "assets");
+			raytrail::vfs::mount("game", "data");
 
 			// Lua's Engine.quit(): in the shipped game it closes the window.
 			// (The flag is only read after the frame, so firing mid-script is safe.)
-			me::get_event_bus().subscribe<me::events::QuitRequestedEvent>([](me::events::QuitRequestedEvent*) {
-				me::close_application();
+			raytrail::get_event_bus().subscribe<raytrail::events::QuitRequestedEvent>([](raytrail::events::QuitRequestedEvent*) {
+				raytrail::close_application();
 				});
 
-			me::render::init();
-			me::physics::init();
+			raytrail::render::init();
+			raytrail::physics::init();
 
-			if (!me::scene_manager::load(m_Config.main_scene)) {
-				me::logger::error("Could not load the main scene: " + m_Config.main_scene);
+			if (!raytrail::scene_manager::load(m_Config.main_scene)) {
+				raytrail::logger::error("Could not load the main scene: " + m_Config.main_scene);
 			}
 
 			// Raytraced renderer: the real-time path tracer at a low internal
 			// resolution, upscaled to the window (nearest filter = crisp pixels).
 			if (m_Config.raytraced) {
-				m_Raytracer = std::make_unique<me::systems::RaytracerSystem>();
+				m_Raytracer = std::make_unique<raytrail::systems::RaytracerSystem>();
 				m_Raytracer->play_samples_per_frame = m_Config.rt_samples_per_frame;
 				m_Raytracer->lock_noise_pattern = m_Config.rt_lock_noise_pattern;
 				m_Raytracer->max_bounces = m_Config.rt_bounces;
@@ -165,35 +165,35 @@ namespace {
 				m_Raytracer->enable_reflections = m_Config.rt_reflections;
 				m_Raytracer->enable_refraction = m_Config.rt_refraction;
 				m_Raytracer->enable_indirect = m_Config.rt_indirect;
-				m_Raytracer->on_start(internal_w(me::get_window_width()), internal_h(me::get_window_height()));
-				me::logger::info("Renderer: raytraced (" + std::to_string(m_Raytracer->get_width()) + "x"
+				m_Raytracer->on_start(internal_w(raytrail::get_window_width()), internal_h(raytrail::get_window_height()));
+				raytrail::logger::info("Renderer: raytraced (" + std::to_string(m_Raytracer->get_width()) + "x"
 					+ std::to_string(m_Raytracer->get_height()) + " internal, "
 					+ std::to_string(m_Config.rt_samples_per_frame) + " spp/frame)");
 			}
 
 			// The runtime IS play mode: start simulating immediately.
-			me::physics::on_play(me::get_registry());
-			me::set_playing(true);
-			me::get_event_bus().publish<me::events::PlayStateChangedEvent>(true);
+			raytrail::physics::on_play(raytrail::get_registry());
+			raytrail::set_playing(true);
+			raytrail::get_event_bus().publish<raytrail::events::PlayStateChangedEvent>(true);
 		}
 
 		void on_update(float dt) override {
 			(void)dt; // scripts/physics advance in the engine's world_update
 
 			// 3D audio follows the active camera.
-			const me::components::TransformComponent* t = nullptr;
-			const me::components::CameraComponent* c = nullptr;
+			const raytrail::components::TransformComponent* t = nullptr;
+			const raytrail::components::CameraComponent* c = nullptr;
 			find_view(t, c);
 
 			Vector3 pos = { t->position.x, t->position.y, t->position.z };
 			Vector3 target = { c->target.x, c->target.y, c->target.z };
 			Vector3 fwd = Vector3Normalize(Vector3Subtract(target, pos));
 			Vector3 up = Vector3Normalize({ c->up.x, c->up.y, c->up.z });
-			me::systems::audio_update(me::get_registry(), pos, fwd, up);
+			raytrail::systems::audio_update(raytrail::get_registry(), pos, fwd, up);
 
 			// The path-traced frame is rendered here, outside the draw bracket
 			// (same flow the editor uses); on_render just blits the result.
-			if (m_Raytracer) m_Raytracer->render_realtime_frame(me::get_registry(), *c, *t);
+			if (m_Raytracer) m_Raytracer->render_realtime_frame(raytrail::get_registry(), *c, *t);
 		}
 
 		void on_render() override {
@@ -207,14 +207,14 @@ namespace {
 				return;
 			}
 
-			const me::components::TransformComponent* t = nullptr;
-			const me::components::CameraComponent* c = nullptr;
+			const raytrail::components::TransformComponent* t = nullptr;
+			const raytrail::components::CameraComponent* c = nullptr;
 			find_view(t, c);
 
 			// Shadow pass first (it binds its own framebuffer), then the world.
-			me::render::render_shadows({ t->position.x, t->position.y, t->position.z });
-			me::render::clear_world(me::Color{ 30, 30, 30, 255 });
-			me::render::render_world(t, c);
+			raytrail::render::render_shadows({ t->position.x, t->position.y, t->position.z });
+			raytrail::render::clear_world(raytrail::Color{ 30, 30, 30, 255 });
+			raytrail::render::render_world(t, c);
 		}
 
 		void on_resize(int width, int height) override {
@@ -223,7 +223,7 @@ namespace {
 
 		void on_shutdown() override {
 			if (m_Raytracer) m_Raytracer->on_stop();
-			me::physics::on_stop();
+			raytrail::physics::on_stop();
 		}
 
 	private:
@@ -232,18 +232,18 @@ namespace {
 
 		// The scene's active camera — or a fixed fallback view, so a scene
 		// without a camera shows the world instead of a black screen.
-		void find_view(const me::components::TransformComponent*& out_t,
-			const me::components::CameraComponent*& out_c) {
-			static me::components::TransformComponent s_fallback_t{
+		void find_view(const raytrail::components::TransformComponent*& out_t,
+			const raytrail::components::CameraComponent*& out_c) {
+			static raytrail::components::TransformComponent s_fallback_t{
 				{ 0.0f, 5.0f, 10.0f }, { 0.0f, 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f } };
-			static me::components::CameraComponent s_fallback_c{};
+			static raytrail::components::CameraComponent s_fallback_c{};
 			out_t = &s_fallback_t;
 			out_c = &s_fallback_c;
 
-			auto& reg = me::get_registry();
-			for (auto [e, cam] : reg.view<me::components::CameraComponent>()) {
+			auto& reg = raytrail::get_registry();
+			for (auto [e, cam] : reg.view<raytrail::components::CameraComponent>()) {
 				if (!cam.active) continue;
-				if (auto* t = reg.try_get_component<me::components::TransformComponent>(e)) {
+				if (auto* t = reg.try_get_component<raytrail::components::TransformComponent>(e)) {
 					out_t = t;
 					out_c = &cam;
 					return;
@@ -252,7 +252,7 @@ namespace {
 		}
 
 		GameConfig m_Config;
-		std::unique_ptr<me::systems::RaytracerSystem> m_Raytracer; // null = raster renderer
+		std::unique_ptr<raytrail::systems::RaytracerSystem> m_Raytracer; // null = raster renderer
 	};
 
 } // namespace
@@ -265,13 +265,13 @@ int main() {
 
 	GameConfig cfg = load_game_config(app_dir);
 
-	me::AppConfig engine_cfg;
+	raytrail::AppConfig engine_cfg;
 	engine_cfg.title = cfg.name;
 	engine_cfg.width = cfg.width;
 	engine_cfg.height = cfg.height;
 	engine_cfg.vsync = cfg.vsync;
 
 	GameApp app(cfg);
-	me::run(app, engine_cfg);
+	raytrail::run(app, engine_cfg);
 	return 0;
 }

@@ -6,10 +6,10 @@
 
 #include "editor/ui/ui.hpp"
 
-#include <mini-ecs/registry.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/ecs/audio_components.hpp>
-#include <mini-engine-raylib/ecs/script_component.hpp>
+#include <raytrail/ecs/ecs.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/ecs/audio_components.hpp>
+#include <raytrail/ecs/script_component.hpp>
 
 namespace editor::ui {
 
@@ -18,8 +18,8 @@ namespace editor::ui {
 		ImVec4 color;
 	};
 
-	inline EntityIcon entity_icon(me::Registry& reg, me::entity::entity_id e) {
-		using namespace me::components;
+	inline EntityIcon entity_icon(raytrail::Registry& reg, raytrail::entity::entity_id e) {
+		using namespace raytrail::components;
 		const ImVec4 teal(0.36f, 0.78f, 0.76f, 1.0f);
 		if (reg.try_get_component<CameraComponent>(e)) return { ICON_FA_VIDEO, col::info };
 		if (reg.try_get_component<DirectionalLightComponent>(e)) return { ICON_FA_SUN, col::warning };

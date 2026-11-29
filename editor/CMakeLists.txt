@@ -20,8 +20,8 @@ set(EDITOR_SOURCES
 
 add_executable(editor ${EDITOR_SOURCES})
 
-# The product is "Mini Engine"; the editor ships as MiniEngine.exe.
-set_target_properties(editor PROPERTIES OUTPUT_NAME "MiniEngine")
+# The product is "Raytrail"; the editor ships as Raytrail.exe.
+set_target_properties(editor PROPERTIES OUTPUT_NAME "Raytrail")
 
 # Windows file icon (the window/taskbar icon is set at runtime from assets/icon.png).
 if(WIN32)

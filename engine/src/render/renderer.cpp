@@ -1,4 +1,4 @@
-#include "mini-engine-raylib/render/renderer.hpp"
+#include "raytrail/render/renderer.hpp"
 
 #include <raylib.h>
 #include <raymath.h>
@@ -12,14 +12,14 @@
 #include <vector>
 
 #include "../assets/assets_internal.hpp"
-#include "mini-engine-raylib/core/engine.hpp"
-#include "mini-engine-raylib/ecs/components.hpp"
-#include "mini-engine-raylib/core/file_system.hpp"
-#include "mini-engine-raylib/core/logger.hpp"
-#include "mini-engine-raylib/render/bvh.hpp" // a model's bounds, cached with its BVH
-#include <mini-ecs/registry.hpp>
+#include "raytrail/core/engine.hpp"
+#include "raytrail/ecs/components.hpp"
+#include "raytrail/core/file_system.hpp"
+#include "raytrail/core/logger.hpp"
+#include "raytrail/render/bvh.hpp" // a model's bounds, cached with its BVH
+#include <raytrail/ecs/ecs.hpp>
 
-namespace me::render {
+namespace raytrail::render {
 
 	static Shader s_LightingShader;
 	static Shader s_DepthShader;  // shadow-map pass: positions only
@@ -62,7 +62,7 @@ namespace me::render {
 	static Mesh s_PlaneMesh = { 0 };
 	static Material s_PrimitiveMaterial = { 0 }; // default texture, white: the colour is per instance
 
-	inline static ::Color to_ray(me::Color c) { return ::Color{ c.r, c.g, c.b, c.a }; }
+	inline static ::Color to_ray(raytrail::Color c) { return ::Color{ c.r, c.g, c.b, c.a }; }
 
 	// ==================================================================
 	// Instanced drawing
@@ -106,9 +106,9 @@ namespace me::render {
 	static unsigned int s_InstanceVbo = 0;
 
 #if defined(_WIN32)
-#define ME_GL_APIENTRY __stdcall
+#define RAYTRAIL_GL_APIENTRY __stdcall
 #else
-#define ME_GL_APIENTRY
+#define RAYTRAIL_GL_APIENTRY
 #endif
 	constexpr unsigned int kGlArrayBuffer = 0x8892;
 	constexpr unsigned int kGlStreamDraw = 0x88E0;
@@ -117,7 +117,7 @@ namespace me::render {
 	// so a pass never waits for the previous one's draws to finish reading the
 	// buffer (rlgl only wraps glBufferSubData, which can).
 	static void upload_instances() {
-		using BufferDataFn = void (ME_GL_APIENTRY*)(unsigned int, std::ptrdiff_t, const void*, unsigned int);
+		using BufferDataFn = void (RAYTRAIL_GL_APIENTRY*)(unsigned int, std::ptrdiff_t, const void*, unsigned int);
 		static const BufferDataFn buffer_data = reinterpret_cast<BufferDataFn>(rlGetProcAddress("glBufferData"));
 
 		const int bytes = static_cast<int>(s_Instances.size() * sizeof(InstanceData));
@@ -167,18 +167,18 @@ namespace me::render {
 			std::abs(m.m2) * h.x + std::abs(m.m6) * h.y + std::abs(m.m10) * h.z };
 	}
 
-	static void put_color(float* out, me::Color c) {
+	static void put_color(float* out, raytrail::Color c) {
 		out[0] = c.r / 255.0f; out[1] = c.g / 255.0f; out[2] = c.b / 255.0f; out[3] = c.a / 255.0f;
 	}
 
-	static InstanceData make_instance(me::Registry& reg, me::entity::entity_id e, const Matrix& world,
-		me::Color color, bool with_material) {
+	static InstanceData make_instance(raytrail::Registry& reg, raytrail::entity::entity_id e, const Matrix& world,
+		raytrail::Color color, bool with_material) {
 		InstanceData d{};
 		const float16 f = MatrixToFloatV(world); // column-major
 		std::copy(f.v, f.v + 16, d.transform);
 		if (!with_material) return d; // depth pass: positions only
 		put_color(d.color, color);
-		if (const auto* mat = reg.try_get_component<me::components::MaterialComponent>(e)) {
+		if (const auto* mat = reg.try_get_component<raytrail::components::MaterialComponent>(e)) {
 			put_color(d.albedo, mat->albedo);
 			d.material[0] = mat->roughness;
 			d.material[1] = mat->metallic;
@@ -190,15 +190,15 @@ namespace me::render {
 
 	// Gathers the objects `view` may see into s_Instances and s_Batches, and the
 	// wireframes into s_Wires. The shadow pass needs no materials.
-	static void collect(me::Registry& reg, const Frustum& view, bool with_material) {
+	static void collect(raytrail::Registry& reg, const Frustum& view, bool with_material) {
 		s_Instances.clear();
 		s_Batches.clear();
 		s_Wires.clear();
 		s_ModelInstances.clear();
 		for (auto& v : s_ShapeInstances) v.clear();
 
-		using Shape = me::components::Shape3DComponent;
-		for (auto [e, shape, t] : reg.view<Shape, me::components::TransformComponent>()) {
+		using Shape = raytrail::components::Shape3DComponent;
+		for (auto [e, shape, t] : reg.view<Shape, raytrail::components::TransformComponent>()) {
 			const Matrix& m = t.model_matrix;
 			const Vector3 centre = { m.m12, m.m13, m.m14 };
 			Vector3 half;
@@ -220,12 +220,12 @@ namespace me::render {
 			s_ShapeInstances[shape.type].push_back(make_instance(reg, e, m, shape.color, with_material));
 		}
 
-		for (auto [e, mc, t] : reg.view<me::components::Model3DComponent, me::components::TransformComponent>()) {
-			const ::Model* model = me::assets::internal_get_model(mc.model);
+		for (auto [e, mc, t] : reg.view<raytrail::components::Model3DComponent, raytrail::components::TransformComponent>()) {
+			const ::Model* model = raytrail::assets::internal_get_model(mc.model);
 			if (!model || model->meshCount == 0) continue;
 			// Culled by the model's bounds, cached with its BVH (model space, after
 			// the model's own transform, as drawn).
-			if (const auto* blas = me::assets::internal_get_model_bvh(mc.model); blas && blas->local_bounds.valid()) {
+			if (const auto* blas = raytrail::assets::internal_get_model_bvh(mc.model); blas && blas->local_bounds.valid()) {
 				const auto& b = blas->local_bounds;
 				const Vector3 lc = Vector3Scale(Vector3Add(b.min, b.max), 0.5f);
 				const Vector3 lh = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
@@ -250,7 +250,7 @@ namespace me::render {
 		for (std::size_t i = 0; i < s_ModelInstances.size();) {
 			std::size_t j = i;
 			while (j < s_ModelInstances.size() && s_ModelInstances[j].first == s_ModelInstances[i].first) ++j;
-			const ::Model* model = me::assets::internal_get_model(me::assets::ModelId{ s_ModelInstances[i].first });
+			const ::Model* model = raytrail::assets::internal_get_model(raytrail::assets::ModelId{ s_ModelInstances[i].first });
 			const int first = static_cast<int>(s_Instances.size());
 			for (std::size_t k = i; k < j; ++k) s_Instances.push_back(s_ModelInstances[k].second);
 			for (int mesh = 0; mesh < model->meshCount; ++mesh) {
@@ -313,7 +313,7 @@ namespace me::render {
 	// Draws every Shape3D primitive and Model3D mesh that `view_proj` may see.
 	// The main pass (lit) shades with the lighting program; the shadow pass
 	// writes depth only.
-	static void draw_geometry(me::Registry& reg, const Matrix& view_proj, bool lit) {
+	static void draw_geometry(raytrail::Registry& reg, const Matrix& view_proj, bool lit) {
 		rlDrawRenderBatchActive(); // whatever rlgl has batched draws first
 		collect(reg, Frustum::from(view_proj), lit);
 
@@ -357,7 +357,7 @@ namespace me::render {
 		target.texture.height = height;
 
 		if (target.id == 0) {
-			me::logger::error("Shadow map: could not create a framebuffer - shadows disabled");
+			raytrail::logger::error("Shadow map: could not create a framebuffer - shadows disabled");
 			return target;
 		}
 
@@ -368,18 +368,18 @@ namespace me::render {
 		target.depth.mipmaps = 1;
 		rlFramebufferAttach(target.id, target.depth.id, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
 		if (!rlFramebufferComplete(target.id))
-			me::logger::error("Shadow map: framebuffer incomplete - shadows disabled");
+			raytrail::logger::error("Shadow map: framebuffer incomplete - shadows disabled");
 		rlDisableFramebuffer();
 		return target;
 	}
 
 	void init() {
 		// 1. Load the shaders: lighting for the main pass, depth for the shadow map
-		std::string vsCode = me::fs::read_text("engine://shaders/lighting.vs");
-		std::string fsCode = me::fs::read_text("engine://shaders/lighting.fs");
+		std::string vsCode = raytrail::fs::read_text("engine://shaders/lighting.vs");
+		std::string fsCode = raytrail::fs::read_text("engine://shaders/lighting.fs");
 		s_LightingShader = LoadShaderFromMemory(vsCode.c_str(), fsCode.c_str());
-		vsCode = me::fs::read_text("engine://shaders/depth.vs");
-		fsCode = me::fs::read_text("engine://shaders/depth.fs");
+		vsCode = raytrail::fs::read_text("engine://shaders/depth.vs");
+		fsCode = raytrail::fs::read_text("engine://shaders/depth.fs");
 		s_DepthShader = LoadShaderFromMemory(vsCode.c_str(), fsCode.c_str());
 
 		// 2. Cache Raylib's Default Shader
@@ -443,7 +443,7 @@ namespace me::render {
 		}
 	}
 
-	void clear_world(me::Color color) {
+	void clear_world(raytrail::Color color) {
 		ClearBackground(to_ray(color));
 	}
 
@@ -451,15 +451,15 @@ namespace me::render {
 		s_ShadowsReady = false;
 		if (!s_LightingEnabled) return;
 
-		auto& reg = me::get_registry();
+		auto& reg = raytrail::get_registry();
 
 		// Same convention as render_world: the first directional light is the sun.
-		auto dir_view = reg.view<me::components::DirectionalLightComponent>();
+		auto dir_view = reg.view<raytrail::components::DirectionalLightComponent>();
 		auto dir_it = dir_view.begin();
 		if (dir_it == dir_view.end()) return;
 		auto [dir_e, dl] = *dir_it;
 		if (!dl.cast_shadows) return;
-		auto* lt = reg.try_get_component<me::components::TransformComponent>(dir_e);
+		auto* lt = reg.try_get_component<raytrail::components::TransformComponent>(dir_e);
 		if (!lt) return;
 
 		// (Re)create the depth target at the light's configured resolution.
@@ -516,8 +516,8 @@ namespace me::render {
 		s_ShadowsReady = true;
 	}
 
-	void render_world(const me::components::TransformComponent* override_transform, const me::components::CameraComponent* override_cam) {
-		auto& reg = me::get_registry();
+	void render_world(const raytrail::components::TransformComponent* override_transform, const raytrail::components::CameraComponent* override_cam) {
+		auto& reg = raytrail::get_registry();
 
 		Camera3D rayCam = { 0 };
 		rayCam.position = { 10.0f, 10.0f, 10.0f };
@@ -536,9 +536,9 @@ namespace me::render {
 			rayCam.fovy = override_cam->fov;
 			rayCam.projection = override_cam->projection;
 		} else {
-			for (auto [e, cam] : reg.view<me::components::CameraComponent>()) {
+			for (auto [e, cam] : reg.view<raytrail::components::CameraComponent>()) {
 				if (cam.active) {
-					auto* t = reg.try_get_component<me::components::TransformComponent>(e);
+					auto* t = reg.try_get_component<raytrail::components::TransformComponent>(e);
 					if (t) {
 						rayCam.position = t->world_position();
 						rayCam.target = { cam.target.x, cam.target.y, cam.target.z };
@@ -560,7 +560,7 @@ namespace me::render {
 
 			// --- A. Point Lights ---
 			int active_lights = 0;
-			for (auto [e, l, t] : reg.view<me::components::LightComponent, me::components::TransformComponent>()) {
+			for (auto [e, l, t] : reg.view<raytrail::components::LightComponent, raytrail::components::TransformComponent>()) {
 				(void)e;
 				if (active_lights >= MAX_LIGHTS) break;
 				{
@@ -576,11 +576,11 @@ namespace me::render {
 
 			// --- B. Directional Light ---
 			int has_dir_light = 0;
-			auto dir_view = reg.view<me::components::DirectionalLightComponent>();
+			auto dir_view = reg.view<raytrail::components::DirectionalLightComponent>();
 			auto dir_it = dir_view.begin();
 			if (dir_it != dir_view.end()) {
 				auto [dir_e, dl] = *dir_it;
-				if (auto* t = reg.try_get_component<me::components::TransformComponent>(dir_e)) {
+				if (auto* t = reg.try_get_component<raytrail::components::TransformComponent>(dir_e)) {
 					has_dir_light = 1;
 
 					float pitch = t->rotation.x * DEG2RAD;

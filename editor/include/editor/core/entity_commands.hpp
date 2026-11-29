@@ -1,7 +1,7 @@
 #pragma once
 
 // Undoable structural operations: add/remove component, create/delete/duplicate
-// entity. All of them drive off the engine component registry (me::ecs), so any
+// entity. All of them drive off the engine component registry (raytrail::ecs), so any
 // component the engine can serialize is automatically supported.
 //
 // These commands store raw entity ids. mini-ecs recycles a destroyed entity's
@@ -10,13 +10,13 @@
 // on replaying strictly in order to find the same entity at it again. An
 // entity restored by Undo gets a new id; each command updates its own stored
 // id so its Redo stays paired. (Component edits hold generation-checked
-// me::Entity handles instead, which turn into no-ops once stale.)
+// raytrail::Entity handles instead, which turn into no-ops once stale.)
 
 #include "editor/core/icommands.hpp"
 
-#include <mini-ecs/registry.hpp>
-#include <mini-engine-raylib/ecs/component_registry.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
+#include <raytrail/ecs/ecs.hpp>
+#include <raytrail/ecs/component_registry.hpp>
+#include <raytrail/ecs/components.hpp>
 
 #include <raymath.h>
 
@@ -35,13 +35,13 @@ namespace editor {
 	// =========================================================================
 	class AddComponentCommand : public ICommand {
 	public:
-		AddComponentCommand(me::Registry& reg, me::entity::entity_id entity, std::string meta_name)
-			: m_Reg(&reg), m_Entity(entity), m_Meta(me::ecs::find(meta_name)) {}
+		AddComponentCommand(raytrail::Registry& reg, raytrail::entity::entity_id entity, std::string meta_name)
+			: m_Reg(&reg), m_Entity(entity), m_Meta(raytrail::ecs::find(meta_name)) {}
 
 		void Execute() override {
 			if (!m_Meta || !m_Reg->is_alive(m_Entity)) return;
 			// Loading an empty json object constructs the component with defaults.
-			if (!m_Meta->has(*m_Reg, m_Entity)) m_Meta->load(*m_Reg, m_Entity, me::ecs::json::object());
+			if (!m_Meta->has(*m_Reg, m_Entity)) m_Meta->load(*m_Reg, m_Entity, raytrail::ecs::json::object());
 		}
 
 		void Undo() override {
@@ -50,9 +50,9 @@ namespace editor {
 		}
 
 	private:
-		me::Registry* m_Reg;
-		me::entity::entity_id m_Entity;
-		const me::ecs::ComponentMeta* m_Meta;
+		raytrail::Registry* m_Reg;
+		raytrail::entity::entity_id m_Entity;
+		const raytrail::ecs::ComponentMeta* m_Meta;
 	};
 
 	// =========================================================================
@@ -61,8 +61,8 @@ namespace editor {
 	// =========================================================================
 	class RemoveComponentCommand : public ICommand {
 	public:
-		RemoveComponentCommand(me::Registry& reg, me::entity::entity_id entity, std::string meta_name)
-			: m_Reg(&reg), m_Entity(entity), m_Meta(me::ecs::find(meta_name)) {
+		RemoveComponentCommand(raytrail::Registry& reg, raytrail::entity::entity_id entity, std::string meta_name)
+			: m_Reg(&reg), m_Entity(entity), m_Meta(raytrail::ecs::find(meta_name)) {
 			if (m_Meta && m_Reg->is_alive(m_Entity) && m_Meta->has(*m_Reg, m_Entity))
 				m_Saved = m_Meta->save(*m_Reg, m_Entity);
 		}
@@ -78,10 +78,10 @@ namespace editor {
 		}
 
 	private:
-		me::Registry* m_Reg;
-		me::entity::entity_id m_Entity;
-		const me::ecs::ComponentMeta* m_Meta;
-		me::ecs::json m_Saved; // null until the ctor captured a live component
+		raytrail::Registry* m_Reg;
+		raytrail::entity::entity_id m_Entity;
+		const raytrail::ecs::ComponentMeta* m_Meta;
+		raytrail::ecs::json m_Saved; // null until the ctor captured a live component
 	};
 
 	// =========================================================================
@@ -94,10 +94,10 @@ namespace editor {
 	// =========================================================================
 	class DeleteEntitiesCommand : public ICommand {
 	public:
-		DeleteEntitiesCommand(me::Registry& reg, const std::vector<me::entity::entity_id>& entities)
+		DeleteEntitiesCommand(raytrail::Registry& reg, const std::vector<raytrail::entity::entity_id>& entities)
 			: m_Reg(&reg) {
 			for (auto e : entities)
-				if (e != me::entity::null && reg.is_alive(e) &&
+				if (e != raytrail::entity::null && reg.is_alive(e) &&
 					std::find(m_Entities.begin(), m_Entities.end(), e) == m_Entities.end())
 					m_Entities.push_back(e);
 		}
@@ -113,7 +113,7 @@ namespace editor {
 				if (!t) continue;
 				if (auto* p = transform(t->parent)) p->remove_child(e);
 				for (auto child : t->children)
-					if (auto* ct = transform(child)) ct->parent = me::entity::null;
+					if (auto* ct = transform(child)) ct->parent = raytrail::entity::null;
 			}
 			for (auto e : m_Entities)
 				if (m_Reg->is_alive(e)) m_Reg->destroy_entity(e);
@@ -121,16 +121,16 @@ namespace editor {
 
 		void Undo() override {
 			// 1. Recreate the entities and their components.
-			std::unordered_map<me::entity::entity_id, me::entity::entity_id> remap;
+			std::unordered_map<raytrail::entity::entity_id, raytrail::entity::entity_id> remap;
 			for (const auto& s : m_Saved) {
 				const auto id = m_Reg->create_entity().get_id();
 				remap[s.id] = id;
-				for (const auto& m : me::ecs::components())
+				for (const auto& m : raytrail::ecs::components())
 					if (s.components.contains(m.name)) m.load(*m_Reg, id, s.components[m.name]);
 			}
-			auto resolve = [&](me::entity::entity_id id) {
+			auto resolve = [&](raytrail::entity::entity_id id) {
 				if (auto it = remap.find(id); it != remap.end()) return it->second;
-				return (id != me::entity::null && m_Reg->is_alive(id)) ? id : me::entity::null;
+				return (id != raytrail::entity::null && m_Reg->is_alive(id)) ? id : raytrail::entity::null;
 			};
 
 			// 2. Transform::load only reads the local TRS: rebuild the links.
@@ -138,7 +138,7 @@ namespace editor {
 			//    order (restored ones and the orphans that survived)...
 			for (const auto& s : m_Saved) {
 				if (auto* t = transform(remap[s.id])) {
-					t->parent = me::entity::null;
+					t->parent = raytrail::entity::null;
 					t->children.clear();
 				}
 			}
@@ -151,7 +151,7 @@ namespace editor {
 					auto* ct = transform(child);
 					if (!ct) continue;
 					// An orphan reparented since would sit under two parents.
-					if (ct->parent != me::entity::null && ct->parent != id)
+					if (ct->parent != raytrail::entity::null && ct->parent != id)
 						if (auto* other = transform(ct->parent)) other->remove_child(child);
 					ct->parent = id;
 					t->children.push_back(child);
@@ -189,16 +189,16 @@ namespace editor {
 
 	private:
 		struct Saved {
-			me::entity::entity_id id;
-			me::ecs::json components;
-			me::entity::entity_id parent = me::entity::null;
+			raytrail::entity::entity_id id;
+			raytrail::ecs::json components;
+			raytrail::entity::entity_id parent = raytrail::entity::null;
 			size_t index_in_parent = 0;
-			std::vector<me::entity::entity_id> children;
+			std::vector<raytrail::entity::entity_id> children;
 		};
 
-		me::components::TransformComponent* transform(me::entity::entity_id id) {
-			if (id == me::entity::null || !m_Reg->is_alive(id)) return nullptr;
-			return m_Reg->try_get_component<me::components::TransformComponent>(id);
+		raytrail::components::TransformComponent* transform(raytrail::entity::entity_id id) {
+			if (id == raytrail::entity::null || !m_Reg->is_alive(id)) return nullptr;
+			return m_Reg->try_get_component<raytrail::components::TransformComponent>(id);
 		}
 
 		void snapshot() {
@@ -207,8 +207,8 @@ namespace editor {
 				if (!m_Reg->is_alive(e)) continue;
 				Saved s;
 				s.id = e;
-				s.components = me::ecs::json::object();
-				for (const auto& m : me::ecs::components())
+				s.components = raytrail::ecs::json::object();
+				for (const auto& m : raytrail::ecs::components())
 					if (m.has(*m_Reg, e)) s.components[m.name] = m.save(*m_Reg, e);
 				if (auto* t = transform(e)) {
 					s.parent = t->parent;
@@ -222,8 +222,8 @@ namespace editor {
 			}
 		}
 
-		me::Registry* m_Reg;
-		std::vector<me::entity::entity_id> m_Entities;
+		raytrail::Registry* m_Reg;
+		std::vector<raytrail::entity::entity_id> m_Entities;
 		std::vector<Saved> m_Saved;
 		bool m_Snapshotted = false;
 	};
@@ -235,7 +235,7 @@ namespace editor {
 	// =========================================================================
 	class DuplicateEntityCommand : public ICommand {
 	public:
-		DuplicateEntityCommand(me::Registry& reg, me::entity::entity_id source)
+		DuplicateEntityCommand(raytrail::Registry& reg, raytrail::entity::entity_id source)
 			: m_Reg(&reg), m_Source(source) {}
 
 		void Execute() override {
@@ -243,42 +243,42 @@ namespace editor {
 
 			auto clone = m_Reg->create_entity();
 			m_Clone = clone.get_id();
-			me::ecs::clone_entity(*m_Reg, m_Source, m_Clone);
+			raytrail::ecs::clone_entity(*m_Reg, m_Source, m_Clone);
 
-			if (auto* t = m_Reg->try_get_component<me::components::TransformComponent>(m_Clone)) {
+			if (auto* t = m_Reg->try_get_component<raytrail::components::TransformComponent>(m_Clone)) {
 				t->children.clear(); // never steal the source's children
-				if (t->parent != me::entity::null) {
-					auto* p = m_Reg->try_get_component<me::components::TransformComponent>(t->parent);
+				if (t->parent != raytrail::entity::null) {
+					auto* p = m_Reg->try_get_component<raytrail::components::TransformComponent>(t->parent);
 					if (p) p->add_child(m_Clone);
-					else   t->parent = me::entity::null;
+					else   t->parent = raytrail::entity::null;
 				}
 			}
 
-			if (auto* tag = m_Reg->try_get_component<me::components::TagComponent>(m_Clone))
+			if (auto* tag = m_Reg->try_get_component<raytrail::components::TagComponent>(m_Clone))
 				tag->name += " (Clone)";
 			else
-				m_Reg->add_component<me::components::TagComponent>(m_Clone, { "Entity (Clone)" });
+				m_Reg->add_component<raytrail::components::TagComponent>(m_Clone, { "Entity (Clone)" });
 		}
 
 		void Undo() override {
-			if (m_Clone == me::entity::null || !m_Reg->is_alive(m_Clone)) return;
-			if (auto* t = m_Reg->try_get_component<me::components::TransformComponent>(m_Clone)) {
-				if (t->parent != me::entity::null)
-					if (auto* p = m_Reg->try_get_component<me::components::TransformComponent>(t->parent))
+			if (m_Clone == raytrail::entity::null || !m_Reg->is_alive(m_Clone)) return;
+			if (auto* t = m_Reg->try_get_component<raytrail::components::TransformComponent>(m_Clone)) {
+				if (t->parent != raytrail::entity::null)
+					if (auto* p = m_Reg->try_get_component<raytrail::components::TransformComponent>(t->parent))
 						p->remove_child(m_Clone);
 				for (auto child : t->children)
-					if (auto* ct = m_Reg->try_get_component<me::components::TransformComponent>(child))
-						ct->parent = me::entity::null;
+					if (auto* ct = m_Reg->try_get_component<raytrail::components::TransformComponent>(child))
+						ct->parent = raytrail::entity::null;
 			}
 			m_Reg->destroy_entity(m_Clone);
 		}
 
-		me::entity::entity_id clone_id() const { return m_Clone; }
+		raytrail::entity::entity_id clone_id() const { return m_Clone; }
 
 	private:
-		me::Registry* m_Reg;
-		me::entity::entity_id m_Source;
-		me::entity::entity_id m_Clone = me::entity::null;
+		raytrail::Registry* m_Reg;
+		raytrail::entity::entity_id m_Source;
+		raytrail::entity::entity_id m_Clone = raytrail::entity::null;
 	};
 
 	// =========================================================================
@@ -290,7 +290,7 @@ namespace editor {
 	// =========================================================================
 	class ReparentCommand : public ICommand {
 	public:
-		ReparentCommand(me::Registry& reg, me::entity::entity_id entity, me::entity::entity_id new_parent)
+		ReparentCommand(raytrail::Registry& reg, raytrail::entity::entity_id entity, raytrail::entity::entity_id new_parent)
 			: m_Reg(&reg), m_Entity(entity), m_NewParent(new_parent) {
 			auto* t = transform(entity);
 			if (!t) return;
@@ -323,18 +323,18 @@ namespace editor {
 			Vector3 scale{ 1.0f, 1.0f, 1.0f };
 		};
 
-		me::components::TransformComponent* transform(me::entity::entity_id id) {
-			if (id == me::entity::null || !m_Reg->is_alive(id)) return nullptr;
-			return m_Reg->try_get_component<me::components::TransformComponent>(id);
+		raytrail::components::TransformComponent* transform(raytrail::entity::entity_id id) {
+			if (id == raytrail::entity::null || !m_Reg->is_alive(id)) return nullptr;
+			return m_Reg->try_get_component<raytrail::components::TransformComponent>(id);
 		}
 
 		// `index`: where among the parent's children (past the end = last).
-		void apply(me::entity::entity_id parent, const Local& s, size_t index) {
+		void apply(raytrail::entity::entity_id parent, const Local& s, size_t index) {
 			auto* t = transform(m_Entity);
 			if (!t) return;
 
 			if (auto* p = transform(t->parent)) p->remove_child(m_Entity);
-			t->parent = me::entity::null;
+			t->parent = raytrail::entity::null;
 			if (auto* p = transform(parent)) {
 				t->parent = parent;
 				const size_t at = std::min(index, p->children.size());
@@ -347,10 +347,10 @@ namespace editor {
 			t->is_dirty = true;
 		}
 
-		me::Registry* m_Reg;
-		me::entity::entity_id m_Entity;
-		me::entity::entity_id m_NewParent;
-		me::entity::entity_id m_OldParent = me::entity::null;
+		raytrail::Registry* m_Reg;
+		raytrail::entity::entity_id m_Entity;
+		raytrail::entity::entity_id m_NewParent;
+		raytrail::entity::entity_id m_OldParent = raytrail::entity::null;
 		size_t m_OldIndex = (size_t)-1;
 		Local m_Old;
 		Local m_New;
@@ -363,9 +363,9 @@ namespace editor {
 	// =========================================================================
 	class ReplaceComponentCommand : public ICommand {
 	public:
-		ReplaceComponentCommand(me::Registry& reg, me::entity::entity_id entity,
-			std::string meta_name, me::ecs::json after)
-			: m_Reg(&reg), m_Entity(entity), m_Meta(me::ecs::find(meta_name)), m_After(std::move(after)) {
+		ReplaceComponentCommand(raytrail::Registry& reg, raytrail::entity::entity_id entity,
+			std::string meta_name, raytrail::ecs::json after)
+			: m_Reg(&reg), m_Entity(entity), m_Meta(raytrail::ecs::find(meta_name)), m_After(std::move(after)) {
 			if (m_Meta && m_Reg->is_alive(entity) && m_Meta->has(*m_Reg, entity))
 				m_Before = m_Meta->save(*m_Reg, entity);
 		}
@@ -374,17 +374,17 @@ namespace editor {
 		void Undo() override { apply(m_Before); }
 
 	private:
-		void apply(const me::ecs::json& state) {
+		void apply(const raytrail::ecs::json& state) {
 			if (!m_Meta || !m_Reg->is_alive(m_Entity)) return;
 			if (m_Meta->has(*m_Reg, m_Entity)) m_Meta->remove(*m_Reg, m_Entity);
 			if (!state.is_null()) m_Meta->load(*m_Reg, m_Entity, state);
 		}
 
-		me::Registry* m_Reg;
-		me::entity::entity_id m_Entity;
-		const me::ecs::ComponentMeta* m_Meta;
-		me::ecs::json m_Before; // null = component was absent
-		me::ecs::json m_After;  // null = remove the component
+		raytrail::Registry* m_Reg;
+		raytrail::entity::entity_id m_Entity;
+		const raytrail::ecs::ComponentMeta* m_Meta;
+		raytrail::ecs::json m_Before; // null = component was absent
+		raytrail::ecs::json m_After;  // null = remove the component
 	};
 
 	// =========================================================================
@@ -394,9 +394,9 @@ namespace editor {
 	// =========================================================================
 	class CreateEntityCommand : public ICommand {
 	public:
-		CreateEntityCommand(me::Registry& reg, std::string name,
-			me::entity::entity_id parent = me::entity::null,
-			std::optional<me::components::Shape3DComponent::Type> primitive = std::nullopt)
+		CreateEntityCommand(raytrail::Registry& reg, std::string name,
+			raytrail::entity::entity_id parent = raytrail::entity::null,
+			std::optional<raytrail::components::Shape3DComponent::Type> primitive = std::nullopt)
 			: m_Reg(&reg), m_Name(std::move(name)), m_Parent(parent), m_Primitive(primitive) {}
 
 		// Placement (relative to the parent, if any). Set before the command runs.
@@ -408,7 +408,7 @@ namespace editor {
 
 		// More components, added on every Execute so Redo rebuilds the same entity
 		// (asset-backed components reload their asset each time).
-		CreateEntityCommand& with(std::function<void(me::Entity)> setup) {
+		CreateEntityCommand& with(std::function<void(raytrail::Entity)> setup) {
 			m_Setup = std::move(setup);
 			return *this;
 		}
@@ -416,45 +416,45 @@ namespace editor {
 		void Execute() override {
 			auto e = m_Reg->create_entity();
 			m_Created = e.get_id();
-			e.add_component(me::components::TagComponent{ m_Name });
+			e.add_component(raytrail::components::TagComponent{ m_Name });
 
-			me::components::TransformComponent tc{ m_Position, m_Rotation, {1,1,1} };
-			if (m_Parent != me::entity::null && m_Reg->is_alive(m_Parent)) {
-				if (auto* p = m_Reg->try_get_component<me::components::TransformComponent>(m_Parent)) {
+			raytrail::components::TransformComponent tc{ m_Position, m_Rotation, {1,1,1} };
+			if (m_Parent != raytrail::entity::null && m_Reg->is_alive(m_Parent)) {
+				if (auto* p = m_Reg->try_get_component<raytrail::components::TransformComponent>(m_Parent)) {
 					tc.parent = m_Parent;
 					p->add_child(m_Created);
 				}
 			}
 			e.add_component(tc);
 			if (m_Primitive)
-				e.add_component(me::components::Shape3DComponent{ *m_Primitive, me::Color::white });
+				e.add_component(raytrail::components::Shape3DComponent{ *m_Primitive, raytrail::Color::white });
 			if (m_Setup) m_Setup(e);
 		}
 
 		void Undo() override {
-			if (m_Created == me::entity::null || !m_Reg->is_alive(m_Created)) return;
-			if (auto* t = m_Reg->try_get_component<me::components::TransformComponent>(m_Created)) {
-				if (t->parent != me::entity::null)
-					if (auto* p = m_Reg->try_get_component<me::components::TransformComponent>(t->parent))
+			if (m_Created == raytrail::entity::null || !m_Reg->is_alive(m_Created)) return;
+			if (auto* t = m_Reg->try_get_component<raytrail::components::TransformComponent>(m_Created)) {
+				if (t->parent != raytrail::entity::null)
+					if (auto* p = m_Reg->try_get_component<raytrail::components::TransformComponent>(t->parent))
 						p->remove_child(m_Created);
 				for (auto child : t->children) // children the user parented under it since
-					if (auto* ct = m_Reg->try_get_component<me::components::TransformComponent>(child))
-						ct->parent = me::entity::null;
+					if (auto* ct = m_Reg->try_get_component<raytrail::components::TransformComponent>(child))
+						ct->parent = raytrail::entity::null;
 			}
 			m_Reg->destroy_entity(m_Created);
 		}
 
-		me::entity::entity_id created_id() const { return m_Created; }
+		raytrail::entity::entity_id created_id() const { return m_Created; }
 
 	private:
-		me::Registry* m_Reg;
+		raytrail::Registry* m_Reg;
 		std::string m_Name;
-		me::entity::entity_id m_Parent;
-		std::optional<me::components::Shape3DComponent::Type> m_Primitive;
+		raytrail::entity::entity_id m_Parent;
+		std::optional<raytrail::components::Shape3DComponent::Type> m_Primitive;
 		Vector3 m_Position = { 0.0f, 0.0f, 0.0f };
 		Vector3 m_Rotation = { 0.0f, 0.0f, 0.0f };
-		std::function<void(me::Entity)> m_Setup;
-		me::entity::entity_id m_Created = me::entity::null;
+		std::function<void(raytrail::Entity)> m_Setup;
+		raytrail::entity::entity_id m_Created = raytrail::entity::null;
 	};
 
 } // namespace editor
