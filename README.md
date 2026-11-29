@@ -39,7 +39,7 @@ Switching is one click on the toolbar; the viewport frame, toolbar badge and win
 ### Render side
 
 - **Path tracer** (CPU and GPU compute backends with matching features): a GGX microfacet BRDF (metallic-roughness) sampled through its visible normals, next-event estimation, soft shadows from area lights, inverse-square falloff, glass with Fresnel + Beer–Lambert tinting (with per-material tint strength), depth of field with click-to-focus, exposure, firefly clamping, art-directable sky, ACES tonemapping, progressive accumulation.
-- **Path Inspector** — in Render mode, pick a pixel and see one of its paths drawn over the image (camera ray, bounces, shadow rays) with what happened at every vertex: the surface, the lights sampled, the bounce chosen and what each step added to the pixel.
+- **Path Inspector** — in Render mode, pick a pixel and see one of its paths drawn over the image (camera ray, bounces, shadow rays) with what happened at every vertex: the surface, the lights sampled, the bounce chosen and what each step added to the pixel. Play the path back ray by ray, each step explained, and see the paths of the pixel's other samples faint around it, spreading over the pixel and off each surface.
 - **Debug views** — the Render viewport can show the surface normals, the base colours, the BVH's cost per camera ray or the number of bounces per path instead of the image, each with a key to its colours and, under the mouse, the numbers behind every pixel.
 - **RT Play** — flip the toolbar's "RT" toggle and Play mode renders through the path tracer in real time, built for retro/pixelated games: low internal resolution buys the per-frame samples, and a locked noise pattern turns residual grain into stable dithering. Export Game can ship the same renderer (`Raytraced renderer` checkbox).
 - **Feature toggles + quality presets** (Full / Lite / Flat) — turn off the *stochastic* features (indirect GI, soft shadows) and the image is noise-free at one sample per pixel, mirrors and sharp glass still intact, running at full framerate. The Flat preset (direct light + hard shadows) is a crisp, zero-noise renderer ideal for a simple game; presets and toggles ship with raytraced exports.
@@ -107,7 +107,7 @@ Presets use the Ninja generator. The editor builds as **`Raytrail`** (plus the `
 
 ### Tests
 
-Seven headless tests — scene serialization round-trip, animation evaluation, the gameplay Lua API, physics events, the path tracer's GGX BRDF, the path inspector's recorded paths and the debug views — are registered with CTest. After building a preset, run them with the matching test preset:
+Seven headless tests — scene serialization round-trip, animation evaluation, the gameplay Lua API, physics events, the path tracer's GGX BRDF, the path inspector's recorded paths and their playback, and the debug views — are registered with CTest. After building a preset, run them with the matching test preset:
 
 ```bash
 ctest --preset x64-debug

@@ -2,15 +2,24 @@
 // small scene traced by the CPU backend, checks that a recorded path adds up
 // to its sample (the sum over its vertices of throughput x emitted light),
 // that the sky, surfaces, light samples and shadow rays are where they should
-// be, and that inspecting is deterministic. No window, no GPU.
+// be, and that inspecting is deterministic. Then the editor's view of a path
+// (editor/panels/path_view.hpp): the steps a path plays back in, the
+// playback's clock, and the projection that draws paths over the image (every
+// sample's camera ray lands inside its pixel, the first samples spread over
+// it). No window, no GPU.
+
+#include "editor/panels/path_view.hpp"
 
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
 #include <raytrail/systems/transform_system.hpp>
 #include <raytrail/ecs/ecs.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <set>
+#include <utility>
 
 using namespace raytrail::components;
 using raytrail::raytracing::PathRecord;
@@ -32,6 +41,8 @@ namespace {
 		const auto close = [](float x, float y) { return std::abs(x - y) <= 1e-4f * std::max(1.0f, std::abs(y)) + 1e-6f; };
 		return close(a.x, b.x) && close(a.y, b.y) && close(a.z, b.z);
 	}
+
+	bool nearf(float a, float b) { return std::abs(a - b) <= 1e-5f; }
 
 	raytrail::entity::entity_id add_shape(raytrail::Registry& reg, Shape3DComponent::Type type, Vector3 position, Vector3 scale,
 		raytrail::Color color, float roughness, float metallic, float emission = 0.0f) {
@@ -166,6 +177,153 @@ int main() {
 		const PathRecord c = rt.inspect_pixel(camera, eye, 20, 25, w, h, 4);
 		check(!near(c.radiance, a.radiance) || c.vertices.size() != a.vertices.size() ||
 			!near(c.vertices[0].ray_direction, a.vertices[0].ray_direction), "another sample takes another path");
+	}
+
+	// The accumulation's restarts are counted (the inspector re-traces on them).
+	{
+		const uint64_t before = rt.get_restart_count();
+		rt.reset_accumulation();
+		check(rt.get_restart_count() == before + 1, "restarting the accumulation is counted");
+		rt.prepare_cpu_scene(reg);
+		check(rt.get_restart_count() == before + 2, "and so is building the scene");
+	}
+
+	// ---- The editor's view of a path (path_view.hpp) ----
+
+	// The playback's steps: the camera ray first, then the ray that reaches each
+	// vertex, followed by that vertex's shadow rays when it sent any.
+	{
+		using Kind = editor::PathStep::Kind;
+		int shadow_steps = 0;
+		for (int y = 0; y < h; y += 5) {
+			for (int x = 0; x < w; x += 7) {
+				const PathRecord r = rt.inspect_pixel(camera, eye, x, y, w, h, 1);
+				const std::vector<editor::PathStep> steps = editor::path_steps(r);
+				size_t expected = r.vertices.size();
+				for (const PathVertex& v : r.vertices) expected += v.shadows.empty() ? 0 : 1;
+				check(steps.size() == expected, "a step per ray, and one per vertex that sent shadow rays");
+				bool ordered = !steps.empty() && steps[0].kind == Kind::Ray && steps[0].vertex == 0;
+				int vertex = -1;
+				for (const editor::PathStep& s : steps) {
+					if (s.kind == Kind::Ray) {
+						ordered = ordered && s.vertex == vertex + 1;
+						vertex = s.vertex;
+					} else {
+						ordered = ordered && s.vertex == vertex && !r.vertices[vertex].shadows.empty();
+						++shadow_steps;
+					}
+				}
+				check(ordered, "the steps go ray by ray, each vertex's shadow rays after the ray that reached it");
+			}
+		}
+		check(shadow_steps > 0, "some steps are shadow rays");
+		check(editor::path_steps(PathRecord{}).empty(), "an empty path has no steps");
+	}
+
+	// The playback's clock.
+	{
+		const int n = 5;
+		editor::PathPlayback p;
+		check(p.at_end(n) && !p.playing() && p.current(n) == n - 1 && p.reveal(n - 1, n) == 1.0f,
+			"the playback starts on the whole path");
+		p.play(n);
+		check(p.playing() && p.current(n) == -1 && p.reveal(0, n) == 0.0f, "playing the whole path starts it over");
+		p.update(0.3f, n); // speed 1: 0.3 s into the first step
+		check(nearf(p.reveal(0, n), 0.3f / editor::PathPlayback::kGrow) && p.reveal(1, n) == 0.0f && p.current(n) == 0,
+			"a step grows in during the first part of its time");
+		p.update(0.4f, n);
+		check(p.reveal(0, n) == 1.0f && p.reveal(1, n) == 0.0f && p.current(n) == 0, "then it stays a moment");
+		p.speed = 2.0f;
+		p.update(0.5f, n);
+		check(p.current(n) == 1 && p.reveal(1, n) == 1.0f, "the speed is in steps per second");
+		p.update(10.0f, n);
+		check(!p.playing() && p.at_end(n), "a playback stops on the whole path");
+
+		// By hand: whole steps, the camera ray at least.
+		p.prev(n);
+		check(nearf(p.position(n), 4.0f) && !p.at_end(n), "one step back from the whole path");
+		p.first(n);
+		check(nearf(p.position(n), 1.0f) && p.current(n) == 0, "the first step is the camera ray");
+		p.prev(n);
+		check(nearf(p.position(n), 1.0f), "nothing comes before the first step");
+		p.next(n);
+		p.next(n);
+		check(nearf(p.position(n), 3.0f) && p.current(n) == 2, "one step on at a time");
+		p.play(n);
+		p.update(0.25f, n);
+		check(p.playing() && p.current(n) == 3 && p.reveal(3, n) > 0.0f && p.reveal(3, n) < 1.0f,
+			"playing goes on from where it stood");
+		p.next(n);
+		check(!p.playing() && nearf(p.position(n), 4.0f), "a step by hand pauses, and finishes the step coming in");
+		p.update(1.0f, n);
+		check(nearf(p.position(n), 4.0f), "paused, the clock stands still");
+
+		// The path changes under it: the position holds, within the new path.
+		check(p.at_end(3) && nearf(p.position(3), 3.0f) && p.reveal(2, 3) == 1.0f, "a shorter path shows whole");
+		check(!p.at_end(9) && nearf(p.position(9), 4.0f), "a longer one shows as far as before");
+		p.last();
+		check(p.at_end(9) && p.reveal(8, 9) == 1.0f, "the whole path stays whole when the path grows");
+		p.play(9);
+		p.update(0.1f, 9);
+		p.restart();
+		check(p.playing() && p.current(9) == -1, "a restart plays on, from the start");
+
+		editor::PathPlayback none;
+		none.play(0);
+		check(!none.playing() && none.current(0) == -1, "an empty path doesn't play");
+		none.next(0);
+		none.prev(0);
+		none.first(0);
+		check(none.position(0) == 0.0f && none.current(0) == -1, "nor steps");
+	}
+
+	// The projection that draws paths over the image is the tracer's camera run
+	// backwards: every sample's camera ray lands inside its pixel.
+	{
+		const editor::PathProjector proj(camera, eye, { 0.0f, 0.0f }, { static_cast<float>(w), static_cast<float>(h) });
+		const auto landing = [&](const PathRecord& r) {
+			const PathVertex& v = r.vertices[0];
+			// Any point along a ray to the sky projects to the same place.
+			return proj.screen(v.hit == PathVertex::Hit::Sky ? Vector3Add(v.ray_origin, v.ray_direction) : v.position);
+		};
+		int rays = 0, inside = 0;
+		for (int y = 0; y < h; y += 3) {
+			for (int x = 0; x < w; x += 4) {
+				for (int k = 0; k < 8; ++k) {
+					const PathRecord r = rt.inspect_pixel(camera, eye, x, y, w, h, k);
+					if (r.empty()) continue;
+					const Vector2 s = landing(r);
+					const float tol = 2e-3f;
+					++rays;
+					if (s.x >= x - tol && s.x <= x + 1 + tol && s.y >= y - tol && s.y <= y + 1 + tol) ++inside;
+				}
+			}
+		}
+		check(rays > 0 && inside == rays, "every camera ray lands inside its pixel on the image");
+
+		// A pixel's first samples spread over it (the image's anti-aliasing).
+		const int px = w / 2, py = h - 3;
+		std::set<std::pair<long, long>> spots;
+		int quarters[4] = {};
+		for (int k = 0; k < 16; ++k) {
+			const PathRecord r = rt.inspect_pixel(camera, eye, px, py, w, h, k);
+			if (r.empty()) continue;
+			const Vector2 s = landing(r);
+			const float fx = s.x - static_cast<float>(px), fy = s.y - static_cast<float>(py);
+			spots.insert({ std::lround(fx * 1000.0f), std::lround(fy * 1000.0f) });
+			quarters[(fx >= 0.5f ? 1 : 0) + (fy >= 0.5f ? 2 : 0)]++;
+		}
+		check(spots.size() == 16, "a pixel's first 16 samples aim at 16 different points of it");
+		check(quarters[0] >= 2 && quarters[1] >= 2 && quarters[2] >= 2 && quarters[3] >= 2, "covering all four of its quarters");
+	}
+
+	// What the inspector traces to show a pixel's samples, timed for information.
+	{
+		const auto t0 = std::chrono::steady_clock::now();
+		int rays = 0;
+		for (int k = 0; k < 128; ++k) rays += static_cast<int>(rt.inspect_pixel(camera, eye, w / 2, h - 3, w, h, k).vertices.size());
+		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+		std::printf("[path_record] 128 samples of one pixel traced in %.2f ms (%d rays and their shadow rays)\n", ms, rays);
 	}
 
 	std::printf("[path_record] %d paths checked\n", paths);

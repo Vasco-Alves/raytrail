@@ -36,8 +36,11 @@ target_link_libraries(brdf_test PRIVATE engine raylib Jolt)
 add_test(NAME brdf COMMAND brdf_test)
 
 # Headless tests for the path inspector: a recorded path adds up to its sample,
-# lands where it should and samples the lights (CPU tracer, no window or GPU).
+# lands where it should and samples the lights (CPU tracer, no window or GPU);
+# and the editor's view of it (editor/panels/path_view.hpp, hence the extra
+# include dir): the playback's steps and clock, and the projection over the image.
 add_executable(path_record_test path_record.cpp)
+target_include_directories(path_record_test PRIVATE "${CMAKE_SOURCE_DIR}/editor/include")
 target_link_libraries(path_record_test PRIVATE engine raylib Jolt)
 
 add_test(NAME path_record COMMAND path_record_test)

@@ -112,6 +112,7 @@ namespace raytrail::systems {
 
 		// BVH is built lazily on the first on_update call because the registry may not be fully populated at start time.
 		m_FrameCount = 1;
+		++m_RestartCount;
 
 		// Force render_realtime_frame to build on its first frame (the BVH/SSBOs
 		// may be stale from a previous play/render session).
@@ -303,10 +304,12 @@ namespace raytrail::systems {
 		recreate_accum_texture();
 
 		m_FrameCount = 1;
+		++m_RestartCount;
 	}
 
 	void RaytracerSystem::reset_accumulation(raytrail::Registry* registry) {
 		m_FrameCount = 1;
+		++m_RestartCount;
 		std::fill(m_AccumulationBuffer.begin(), m_AccumulationBuffer.end(),
 			Vector3{ 0.0f, 0.0f, 0.0f });
 
@@ -444,6 +447,7 @@ namespace raytrail::systems {
 	void RaytracerSystem::prepare_cpu_scene(raytrail::Registry& registry) {
 		m_BVH.build(registry);
 		flatten_scene(registry);
+		++m_RestartCount;
 	}
 
 	bool RaytracerSystem::export_to_png(const std::string& filepath) {
@@ -479,6 +483,7 @@ namespace raytrail::systems {
 			m_BVH.build(registry);
 			flatten_scene(registry);
 			upload_to_gpu();
+			++m_RestartCount;
 		}
 
 		// Pin the registry as const for this frame — the trace loop is read-only.

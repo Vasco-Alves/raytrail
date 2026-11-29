@@ -121,6 +121,13 @@ namespace raytrail::systems {
 		int  get_sample_count() const { return m_FrameCount - 1; }
 		int  get_width()  const { return m_Width; }
 		int  get_height() const { return m_Height; }
+		// How many times the accumulation has started over (reset_accumulation,
+		// resize, a scene build). Whatever can change a path restarts it, as
+		// the image needs (the editor does after every edit and setting, and
+		// on_update when the camera moves), so paths traced from the scene and
+		// the settings hold while the count stays the same: the path
+		// inspector keeps its paths until it changes.
+		uint64_t get_restart_count() const { return m_RestartCount; }
 
 	public:
 		// --- Viewport Settings ---
@@ -282,6 +289,7 @@ namespace raytrail::systems {
 		int m_Width = 0;
 		int m_Height = 0;
 		int m_FrameCount = 1;
+		uint64_t m_RestartCount = 0; // see get_restart_count
 
 		std::vector<Vector3> m_AccumulationBuffer;
 		std::vector<::Color> m_PixelData;
