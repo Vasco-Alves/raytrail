@@ -97,9 +97,10 @@ namespace raytrail::systems {
 		// they are a fan of paths leaving the point, and their mean is the
 		// Monte Carlo estimate of the light it sends back along the ray.
 		// Bounces and the Russian roulette count from the point; the ray's
-		// direction needn't be unit length. Uses the scene as last built;
-		// changes nothing.
-		raytrail::raytracing::PathRecord inspect_ray(const raytrail::raytracing::Ray& ray, int sample = 0);
+		// direction needn't be unit length. `compared`: with the techniques of
+		// the compared side of the image (see Compare), not the others'. Uses
+		// the scene as last built; changes nothing.
+		raytrail::raytracing::PathRecord inspect_ray(const raytrail::raytracing::Ray& ray, int sample = 0, bool compared = false);
 
 		// What the debug views show at pixel (x, y) of a width x height image,
 		// in numbers: the editor's readout under the mouse, and the tests. The
@@ -270,6 +271,47 @@ namespace raytrail::systems {
 			}
 		}
 
+		// --- Techniques (Raytracer Settings > Techniques: the lab's toggles) ---
+		// How the image is estimated, not what it shows: each way converges to
+		// the same image, with another noise or speed (but for point and
+		// directional lights without next event estimation: no ray can hit them).
+		//   nee      at each surface, a shadow ray toward every light (next event
+		//            estimation). Off, the light comes only from what the bounce
+		//            rays happen to hit: emitters and the sky.
+		//   cosine   diffuse bounces drawn by the cosine, more of them where the
+		//            surface takes more light. Off, uniformly over the hemisphere:
+		//            the same mean, more noise.
+		//   roulette the Russian roulette stops weak paths at random (with GI on).
+		//            Off, every path runs to Max Bounces: slower, hardly less noisy.
+		struct Techniques {
+			bool nee = true;
+			bool cosine = true;
+			bool roulette = true;
+			bool operator==(const Techniques&) const = default;
+			int bits() const { return (nee ? 1 : 0) | (cosine ? 2 : 0) | (roulette ? 4 : 0); } // as the kernel reads them
+		};
+		Techniques techniques;
+		// Split screen: from `compare_split` of the width (0..1) on, the image
+		// renders with one technique the other way, to compare the two.
+		enum class Compare { None, Nee, Cosine, Roulette };
+		Compare compare = Compare::None;
+		float compare_split = 0.5f;
+		// The techniques of that side: the others', with the compared one the other way.
+		Techniques compared_techniques() const {
+			Techniques t = techniques;
+			if (compare == Compare::Nee) t.nee = !t.nee;
+			else if (compare == Compare::Cosine) t.cosine = !t.cosine;
+			else if (compare == Compare::Roulette) t.roulette = !t.roulette;
+			return t;
+		}
+		// Its first column in a width-wide image (none: the width).
+		int compare_column(int width) const {
+			if (compare == Compare::None) return width;
+			return std::clamp(static_cast<int>(std::lround(compare_split * static_cast<float>(width))), 0, width);
+		}
+		// The techniques column x of a width-wide image renders with.
+		Techniques techniques_at(int x, int width) const { return x < compare_column(width) ? techniques : compared_techniques(); }
+
 		// --- Environment Settings (shared by the CPU and GPU backends) ---
 		// Defaults reproduce the classic outdoor-sky look (white horizon -> blue
 		// zenith with a subtle ambient fill). Kept as named constants so there is a
@@ -321,11 +363,12 @@ namespace raytrail::systems {
 		// Event Estimation at the previous shading point), avoiding double-counting.
 		// `throughput` is the path weight up to this ray (the product of the
 		// earlier bounce weights): the Russian roulette decides from it.
+		// `tech`: the techniques it's traced with (those of its side of the image).
 		// `record`, when given, receives a vertex for every ray (the path inspector);
 		// `rays`, when given, counts the rays the path traces (the Bounces view).
-		Vector3 trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, bool allow_emissive = true,
-			Vector3 throughput = Vector3{ 1.0f, 1.0f, 1.0f }, raytrail::raytracing::PathRecord* record = nullptr,
-			int* rays = nullptr);
+		Vector3 trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, const Techniques& tech,
+			bool allow_emissive = true, Vector3 throughput = Vector3{ 1.0f, 1.0f, 1.0f },
+			raytrail::raytracing::PathRecord* record = nullptr, int* rays = nullptr);
 		// The bounces whose light trace_ray adds, and how much of each: it
 		// traces no deeper than the last, and leaves out the light found before
 		// the first. All of them, whole, but while rendering LightByBounce
@@ -339,7 +382,7 @@ namespace raytrail::systems {
 
 		// One sample of a debug view for a camera ray, on the CPU: the value the
 		// view averages (store_debug in raytracer.comp does the same).
-		Vector3 debug_sample(DebugView view, const raytrail::raytracing::Ray& ray, uint32_t& seed);
+		Vector3 debug_sample(DebugView view, const raytrail::raytracing::Ray& ray, uint32_t& seed, const Techniques& tech);
 
 		// Visibility along a shadow ray: colored transmittance reaching the light
 		// (zero if an opaque surface blocks it; tinted by any glass it crosses).
@@ -472,6 +515,7 @@ namespace raytrail::systems {
 			int soft_shadows = -1, enable_reflections = -1, enable_refraction = -1, enable_indirect = -1;
 			int specular_albedo_lut = -1;
 			int first_bounce = -1, first_weight = -1, last_weight = -1; // the image's kernel only
+			int techniques = -1, column_offset = -1, column_end = -1;
 			int debug_view = -1, debug_scale = -1; // the debug build only
 		};
 		GpuUniformLocs m_Loc{};

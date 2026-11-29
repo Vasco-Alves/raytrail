@@ -37,6 +37,10 @@
 //     --bounce N         Light by bounce: the light of bounces 0 to N (default 1); between
 //                        two whole bounces (2.25) the next one fades in, as the animation does
 //     --only             Light by bounce: of bounce N alone
+//     --no-nee  --uniform  --no-roulette             Techniques: no next event estimation,
+//                        uniform diffuse bounces, no Russian roulette
+//     --compare nee|cosine|roulette [--split F]       the split screen: from F of the width
+//                        (default 0.5) on, that technique the other way
 //
 // The GPU backend needs a GL 4.3 context, so the tool opens a hidden window and
 // is not registered with CTest. Time it in the Release build.
@@ -91,7 +95,8 @@ namespace {
 			"       [--no-soft-shadows] [--no-reflections] [--no-refraction] [--game DIR]\n"
 			"       [--aperture X] [--focus D] [--camera X Y Z TX TY TZ [FOV]]\n"
 			"       [--rasterizer [--no-shadows] [--frames N]] [--rebuilds N] [--play N] [--seed N]\n"
-			"       [--view image|normals|albedo|cost|bounces|light] [--cost-max N] [--bounce N] [--only]\n");
+			"       [--view image|normals|albedo|cost|bounces|light] [--cost-max N] [--bounce N] [--only]\n"
+			"       [--no-nee] [--uniform] [--no-roulette] [--compare nee|cosine|roulette [--split F]]\n");
 	}
 
 	double ms_since(Clock::time_point t0) {
@@ -119,6 +124,9 @@ int main(int argc, char** argv) {
 	int cost_max = 0; // 0: keep the default
 	float light_bounce = 1.0f;
 	bool light_bounce_only = false;
+	raytrail::systems::RaytracerSystem::Techniques techniques;
+	raytrail::systems::RaytracerSystem::Compare compare = raytrail::systems::RaytracerSystem::Compare::None;
+	float split = 0.5f;
 	std::string game_dir;
 
 	// The editor's default view (EditorApp::m_EditorCamera / m_EditorCameraTransform).
@@ -169,6 +177,18 @@ int main(int argc, char** argv) {
 		else if (!std::strcmp(a, "--cost-max")) cost_max = std::atoi(next());
 		else if (!std::strcmp(a, "--bounce")) light_bounce = static_cast<float>(std::atof(next()));
 		else if (!std::strcmp(a, "--only")) light_bounce_only = true;
+		else if (!std::strcmp(a, "--no-nee")) techniques.nee = false;
+		else if (!std::strcmp(a, "--uniform")) techniques.cosine = false;
+		else if (!std::strcmp(a, "--no-roulette")) techniques.roulette = false;
+		else if (!std::strcmp(a, "--compare")) {
+			using Compare = raytrail::systems::RaytracerSystem::Compare;
+			const char* c = next();
+			if (!std::strcmp(c, "nee")) compare = Compare::Nee;
+			else if (!std::strcmp(c, "cosine")) compare = Compare::Cosine;
+			else if (!std::strcmp(c, "roulette")) compare = Compare::Roulette;
+			else { usage(); return 2; }
+		}
+		else if (!std::strcmp(a, "--split")) split = static_cast<float>(std::atof(next()));
 		else { usage(); return 2; }
 	}
 	if (width < 1 || height < 1 || samples < 1 || bounces < 1 || frames < 1) { usage(); return 2; }
@@ -247,6 +267,9 @@ int main(int argc, char** argv) {
 	if (cost_max > 0) rt.bvh_cost_max = cost_max;
 	rt.light_bounce = light_bounce;
 	rt.light_bounce_only = light_bounce_only;
+	rt.techniques = techniques;
+	rt.compare = compare;
+	rt.compare_split = split;
 
 	rt.on_start(width, height);
 	if (backend == RenderBackend::GPU && rt.get_texture()->id == 0) {

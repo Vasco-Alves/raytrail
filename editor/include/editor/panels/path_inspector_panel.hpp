@@ -107,7 +107,11 @@ namespace editor {
 		void update_paths(raytrail::systems::RaytracerSystem& raytracer,
 			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform);
 		// Inspects the point a path's ray reached (the button on a vertex).
-		void inspect_point(const raytrail::raytracing::Ray& ray);
+		// `u`: where across the image (0..1) it was picked, for the techniques
+		// of that side of a split screen.
+		void inspect_point(const raytrail::raytracing::Ray& ray, float u);
+		// Where across the image the pixel or point shown was picked.
+		float pick_u() const { return m_Mode == Mode::Pixel ? m_U : m_PointU; }
 		// The window's contents.
 		void draw_panel(const raytrail::systems::RaytracerSystem& raytracer, bool& show_trail_view);
 		void draw_playback();
@@ -135,6 +139,7 @@ namespace editor {
 		// The point: where this ray lands. Fixed in the world, so it stays put
 		// while the camera moves around it.
 		raytrail::raytracing::Ray m_PointRay{};
+		float m_PointU = 0.5f;         // where across the image it was picked
 		bool m_HasPoint = false;
 		uint32_t m_PointId = 0;        // changes with every new point
 		bool m_PointPending = false;   // a point clicked at (m_PendingU, m_PendingV), made a ray on the next update

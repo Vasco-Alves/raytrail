@@ -2124,6 +2124,64 @@ namespace editor {
 			ImGui::Spacing();
 		}
 
+		// --- Techniques: how the image is estimated (the lab's toggles), and the split screen ---
+		if (section_header("##Techniques", ICON_FA_FLASK, "Techniques")) {
+			using Compare = raytrail::systems::RaytracerSystem::Compare;
+			auto& t = m_Raytracer.techniques;
+			if (begin_properties("##TechniqueProps")) {
+				bool changed = false;
+				property("Next Event Estimation", "At each surface, a shadow ray toward every light: its direct light at once.\n"
+					"Off: the light comes only from what the bounce rays happen to hit, the emitters and the sky;\n"
+					"point and directional lights, which no ray can hit, light nothing.");
+				changed |= ImGui::Checkbox("##NEE", &t.nee);
+				property("Diffuse Bounces", "How a diffuse bounce picks its direction. By the cosine: more rays where the\n"
+					"surface takes more light (importance sampling). Uniform: every direction alike,\nthe same image, noisier.");
+				int sampling = t.cosine ? 0 : 1;
+				const char* samplings[] = { "By the cosine", "Uniform" };
+				if (ImGui::Combo("##DiffuseSampling", &sampling, samplings, IM_ARRAYSIZE(samplings))) {
+					t.cosine = sampling == 0;
+					changed = true;
+				}
+				property("Russian Roulette", "From the fourth hit on, stops weak paths at random and weighs the survivors up:\n"
+					"the same image, faster. Off: every path runs to Max Bounces. Only with Global Illumination on.");
+				changed |= ImGui::Checkbox("##Roulette", &t.roulette);
+				property("Compare", "Splits the view: from the line on (drag it in the view), the image renders\n"
+					"with this technique the other way. The Path Inspector traces with its pixel's side.");
+				int compare = static_cast<int>(m_Raytracer.compare);
+				const char* compares[] = { "Off", "Next event estimation", "Diffuse bounces", "Russian roulette" };
+				if (ImGui::Combo("##Compare", &compare, compares, IM_ARRAYSIZE(compares))) {
+					m_Raytracer.compare = static_cast<Compare>(compare);
+					changed = true;
+				}
+				if (changed) m_Raytracer.reset_accumulation();
+				end_properties();
+			}
+			// What to look for.
+			const char* about = "How the image is estimated, not what it shows: each way converges to the same image, with "
+				"another noise or speed. Compare splits the view to see a technique both ways at once.";
+			switch (m_Raytracer.compare) {
+			case Compare::Nee:
+				about = "Without next event estimation, the point and directional lights light nothing: no ray can hit them. "
+					"The emitters and the sky still light the scene, but only when a bounce happens to find them: the same "
+					"light, far noisier.";
+				break;
+			case Compare::Cosine:
+				about = "Uniform bounces send as many rays to grazing angles, where a surface takes little light, as toward "
+					"its normal: the same image, noisier, most on matte surfaces.";
+				break;
+			case Compare::Roulette:
+				about = "Without the roulette every path runs to Max Bounces: the same image, a little less noisy per sample, "
+					"but slower. View > Bounces shows how long the paths are on each side.";
+				break;
+			default:
+				break;
+			}
+			ImGui::PushTextWrapPos(0.0f);
+			ImGui::TextColored(col::text_dim, "%s", about);
+			ImGui::PopTextWrapPos();
+			ImGui::Spacing();
+		}
+
 		// --- Environment (sky + ambient) ---
 		if (section_header("##Environment", ICON_FA_CLOUD_SUN, "Environment")) {
 			if (begin_properties("##EnvironmentProps")) {

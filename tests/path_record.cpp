@@ -746,6 +746,127 @@ int main() {
 		check(editor::sample_stats({}).running.empty(), "no samples, no statistics");
 	}
 
+	// The techniques (Raytracer Settings > Techniques): how the image is
+	// estimated. On a scene lit only by what a bounce ray can find (a
+	// spherical emitter, which next event estimation samples exactly; the sky
+	// off), every way converges to the same mean; and the paths show each
+	// technique: no shadow rays without next event estimation, the uniform
+	// density, no roulette. Then the split screen, the compared side's.
+	{
+		using Techniques = raytrail::systems::RaytracerSystem::Techniques;
+		using Compare = raytrail::systems::RaytracerSystem::Compare;
+		raytrail::Registry lab_reg;
+		add_shape(lab_reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 20.0f, 1.0f, 20.0f }, raytrail::Color{ 200, 200, 200 }, 1.0f, 0.0f);
+		add_shape(lab_reg, Shape3DComponent::Sphere, { 0.6f, 1.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, raytrail::Color{ 120, 170, 230 }, 1.0f, 0.0f);
+		add_shape(lab_reg, Shape3DComponent::Sphere, { -1.6f, 1.2f, -0.5f }, { 0.8f, 0.8f, 0.8f }, raytrail::Color{ 255, 220, 160 }, 1.0f, 0.0f, 3.0f);
+		raytrail::systems::transform_update(lab_reg);
+		raytrail::systems::RaytracerSystem lab;
+		lab.max_bounces = 4;
+		lab.firefly_clamp = 0.0f; // the clamp cuts the rare bright samples a technique may need
+		lab.ambient_strength = 0.0f;
+		lab.prepare_cpu_scene(lab_reg);
+
+		// The mean luminance of `n` samples of each of a few pixels of the
+		// floor, its standard error, and the noise: one sample's spread within
+		// a pixel. `sky`: its intensity (0: the emitter's light only; the sky
+		// comes by the bounces either way).
+		struct Estimate { double mean = 0.0, error = 0.0, noise = 0.0; };
+		const auto estimate = [&](const Techniques& t, int n, float sky) {
+			lab.techniques = t;
+			lab.sky_intensity = sky;
+			double sum = 0.0, variance = 0.0;
+			int pixels = 0;
+			for (int y = 25; y < h; y += 5) {
+				for (int x = 6; x < w; x += 13) {
+					double s1 = 0.0, s2 = 0.0;
+					for (int k = 0; k < n; ++k) {
+						const double l = raytrail::raytracing::luminance(lab.sample_pixel(camera, eye, x, y, w, h, k));
+						s1 += l;
+						s2 += l * l;
+					}
+					const double m = s1 / n;
+					sum += m;
+					variance += std::max(0.0, s2 / n - m * m);
+					++pixels;
+				}
+			}
+			Estimate e;
+			e.mean = sum / pixels;
+			e.error = std::sqrt(variance / n) / pixels;
+			e.noise = std::sqrt(variance / pixels);
+			return e;
+		};
+		const auto agree = [](const Estimate& a, const Estimate& b) {
+			return std::abs(a.mean - b.mean) <= 4.0 * std::sqrt(a.error * a.error + b.error * b.error);
+		};
+		Techniques no_nee, uniform, no_roulette;
+		no_nee.nee = false;
+		uniform.cosine = false;
+		no_roulette.roulette = false;
+		// The emitter's light only: next event estimation is what finds it at once.
+		const Estimate dark = estimate(Techniques{}, 256, 0.0f), e_nee = estimate(no_nee, 256, 0.0f);
+		// Under the sky, light from every side: the cosine sends the bounces where it counts most.
+		const Estimate sky = estimate(Techniques{}, 256, 1.0f), e_uniform = estimate(uniform, 256, 1.0f);
+		const Estimate e_roulette = estimate(no_roulette, 256, 1.0f);
+		std::printf("[path_record] the same light by each technique (mean +- error, noise): %.4f +- %.4f, %.3f with NEE, "
+			"%.4f +- %.4f, %.3f without (the emitter only); %.4f +- %.4f, %.3f by the cosine, %.4f +- %.4f, %.3f uniform, "
+			"%.4f +- %.4f, %.3f without the roulette (under the sky)\n", dark.mean, dark.error, dark.noise, e_nee.mean, e_nee.error,
+			e_nee.noise, sky.mean, sky.error, sky.noise, e_uniform.mean, e_uniform.error, e_uniform.noise, e_roulette.mean,
+			e_roulette.error, e_roulette.noise);
+		check(dark.mean > 0.0 && agree(dark, e_nee), "without next event estimation, the same light (the emitter found by the bounces)");
+		check(e_nee.noise > 2.0 * dark.noise, "and far noisier");
+		check(agree(sky, e_uniform), "uniform diffuse bounces: the same light");
+		check(e_uniform.noise > sky.noise, "and noisier");
+		check(agree(sky, e_roulette), "without the roulette: the same light");
+
+		// What the paths show.
+		bool shadows_off = true, emitter_counted = false, uniform_pdf = true, uniform_seen = false, no_stops = true, stops = false;
+		const int lab_pixels[3][2] = { { w / 2, h - 6 }, { w / 2 - 10, h - 9 }, { w / 2 + 8, h - 12 } };
+		for (int q = 0; q < 3 * 96; ++q) {
+			const int px = lab_pixels[q % 3][0], py = lab_pixels[q % 3][1], k = q / 3;
+			lab.techniques = no_nee;
+			const PathRecord a = lab.inspect_pixel(camera, eye, px, py, w, h, k);
+			for (size_t i = 0; i < a.vertices.size(); ++i) {
+				shadows_off = shadows_off && a.vertices[i].shadows.empty();
+				if (i > 0 && a.vertices[i].hit == PathVertex::Hit::Emitter && a.vertices[i - 1].next == PathVertex::Next::Diffuse)
+					emitter_counted = emitter_counted || a.vertices[i].counted;
+			}
+			lab.techniques = uniform;
+			const PathRecord b = lab.inspect_pixel(camera, eye, px, py, w, h, k);
+			for (const PathVertex& v : b.vertices) {
+				if (v.next != PathVertex::Next::Diffuse) continue;
+				uniform_seen = true;
+				uniform_pdf = uniform_pdf && std::abs(v.pdf - 0.5f / PI) < 1e-5f;
+			}
+			lab.techniques = no_roulette;
+			for (const PathVertex& v : lab.inspect_pixel(camera, eye, px, py, w, h, k).vertices)
+				no_stops = no_stops && v.survival == 1.0f && !v.roulette_stop;
+			lab.techniques = Techniques{};
+			for (const PathVertex& v : lab.inspect_pixel(camera, eye, px, py, w, h, k).vertices)
+				stops = stops || v.survival < 1.0f;
+		}
+		check(shadows_off, "without next event estimation, no shadow rays");
+		check(emitter_counted, "and an emitter a diffuse bounce finds counts");
+		check(uniform_seen && uniform_pdf, "uniform diffuse bounces: each at a density of 1 / 2pi");
+		check(stops && no_stops, "the roulette plays on deep paths, and not when it's off");
+
+		// The split screen: from the column it starts at, the compared technique the other way.
+		lab.techniques = Techniques{};
+		lab.compare = Compare::Nee;
+		lab.compare_split = 0.5f;
+		check(lab.compare_column(w) == w / 2 && !lab.techniques_at(w / 2, w).nee && lab.techniques_at(w / 2 - 1, w).nee
+			&& lab.techniques_at(w / 2, w).cosine, "the split: the right side with the compared technique the other way, the rest as set");
+		const PathRecord left = lab.inspect_pixel(camera, eye, w / 2 - 6, h - 6, w, h, 0);
+		const PathRecord right = lab.inspect_pixel(camera, eye, w / 2 + 6, h - 6, w, h, 0);
+		check(!left.empty() && !left.vertices[0].shadows.empty() && !right.empty() && right.vertices[0].shadows.empty(),
+			"a pixel's path: its side's techniques");
+		const raytrail::raytracing::Ray to_floor = { eye.position, Vector3Subtract({ 0.0f, 0.0f, 2.0f }, eye.position) };
+		check(!lab.inspect_ray(to_floor, 0).vertices[0].shadows.empty() && lab.inspect_ray(to_floor, 0, true).vertices[0].shadows.empty(),
+			"a point's, the side asked for");
+		lab.compare = Compare::None;
+		check(lab.compare_column(w) == w && lab.techniques_at(w - 1, w).nee, "no comparison, no split");
+	}
+
 	// What the inspector traces to show a pixel's samples, timed for information.
 	{
 		const auto t0 = std::chrono::steady_clock::now();

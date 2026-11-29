@@ -57,6 +57,7 @@ namespace editor {
 
 		bool m_IsFocused = false;
 		bool m_IsHovered = false;
+		bool m_SplitDragging = false; // the split screen's line, being dragged (Render mode, Compare)
 	};
 
 }

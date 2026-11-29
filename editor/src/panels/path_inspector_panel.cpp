@@ -228,8 +228,9 @@ namespace editor {
 		return s;
 	}
 
-	void PathInspectorPanel::inspect_point(const raytrail::raytracing::Ray& ray) {
+	void PathInspectorPanel::inspect_point(const raytrail::raytracing::Ray& ray, float u) {
 		m_PointRay = ray;
+		m_PointU = u;
 		m_HasPoint = true;
 		m_PointPending = false;
 		m_Mode = Mode::Point;
@@ -267,7 +268,7 @@ namespace editor {
 		// in the world from now on.
 		if (m_PointPending && w > 0 && h > 0) {
 			const PathProjector proj(camera, cam_transform, { 0.0f, 0.0f }, { static_cast<float>(w), static_cast<float>(h) });
-			inspect_point({ proj.eye, proj.direction({ m_PendingU * static_cast<float>(w), m_PendingV * static_cast<float>(h) }) });
+			inspect_point({ proj.eye, proj.direction({ m_PendingU * static_cast<float>(w), m_PendingV * static_cast<float>(h) }) }, m_PendingU);
 		}
 
 		TraceKey key;
@@ -294,9 +295,11 @@ namespace editor {
 		// A few dozen paths cost next to nothing on the CPU, and only when the
 		// image restarts (an edit, a setting, the camera), the pixel or the
 		// samples change: the paths follow the scene without costing a frame.
+		// A point: with the techniques of the side of the image it was picked on.
+		const bool compared_side = w > 0 && std::min(static_cast<int>(m_PointU * static_cast<float>(w)), w - 1) >= raytracer.compare_column(w);
 		const auto trace = [&](int k) {
 			return m_Mode == Mode::Pixel ? raytracer.inspect_pixel(camera, cam_transform, key.x, key.y, w, h, k)
-				: raytracer.inspect_ray(m_PointRay, k);
+				: raytracer.inspect_ray(m_PointRay, k, compared_side);
 		};
 		m_Record = PathRecord{};
 		m_Samples.clear();
@@ -824,7 +827,7 @@ namespace editor {
 		const bool surface = v.hit == PathVertex::Hit::Surface || v.hit == PathVertex::Hit::Glass;
 		if (surface && !(m_Mode == Mode::Point && index == 0)) {
 			if (ui::button(ICON_FA_LOCATION_DOT "  Inspect this point", ui::Kind::Ghost))
-				inspect_point({ v.ray_origin, v.ray_direction });
+				inspect_point({ v.ray_origin, v.ray_direction }, pick_u());
 			ui::tooltip("See the paths that leave this point along this ray: the shape of its lobe, and the Monte Carlo "
 				"estimate of the light it sends back that way.");
 		}
@@ -1120,7 +1123,7 @@ namespace editor {
 		// The same point over many samples: what arrives from every direction.
 		const bool surface = v.hit == PathVertex::Hit::Surface || v.hit == PathVertex::Hit::Glass;
 		if (surface && !(point && i == 0)) {
-			if (ui::button(ICON_FA_LOCATION_DOT "  Inspect this point", ui::Kind::Ghost)) inspect_point({ v.ray_origin, v.ray_direction });
+			if (ui::button(ICON_FA_LOCATION_DOT "  Inspect this point", ui::Kind::Ghost)) inspect_point({ v.ray_origin, v.ray_direction }, pick_u());
 			ui::tooltip("One sample takes one direction. See the paths that leave this point along this ray, many samples: "
 				"the light arriving from all around, and the Monte Carlo estimate of what it sends back.");
 		}

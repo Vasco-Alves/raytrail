@@ -194,6 +194,40 @@ namespace editor {
 			}
 		}
 
+		// What one side of the split screen does differently.
+		const char* technique_tag(raytrail::systems::RaytracerSystem::Compare compare,
+			const raytrail::systems::RaytracerSystem::Techniques& t) {
+			using Compare = raytrail::systems::RaytracerSystem::Compare;
+			switch (compare) {
+			case Compare::Nee: return t.nee ? "Next event estimation" : "No next event estimation";
+			case Compare::Cosine: return t.cosine ? "Diffuse bounces by the cosine" : "Uniform diffuse bounces";
+			case Compare::Roulette: return t.roulette ? "Russian roulette" : "No Russian roulette";
+			default: return "";
+			}
+		}
+
+		// The split screen (Raytracer Settings > Techniques > Compare): the line
+		// at `x` where the compared side begins, lit while the mouse has it, and
+		// at its top a tag on each side saying how that side renders.
+		void draw_compare_split(ImDrawList* dl, ImVec2 origin, ImVec2 size, float x, bool hot,
+			const raytrail::systems::RaytracerSystem& rt) {
+			const float s = ui::ui_scale();
+			dl->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
+			dl->AddLine(ImVec2(x, origin.y), ImVec2(x, origin.y + size.y), IM_COL32(0, 0, 0, 110), 4.0f * s);
+			dl->AddLine(ImVec2(x, origin.y), ImVec2(x, origin.y + size.y), ImGui::GetColorU32(hot ? ui::col::accent : ui::col::text), 2.0f * s);
+			const float pad = 6.0f * s, gap = 8.0f * s, top = origin.y + 10.0f * s;
+			const auto tag = [&](const char* text, bool left) {
+				const ImVec2 ts = ImGui::CalcTextSize(text);
+				const float w = ts.x + 2.0f * pad, x0 = left ? x - gap - w : x + gap;
+				dl->AddRectFilled(ImVec2(x0, top), ImVec2(x0 + w, top + ts.y + 1.2f * pad),
+					ImGui::GetColorU32(ui::col::alpha(ui::col::chrome, 0.85f)), 4.0f * s);
+				dl->AddText(ImVec2(x0 + pad, top + 0.6f * pad), ImGui::GetColorU32(ui::col::text), text);
+			};
+			tag(technique_tag(rt.compare, rt.techniques), true);
+			tag(technique_tag(rt.compare, rt.compared_techniques()), false);
+			dl->PopClipRect();
+		}
+
 		// The numbers behind a debug view at the pixel under the mouse, as a
 		// tooltip: what the camera ray hits, what finding it cost, how many
 		// times the pixel's paths bounce.
@@ -379,11 +413,26 @@ namespace editor {
 			ImGui::EndDragDropTarget();
 		}
 
+		// The split screen's line, where the compared side begins (Raytracer
+		// Settings > Techniques > Compare), at the column the image splits at.
+		// While the mouse is on it, or drags it, clicks are the line's.
+		const bool comparing = is_render_mode && raytracer && raytracer->compare != raytrail::systems::RaytracerSystem::Compare::None;
+		float split_x = 0.0f;
+		bool split_hot = false;
+		if (comparing) {
+			const int w = std::max(1, raytracer->get_width());
+			split_x = viewportPos.x + m_Bounds.x * static_cast<float>(raytracer->compare_column(w)) / static_cast<float>(w);
+			const ImVec2 mouse = ImGui::GetMousePos();
+			split_hot = m_SplitDragging || (ImGui::IsWindowHovered() && std::abs(mouse.x - split_x) <= 6.0f * ui::ui_scale()
+				&& mouse.y >= viewportPos.y && mouse.y <= viewportPos.y + m_Bounds.y);
+		}
+
 		// The path inspector's path, over the path-traced image, and the key to a debug view.
 		if (is_render_mode && path_inspector)
 			path_inspector->draw_overlay(ImGui::GetWindowDrawList(), viewportPos, ImVec2(m_Bounds.x, m_Bounds.y), camera, cam_transform);
+		if (comparing) draw_compare_split(ImGui::GetWindowDrawList(), viewportPos, ImVec2(m_Bounds.x, m_Bounds.y), split_x, split_hot, *raytracer);
 		// Its rays under the mouse light up (a click, below, selects one), unless a click picks.
-		if (is_render_mode && path_inspector && !path_inspector->picking() && ImGui::IsWindowHovered()) {
+		if (is_render_mode && path_inspector && !path_inspector->picking() && !split_hot && ImGui::IsWindowHovered()) {
 			const ImVec2 mouse = ImGui::GetMousePos();
 			path_inspector->hover_ray(PathProjector(camera, cam_transform, { viewportPos.x, viewportPos.y }, { m_Bounds.x, m_Bounds.y }),
 				{ mouse.x, mouse.y });
@@ -399,7 +448,7 @@ namespace editor {
 		}
 
 		// A debug view's numbers under the mouse (not while flying the camera).
-		if (is_render_mode && raytracer && ImGui::IsItemHovered() && !ImGui::IsMouseDown(ImGuiMouseButton_Right))
+		if (is_render_mode && raytracer && ImGui::IsItemHovered() && !split_hot && !ImGui::IsMouseDown(ImGuiMouseButton_Right))
 			draw_view_readout(*raytracer, camera, cam_transform, viewportPos, ImVec2(m_Bounds.x, m_Bounds.y));
 
 		// ==========================================
@@ -546,10 +595,24 @@ namespace editor {
 
 		} // <-- End of !is_render_mode block
 
+		// Dragging the split screen's line moves where the compared side begins.
+		if (comparing) {
+			if (split_hot) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+			if (split_hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) m_SplitDragging = true;
+			if (m_SplitDragging && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+				m_SplitDragging = false;
+			} else if (m_SplitDragging && ImGui::GetIO().MouseDelta.x != 0.0f && m_Bounds.x > 0.0f) {
+				raytracer->compare_split = std::clamp((ImGui::GetMousePos().x - viewportPos.x) / m_Bounds.x, 0.02f, 0.98f);
+				raytracer->reset_accumulation();
+			}
+		} else {
+			m_SplitDragging = false;
+		}
+
 		// ==========================================
 		// CLICK-TO-FOCUS (Render mode → set the DoF focal plane from the clicked point)
 		// ==========================================
-		if (is_render_mode && raytracer && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered()) {
+		if (is_render_mode && raytracer && !split_hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered()) {
 			ImVec2 mouse_pos = ImGui::GetMousePos();
 			Vector2 rel_mouse = { mouse_pos.x - viewportPos.x, mouse_pos.y - viewportPos.y };
 

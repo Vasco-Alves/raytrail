@@ -170,6 +170,9 @@ namespace raytrail::systems {
 		l.first_bounce = loc("first_bounce");
 		l.first_weight = loc("first_weight");
 		l.last_weight = loc("last_weight");
+		l.techniques = loc("techniques");
+		l.column_offset = loc("column_offset");
+		l.column_end = loc("column_end");
 		l.debug_view = loc("debug_view");
 		l.debug_scale = loc("debug_scale");
 	}
@@ -330,10 +333,14 @@ namespace raytrail::systems {
 		const bool saved_accumulate = accumulate;
 		const int  saved_target = preview_samples;
 		const DebugView saved_view = debug_view;
+		const Techniques saved_techniques = techniques;
+		const Compare saved_compare = compare;
 		const int  samples = std::max(1, play_samples_per_frame);
 		accumulate = true;
 		preview_samples = samples;
-		debug_view = DebugView::Image; // a game shows its image
+		debug_view = DebugView::Image; // a game shows its image, as it's usually made
+		techniques = Techniques{};
+		compare = Compare::None;
 
 		// With a locked pattern the per-pixel seed salt restarts identically
 		// every frame (it still varies across the N samples *within* a frame),
@@ -363,6 +370,8 @@ namespace raytrail::systems {
 		accumulate = saved_accumulate;
 		preview_samples = saved_target;
 		debug_view = saved_view;
+		techniques = saved_techniques;
+		compare = saved_compare;
 	}
 
 	bool RaytracerSystem::focus_on_ray(raytrail::Registry& /*registry*/, const Vector3& origin, const Vector3& dir) {
@@ -396,13 +405,13 @@ namespace raytrail::systems {
 		const uint32_t frame_hash = pcg_mix(k + seed_salt * 1000003u);
 		uint32_t seed = static_cast<uint32_t>(y * width + x) ^ frame_hash;
 		const raytrail::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, k + 1, seed);
-		record.radiance = trace_ray(ray, 0, seed, true, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
+		record.radiance = trace_ray(ray, 0, seed, techniques_at(x, width), true, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
 
 		record.clamped = clamp_firefly(record.radiance);
 		return record;
 	}
 
-	raytrail::raytracing::PathRecord RaytracerSystem::inspect_ray(const raytrail::raytracing::Ray& ray, int sample) {
+	raytrail::raytracing::PathRecord RaytracerSystem::inspect_ray(const raytrail::raytracing::Ray& ray, int sample, bool compared) {
 		raytrail::raytracing::PathRecord record;
 		record.sample = std::max(0, sample);
 		const float length = Vector3Length(ray.direction);
@@ -412,7 +421,7 @@ namespace raytrail::systems {
 		// seed is its index xor the hash of k).
 		uint32_t seed = pcg_mix(pcg_mix(static_cast<uint32_t>(record.sample) + seed_salt * 1000003u) ^ 0x9E3779B9u);
 		const raytrail::raytracing::Ray unit = { ray.origin, Vector3Scale(ray.direction, 1.0f / length) };
-		record.radiance = trace_ray(unit, 0, seed, true, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
+		record.radiance = trace_ray(unit, 0, seed, compared ? compared_techniques() : techniques, true, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
 		record.clamped = clamp_firefly(record.radiance);
 		return record;
 	}
@@ -454,10 +463,11 @@ namespace raytrail::systems {
 		// The bounces of the first `paths` samples' paths (none asked: no tracing).
 		probe.paths = std::max(0, paths);
 		int bounces = 0;
+		const Techniques tech = techniques_at(x, width);
 		for (int k = 0; k < probe.paths; ++k) {
 			const raytrail::raytracing::Ray path_ray = camera_ray(k, seed);
 			int rays = 0;
-			trace_ray(path_ray, 0, seed, true, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
+			trace_ray(path_ray, 0, seed, tech, true, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
 			bounces += std::max(0, rays - 1);
 		}
 		if (probe.paths > 0) probe.bounces = static_cast<float>(bounces) / static_cast<float>(probe.paths);
@@ -472,7 +482,7 @@ namespace raytrail::systems {
 		uint32_t seed = static_cast<uint32_t>(y * width + x) ^ pcg_mix(k + seed_salt * 1000003u);
 		const raytrail::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, k + 1, seed);
 		m_Shown = shown_bounces();
-		const Vector3 light = trace_ray(ray, 0, seed);
+		const Vector3 light = trace_ray(ray, 0, seed, techniques_at(x, width));
 		m_Shown = all_bounces();
 		return clamp_firefly(light);
 	}
@@ -567,10 +577,14 @@ namespace raytrail::systems {
 			// The bounces the image adds (all of them, but in LightByBounce),
 			// for this trace only: the inspector's paths keep all their light.
 			m_Shown = shown_bounces();
+			// The techniques of each side of the image (one, without a comparison).
+			const Techniques left = techniques, right = compared_techniques();
+			const int right_from = compare_column(m_Width);
 
 			std::for_each(std::execution::par_unseq, rows.begin(), rows.end(), [&](int y) {
 				for (int x = 0; x < m_Width; ++x) {
 					int index = y * m_Width + x;
+					const Techniques& tech = x < right_from ? left : right;
 
 					uint32_t seed = static_cast<uint32_t>(y * m_Width + x) ^ frame_hash;
 
@@ -582,7 +596,7 @@ namespace raytrail::systems {
 					// Trace and accumulate.
 					Vector3 light;
 					if (image_light) {
-						light = trace_ray(ray, 0, seed);
+						light = trace_ray(ray, 0, seed, tech);
 
 						// Firefly clamp: cap one sample's brightness so rare ultra-bright paths
 						// don't leave permanent noise specks (0 disables).
@@ -594,7 +608,7 @@ namespace raytrail::systems {
 							}
 						}
 					} else {
-						light = debug_sample(view, ray, seed);
+						light = debug_sample(view, ray, seed, tech);
 					}
 
 					m_AccumulationBuffer[index].x += light.x;
@@ -889,11 +903,11 @@ namespace raytrail::systems {
 		return direct;
 	}
 
-	Vector3 RaytracerSystem::debug_sample(DebugView view, const raytrail::raytracing::Ray& ray, uint32_t& seed) {
+	Vector3 RaytracerSystem::debug_sample(DebugView view, const raytrail::raytracing::Ray& ray, uint32_t& seed, const Techniques& tech) {
 		using namespace raytrail::raytracing;
 		if (view == DebugView::Bounces) {
 			int rays = 0;
-			trace_ray(ray, 0, seed, true, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
+			trace_ray(ray, 0, seed, tech, true, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
 			return { static_cast<float>(std::max(0, rays - 1)), 0.0f, 0.0f };
 		}
 
@@ -912,8 +926,8 @@ namespace raytrail::systems {
 		return hit->base_color;
 	}
 
-	Vector3 RaytracerSystem::trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, bool allow_emissive,
-		Vector3 throughput, raytrail::raytracing::PathRecord* record, int* rays) {
+	Vector3 RaytracerSystem::trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, const Techniques& tech,
+		bool allow_emissive, Vector3 throughput, raytrail::raytracing::PathRecord* record, int* rays) {
 		using namespace raytrail::raytracing;
 
 		// Hits 0..max_bounces are shaded, as in the GPU loop (bounce <= max_bounces):
@@ -1007,10 +1021,10 @@ namespace raytrail::systems {
 		// loop: cutting earlier saves time but adds more noise than it saves.
 		// This vertex's own light counts either way. Not with GI off: the paths
 		// left are short mirror and glass chains, and the Lite preset is meant
-		// to be noise-free.
+		// to be noise-free. Nor with the technique off (Techniques).
 		// Returns the factor that compensates the survivors, or 0 to stop.
 		const auto roulette = [&](const Vector3& next_throughput) {
-			if (depth < 3 || !enable_indirect) return 1.0f;
+			if (depth < 3 || !enable_indirect || !tech.roulette) return 1.0f;
 			const float p_continue = std::min(1.0f, std::max({ next_throughput.x, next_throughput.y, next_throughput.z }));
 			if (p_continue >= 1.0f) return 1.0f;
 			return random_float(seed) < p_continue ? 1.0f / p_continue : 0.0f;
@@ -1071,7 +1085,7 @@ namespace raytrail::systems {
 			if (survival == 0.0f) return { 0.0f, 0.0f, 0.0f };
 
 			// Glass is specular: emitters seen through it or reflected in it count.
-			Vector3 found = trace_ray({ bounce_origin, bounce_dir }, depth + 1, seed, true,
+			Vector3 found = trace_ray({ bounce_origin, bounce_dir }, depth + 1, seed, tech, true,
 				Vector3Scale(next_throughput, survival), record, rays);
 			return { found.x * weight.x * survival, found.y * weight.y * survival, found.z * weight.z * survival };
 		}
@@ -1082,8 +1096,10 @@ namespace raytrail::systems {
 		const Shading s = make_shading(p.normal, Vector3Scale(Vector3Normalize(ray.direction), -1.0f),
 			p.base_color, p.roughness, p.metallic);
 
-		// Direct light, through the BRDF.
-		Vector3 local = direct_light(s, shadow_origin, seed, record ? &vertex().shadows : nullptr);
+		// Direct light, through the BRDF: a shadow ray toward every light (next
+		// event estimation). Without it, the light comes only from what the
+		// bounce rays hit.
+		Vector3 local = tech.nee ? direct_light(s, shadow_origin, seed, record ? &vertex().shadows : nullptr) : Vector3{ 0.0f, 0.0f, 0.0f };
 
 		// Ambient fill (sky-derived, art-directable) on the diffuse part.
 		Vector3 sky_amb = sky_color(p.normal);
@@ -1116,13 +1132,13 @@ namespace raytrail::systems {
 			specular = true;
 			if (std::max({ weight.x, weight.y, weight.z }) <= 0.0f) return local;
 			if (record) vertex().next = PathVertex::Next::Mirror;
-		} else if (!brdf_sample(s, p_spec, seed, bounce_dir, weight, specular)) {
+		} else if (!brdf_sample(s, p_spec, seed, bounce_dir, weight, specular, tech.cosine)) {
 			if (record) vertex().below_surface = true;
 			return local; // drawn below the surface: the path ends
 		} else if (record) {
 			PathVertex& v = vertex();
 			v.next = specular ? PathVertex::Next::Specular : PathVertex::Next::Diffuse;
-			v.pdf = brdf_pdf(s, bounce_dir, specular ? 1.0f : 0.0f);
+			v.pdf = brdf_pdf(s, bounce_dir, specular ? 1.0f : 0.0f, tech.cosine);
 			v.p_spec = p_spec;
 		}
 
@@ -1138,8 +1154,9 @@ namespace raytrail::systems {
 
 		// Emitters met by a sharp specular bounce count there; every other lobe
 		// already took them through next event estimation (see direct_light).
-		const bool next_allow_emissive = specular && s.sharp;
-		Vector3 found = trace_ray({ shadow_origin, bounce_dir }, depth + 1, seed, next_allow_emissive,
+		// Without it, every emitter a bounce ray meets counts.
+		const bool next_allow_emissive = !tech.nee || (specular && s.sharp);
+		Vector3 found = trace_ray({ shadow_origin, bounce_dir }, depth + 1, seed, tech, next_allow_emissive,
 			Vector3Scale(next_throughput, survival), record, rays);
 
 		// ==========================================
@@ -1553,16 +1570,29 @@ namespace raytrail::systems {
 		// The per-dispatch pixel budget shrinks as bounces rise, since the
 		// per-pixel cost scales with them. Viewport-sized images still fit in
 		// a single dispatch, so the interactive path is unchanged.
-		int group_x = (int)std::ceil(m_Width / 8.0f);
-
+		//
+		// A split screen (Compare) renders each side in dispatches of its own,
+		// over its columns, with its techniques: the kernel reads them as a
+		// uniform (see raytracer.comp). Without one, one side: the whole image.
 		const int budget_px = 2'000'000 / std::max(1, max_bounces);
 		int band_rows = std::max(1, budget_px / std::max(1, m_Width));
 		band_rows = std::max(8, (band_rows / 8) * 8); // align to the 8x8 workgroup
 
-		for (int y = 0; y < m_Height; y += band_rows) {
-			int rows = std::min(band_rows, m_Height - y);
-			rlSetUniform(loc.row_offset, &y, RL_SHADER_UNIFORM_INT, 1);
-			rlComputeShaderDispatch(group_x, (unsigned int)std::ceil(rows / 8.0f), 1);
+		const int right_from = compare_column(m_Width);
+		const struct { int from, to; Techniques tech; } sides[2] = {
+			{ 0, right_from, techniques }, { right_from, m_Width, compared_techniques() } };
+		for (const auto& side : sides) {
+			if (side.to <= side.from) continue;
+			const int bits = side.tech.bits();
+			rlSetUniform(loc.techniques, &bits, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.column_offset, &side.from, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.column_end, &side.to, RL_SHADER_UNIFORM_INT, 1);
+			const unsigned int group_x = (unsigned int)std::ceil((side.to - side.from) / 8.0f);
+			for (int y = 0; y < m_Height; y += band_rows) {
+				int rows = std::min(band_rows, m_Height - y);
+				rlSetUniform(loc.row_offset, &y, RL_SHADER_UNIFORM_INT, 1);
+				rlComputeShaderDispatch(group_x, (unsigned int)std::ceil(rows / 8.0f), 1);
+			}
 		}
 		image_writes_barrier();
 

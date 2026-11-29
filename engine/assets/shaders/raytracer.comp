@@ -106,6 +106,20 @@ float bounce_weight(int bounce) {
     return bounce == max_bounces ? last_weight : bounce == first_bounce ? first_weight : 1.0;
 }
 
+// Techniques (RaytracerSystem::Techniques, the lab's toggles): bit 1 next
+// event estimation, 2 cosine-weighted diffuse bounces (else uniform over the
+// hemisphere), 4 the Russian roulette. All on for the image as usual. A
+// uniform, not chosen per pixel: holding a per-pixel choice through the loop
+// made the kernel 1.6x slower (measured). So the split screen is two
+// dispatches, each over its columns (column_offset to column_end) with its
+// side's techniques; without one, a dispatch covers every column.
+uniform int   techniques;
+uniform int   column_offset;
+uniform int   column_end;
+const int TECH_NEE = 1;
+const int TECH_COSINE = 2;
+const int TECH_ROULETTE = 4;
+
 // --- Debug views ---
 // Besides the image's kernel (this file as is), the host builds two more from
 // it, each the first time one of its views is shown, so that the image's
@@ -600,10 +614,11 @@ vec3 brdf_eval(vec3 n, vec3 v, vec3 base_color, float roughness, float metallic,
 
 // Draws a bounce direction: the specular lobe, through GGX's visible normals,
 // with a chance proportional to the light it reflects (never, with
-// reflections off), else the diffuse lobe by the cosine. weight is
-// f * cos / pdf of the lobe taken, divided by the chance of taking it.
-// False when the direction falls below the surface: the path ends there.
-bool brdf_sample(vec3 n, vec3 v, vec3 base_color, float roughness, float metallic, bool reflections,
+// reflections off), else the diffuse lobe by the cosine (or, with `cosine`
+// false, uniformly over the hemisphere). weight is f * cos / pdf of the lobe
+// taken, divided by the chance of taking it. False when the direction falls
+// below the surface: the path ends there.
+bool brdf_sample(vec3 n, vec3 v, vec3 base_color, float roughness, float metallic, bool reflections, bool cosine,
                  inout uint seed, out vec3 l, out vec3 weight, out bool specular) {
     l = n;
     weight = vec3(0.0);
@@ -635,9 +650,13 @@ bool brdf_sample(vec3 n, vec3 v, vec3 base_color, float roughness, float metalli
         specular = false;
         float p_diffuse = 1.0 - p_spec;
         if (p_diffuse <= 0.0) return false;
-        // Cosine-weighted: f * cos / pdf is the albedo itself.
-        l = normalize(n + random_unit_vector(seed));
-        weight = base_color * (vec3(1.0) - E) * ((1.0 - m) / p_diffuse);
+        // Cosine-weighted: f * cos / pdf is the albedo itself. Uniform over the
+        // hemisphere (pdf 1/2pi): the albedo times 2 cos. Selected, not
+        // branched: a branch here made the kernel 1.4x slower (measured), and
+        // the cosine's weight times 1 is the same number.
+        vec3 r = random_unit_vector(seed);
+        l = cosine ? normalize(n + r) : (dot(r, n) < 0.0 ? -r : r);
+        weight = base_color * (vec3(1.0) - E) * ((1.0 - m) * (cosine ? 1.0 : 2.0 * dot(n, l)) / p_diffuse);
     }
     return true;
 }
@@ -776,8 +795,9 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 void main() {
     ivec2 pixel_coords = ivec2(gl_GlobalInvocationID.xy);
     pixel_coords.y += row_offset; // dispatches cover horizontal bands of the image
+    pixel_coords.x += column_offset; // and the columns of one side of a split screen
     ivec2 dims = imageSize(img_output);
-    if (pixel_coords.x >= dims.x || pixel_coords.y >= dims.y) return;
+    if (pixel_coords.x >= min(dims.x, column_end) || pixel_coords.y >= dims.y) return;
 
     // Per-pixel, per-sample seed. The frame is hashed rather than added as
     // frame * constant: an additive seed made pixel i + constant at sample f
@@ -886,7 +906,8 @@ void main() {
             // Direct light through the BRDF. Nothing more than this call needs is
             // computed before it: values held across its shadow rays' BVH walks
             // took the kernel past a register threshold (1.4x slower, measured).
-            vec3 local = compute_direct(shadow_origin, hit.normal, view, mat.base_color, mat.roughness, mat.metallic, seed);
+            vec3 local = (techniques & TECH_NEE) != 0
+                ? compute_direct(shadow_origin, hit.normal, view, mat.base_color, mat.roughness, mat.metallic, seed) : vec3(0.0);
 
             // The ambient fill (sky-derived, art-directable) on the diffuse part.
             vec3  f0  = specular_f0(mat.base_color, mat.metallic);
@@ -909,7 +930,7 @@ void main() {
                 specular = true;
                 if (max(weight.r, max(weight.g, weight.b)) <= 0.0) break;
             } else if (!brdf_sample(hit.normal, view, mat.base_color, mat.roughness, mat.metallic,
-                                    enable_reflections == 1, seed, new_dir, weight, specular)) {
+                                    enable_reflections == 1, (techniques & TECH_COSINE) != 0, seed, new_dir, weight, specular)) {
                 break; // drawn below the surface: the path ends
             }
 
@@ -918,7 +939,8 @@ void main() {
             throughput   *= weight;
             // Emitters met by a sharp specular bounce count there; every other lobe
             // already took them through next event estimation (compute_direct).
-            allow_emissive = specular && mat.roughness < SHARP_ROUGHNESS;
+            // Without it, every emitter a bounce ray meets counts.
+            allow_emissive = (techniques & TECH_NEE) == 0 || (specular && mat.roughness < SHARP_ROUGHNESS);
         }
 
         // Russian roulette (Arvo & Kirk 1990, as in PBRT and Mitsuba): the path
@@ -930,7 +952,7 @@ void main() {
         // on a Cornell box and the demo scene). It runs after this vertex's direct
         // light, which counts either way. Not with GI off: the paths left are short
         // mirror and glass chains, and the Lite preset is meant to be noise-free.
-        if (bounce >= 3 && enable_indirect == 1) {
+        if (bounce >= 3 && enable_indirect == 1 && (techniques & TECH_ROULETTE) != 0) {
             float p_continue = min(max(throughput.r, max(throughput.g, throughput.b)), 1.0);
             if (p_continue < 1.0) {
                 if (random_float(seed) >= p_continue) break;

@@ -401,17 +401,17 @@ namespace raytrail::raytracing {
 		return f;
 	}
 
-	float brdf_pdf(const Shading& s, const Vector3& l, float p_spec) {
+	float brdf_pdf(const Shading& s, const Vector3& l, float p_spec, bool cosine) {
 		const float n_l = Vector3DotProduct(s.n, l);
 		if (n_l <= 0.0f) return 0.0f;
 		const Vector3 h = Vector3Normalize(Vector3Add(s.v, l));
 		const float n_h = std::max(Vector3DotProduct(s.n, h), 0.0f);
 		// Visible-normal sampling: D_v(h) / (4 v.h) = G1(v) D(h) / (4 n.v).
 		const float pdf_spec = smith_G1(s.n_v, s.alpha) * ggx_D(n_h, s.alpha) / (4.0f * s.n_v);
-		return p_spec * pdf_spec + (1.0f - p_spec) * n_l / PI;
+		return p_spec * pdf_spec + (1.0f - p_spec) * (cosine ? n_l / PI : 0.5f / PI);
 	}
 
-	bool brdf_sample(const Shading& s, float p_spec, uint32_t& seed, Vector3& l, Vector3& weight, bool& specular) {
+	bool brdf_sample(const Shading& s, float p_spec, uint32_t& seed, Vector3& l, Vector3& weight, bool& specular, bool cosine) {
 		if (random_float(seed) < p_spec) {
 			specular = true;
 			Vector3 t, b;
@@ -435,9 +435,17 @@ namespace raytrail::raytracing {
 			specular = false;
 			const float p_diffuse = 1.0f - p_spec;
 			if (p_diffuse <= 0.0f) return false;
-			// Cosine-weighted: f * cos / pdf is the albedo itself.
-			l = Vector3Normalize(Vector3Add(s.n, random_unit_vector(seed)));
-			weight = Vector3Scale(s.diffuse, 1.0f / p_diffuse);
+			if (cosine) {
+				// Cosine-weighted: f * cos / pdf is the albedo itself.
+				l = Vector3Normalize(Vector3Add(s.n, random_unit_vector(seed)));
+				weight = Vector3Scale(s.diffuse, 1.0f / p_diffuse);
+			} else {
+				// Uniform over the hemisphere (pdf 1/2pi): f * cos / pdf is the
+				// albedo times 2 cos, large toward the normal, small at grazing angles.
+				l = random_unit_vector(seed);
+				if (Vector3DotProduct(l, s.n) < 0.0f) l = Vector3Negate(l);
+				weight = Vector3Scale(s.diffuse, 2.0f * Vector3DotProduct(s.n, l) / p_diffuse);
+			}
 		}
 		return true;
 	}

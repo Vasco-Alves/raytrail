@@ -202,13 +202,16 @@ namespace raytrail::raytracing {
 	Vector3 brdf_eval(const Shading& s, const Vector3& l, float spec_alpha);
 	// The density, per solid angle, with which brdf_sample draws l when it
 	// takes the specular lobe with chance p_spec (for multiple importance
-	// sampling, and checked by the tests).
-	float   brdf_pdf(const Shading& s, const Vector3& l, float p_spec);
+	// sampling, and checked by the tests); `cosine` as brdf_sample's.
+	float   brdf_pdf(const Shading& s, const Vector3& l, float p_spec, bool cosine = true);
 	// Draws a bounce direction: with chance p_spec the specular lobe, through
-	// GGX's visible normals, else the diffuse lobe by the cosine. weight is
-	// f * cos / pdf of the lobe taken, divided by the chance of taking it.
-	// False when the direction falls below the surface: the path ends there.
-	bool    brdf_sample(const Shading& s, float p_spec, uint32_t& seed, Vector3& l, Vector3& weight, bool& specular);
+	// GGX's visible normals, else the diffuse lobe by the cosine (or, with
+	// `cosine` false, uniformly over the hemisphere: the same mean, more
+	// noise). weight is f * cos / pdf of the lobe taken, divided by the
+	// chance of taking it. False when the direction falls below the surface:
+	// the path ends there.
+	bool    brdf_sample(const Shading& s, float p_spec, uint32_t& seed, Vector3& l, Vector3& weight, bool& specular,
+		bool cosine = true);
 
 	// --- Debug views ---
 	// The colour of a value on the heat scale of the BVH Cost and Bounces views:
