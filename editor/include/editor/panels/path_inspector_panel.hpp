@@ -7,6 +7,7 @@
 
 #include "editor/panels/path_view.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -35,11 +36,11 @@ namespace editor {
 	// the same algorithm.
 	class PathInspectorPanel {
 	public:
-		// `show_3d_view` is the 3D view's visibility, which the panel's cube
+		// `show_trail_view` is the Trail View's visibility, which the panel's cube
 		// button toggles.
 		void on_imgui_render(raytrail::systems::RaytracerSystem& raytracer,
 			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform,
-			bool& show_3d_view);
+			bool& show_trail_view);
 
 		// While picking, a click in the viewport picks a pixel or a point
 		// (instead of setting the depth-of-field focus).
@@ -51,7 +52,7 @@ namespace editor {
 		void draw_overlay(ImDrawList* draw_list, ImVec2 origin, ImVec2 size,
 			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) const;
 
-		// What the panel draws this frame, in the world (the 3D view draws it too).
+		// What the panel draws this frame, in the world (the Trail View draws it too).
 		const PathOverlay& overlay() const { return m_Overlay; }
 		// Draws an overlay seen through `projection`: its lines (unless a view
 		// draws them itself), dots, labels and numbered vertices.
@@ -59,6 +60,25 @@ namespace editor {
 
 		// Forgets the pixel or point (Render mode ended).
 		void clear();
+
+		// What the animation's tracks drive: how far the playback has gone
+		// through the path (0: nothing of it yet, 1: all of it) and how many
+		// samples are drawn faint. A progress set now applies once this
+		// frame's paths are traced, as their number of steps may change.
+		float playback_progress() const;
+		void set_playback_progress(float progress) { m_ProgressRequest = std::clamp(progress, 0.0f, 1.0f); }
+		int sample_count() const { return m_SampleCount; }
+		void set_sample_count(int count) { m_SampleCount = std::clamp(count, 4, 128); }
+		// Traces the paths and builds what to draw outside the UI frame (the
+		// frames of an exported animation).
+		void refresh(raytrail::systems::RaytracerSystem& raytracer,
+			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform);
+		// While an exported animation draws its frames, a playing playback moves
+		// on by their time (advance_playback, after each one), not the screen's:
+		// a frame takes as long to render as it takes, and the video still plays
+		// the path at its pace.
+		void set_export_clock(bool on) { m_ExportClock = on; }
+		void advance_playback(float dt) { m_Playback.update(dt, static_cast<int>(m_Steps.size())); }
 
 	private:
 		// What the paths start from: a pixel (each sample through its own spot
@@ -75,7 +95,7 @@ namespace editor {
 		// Inspects the point a path's ray reached (the button on a vertex).
 		void inspect_point(const raytrail::raytracing::Ray& ray);
 		// The window's contents.
-		void draw_panel(const raytrail::systems::RaytracerSystem& raytracer, bool& show_3d_view);
+		void draw_panel(const raytrail::systems::RaytracerSystem& raytracer, bool& show_trail_view);
 		void draw_playback();
 		void draw_samples(const raytrail::systems::RaytracerSystem& raytracer);
 		void draw_vertex(const raytrail::raytracing::PathVertex& v, int index, bool last, const ImVec4& title_colour);
@@ -83,6 +103,8 @@ namespace editor {
 		std::string step_caption(int step) const;
 		// What to draw this frame (m_Overlay), seen from the render camera's eye.
 		void build_overlay(const Vector3& eye);
+		// Moves the playback where the animation asked, now that the paths are traced.
+		void apply_progress_request();
 
 		Pick m_Picking = Pick::None;
 		Mode m_Mode = Mode::Pixel;
@@ -104,7 +126,10 @@ namespace editor {
 		PathPlayback m_Playback;
 		std::vector<PathStep> m_Steps;
 		bool m_Played = false;         // the playback was used on this pixel
+		float m_ProgressRequest = -1.0f; // a progress the animation asked for (-1: none)
+		bool m_ExportClock = false;    // an export moves the playback on, not the screen's clock
 		PathOverlay m_Overlay;         // what the views draw this frame
+		uint32_t m_PickId = 0;         // changes with every new pixel or point
 
 		// The paths of the first samples, drawn faint, and what they estimate.
 		bool m_ShowSamples = true;

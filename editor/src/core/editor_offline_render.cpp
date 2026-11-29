@@ -57,6 +57,7 @@ namespace editor {
 	void EditorApp::load_animation_sidecar() {
 		m_Animation = {};
 		m_AnimationPanel.stop_preview();
+		m_TrailViewPanel.set_on_keys(true); // a new animation's Trail View keys move its camera
 		if (m_CurrentScenePath.empty()) return;
 
 		std::ifstream ifs(raytrail::fs::resolve_if_virtual(anim_sidecar_path()));
@@ -108,14 +109,25 @@ namespace editor {
 		m_ExportSavedAccumulate = m_Raytracer.accumulate;
 		m_ExportSavedBounces = m_Raytracer.max_bounces;
 
-		m_Raytracer.resize(m_Raytracer.export_width, m_Raytracer.export_height);
 		m_Raytracer.accumulate = true;
-		m_Raytracer.preview_samples = m_Raytracer.export_samples;
-		m_Raytracer.max_bounces = m_Raytracer.export_bounces;
+		if (m_AnimTrailView) {
+			// The Trail View rasterizes the scene at the export size; the path
+			// tracer keeps the viewport's resolution (the picked pixel stays the
+			// same pixel) and only renders the image on the render camera's plane.
+			m_TrailImageSamples = std::clamp(m_TrailImageSamples, 1, 256);
+			m_Raytracer.preview_samples = m_TrailImageSamples;
+		} else {
+			m_Raytracer.resize(m_Raytracer.export_width, m_Raytracer.export_height);
+			m_Raytracer.preview_samples = m_Raytracer.export_samples;
+			m_Raytracer.max_bounces = m_Raytracer.export_bounces;
+		}
 
-		float dur = m_Animation.duration();
+		// As many frames as the animation lasts at its speed.
+		float dur = m_Animation.play_duration();
 		m_AnimTotalFrames = dur > 0.0f ? (int)std::ceil(dur * (float)m_AnimFps) + 1 : 1;
 		m_AnimRenderFrame = 0;
+		// The path's playback moves on frame by frame, not with the screen.
+		m_PathInspectorPanel.set_export_clock(m_AnimTrailView);
 
 		// Put the playhead on frame 0 and start accumulating.
 		apply_animation_at(0.0f);
@@ -124,11 +136,22 @@ namespace editor {
 		m_IsRenderingAnim = true; // routes progress UI to the animation popup
 	}
 
+	InspectorTargets EditorApp::inspector_targets() {
+		InspectorTargets targets;
+		// Rendering the Trail View drives it, whatever panels are open.
+		if (m_IsRenderingAnim && m_AnimTrailView) return { &m_PathInspectorPanel, &m_TrailViewPanel };
+		if (m_SceneState != SceneState::Render || !m_PanelsRender.path_inspector) return targets;
+		targets.inspector = &m_PathInspectorPanel;
+		if (m_PanelsRender.trail_view) targets.trail = &m_TrailViewPanel;
+		return targets;
+	}
+
 	void EditorApp::apply_animation_at(float t) {
 		if (!m_Animation.keys.empty())
 			apply_keyframe(m_Animation.evaluate(t), m_EditorCameraTransform, m_EditorCamera, m_Raytracer);
 		if (!m_Animation.env_keys.empty())
 			apply_environment(m_Animation.evaluate_env(t), m_Raytracer);
+		apply_inspector_tracks(m_Animation, t, inspector_targets());
 
 		if (m_Animation.entity_tracks.empty()) {
 			m_Raytracer.reset_accumulation();
@@ -298,26 +321,55 @@ namespace editor {
 		ImGui::SetNextWindowSize(ImVec2(480.0f * s, 0.0f));
 		if (ImGui::BeginPopupModal("Render Animation", &m_ShowAnimRenderModal, ImGuiWindowFlags_NoResize)) {
 			ImGui::PushTextWrapPos(0.0f);
-			dim_text("Renders every frame of the timeline with the path tracer, as numbered PNGs.");
+			dim_text(m_AnimTrailView
+				? "Renders every frame of the timeline in the Trail View (the scene rasterized, with the inspected paths in 3D), as numbered PNGs."
+				: "Renders every frame of the timeline with the path tracer, as numbered PNGs.");
 			ImGui::PopTextWrapPos();
 			ImGui::Spacing();
 
 			if (begin_properties("##AnimProps")) {
+				property("Render", "What each frame shows: the path-traced image, or the Trail View with the Path Inspector's paths.");
+				int output = m_AnimTrailView ? 1 : 0;
+				const char* outputs[] = { "Path-traced image", "Trail View (paths in 3D)" };
+				if (ImGui::Combo("##AnimOutput", &output, outputs, IM_ARRAYSIZE(outputs))) m_AnimTrailView = output == 1;
 				resolution_rows();
-				property("Samples / Frame");
-				ImGui::InputInt("##Samples", &m_Raytracer.export_samples);
-				property("Max Bounces");
-				ImGui::InputInt("##Bounces", &m_Raytracer.export_bounces);
+				if (m_AnimTrailView) {
+					property("Image Samples", "Path-traced samples per frame for the image on the render camera's plane.");
+					ImGui::InputInt("##TrailSamples", &m_TrailImageSamples);
+					// The frames' camera is the Trail View's, moved by what moves it
+					// there (its toolbar sets the same).
+					property("Camera", "What moves the Trail View's camera through the frames: its keys on the timeline's "
+						"Trail View track, the ray a playback is on, or nothing (it stays where the Trail View has it).");
+					const bool has_keys = !m_Animation.trail_keys.empty();
+					const int camera_mode = has_keys && m_TrailViewPanel.on_keys() ? 0 : m_TrailViewPanel.following() ? 1 : 2;
+					const char* camera_modes[] = { "Its keys (Trail View track)", "Following the ray", "Held where it is now" };
+					if (ImGui::BeginCombo("##TrailCamera", camera_modes[camera_mode])) {
+						for (int i = 0; i < IM_ARRAYSIZE(camera_modes); ++i) {
+							const ImGuiSelectableFlags flags = i == 0 && !has_keys ? ImGuiSelectableFlags_Disabled : 0;
+							if (ImGui::Selectable(camera_modes[i], i == camera_mode, flags)) {
+								m_TrailViewPanel.set_on_keys(i == 0);
+								m_TrailViewPanel.set_following(i == 1);
+							}
+						}
+						ImGui::EndCombo();
+					}
+				} else {
+					property("Samples / Frame");
+					ImGui::InputInt("##Samples", &m_Raytracer.export_samples);
+					property("Max Bounces");
+					ImGui::InputInt("##Bounces", &m_Raytracer.export_bounces);
+				}
 				property("Frame Rate");
 				ImGui::InputInt("##Fps", &m_AnimFps);
 				end_properties();
 			}
 
 			int show_fps = std::max(1, m_AnimFps);
-			int frames = (int)std::ceil(m_Animation.duration() * (float)show_fps) + 1;
+			int frames = (int)std::ceil(m_Animation.play_duration() * (float)show_fps) + 1;
 			ImGui::Spacing();
 			ImGui::PushFont(nullptr, kFontSizeSmall);
-			ImGui::TextColored(col::text_dim, "%.2f s  ->  %d frames at %d fps", m_Animation.duration(), frames, show_fps);
+			ImGui::TextColored(col::text_dim, "%.2f s at speed %.2gx  ->  %d frames at %d fps", m_Animation.play_duration(),
+				m_Animation.speed, frames, show_fps);
 			ImGui::TextColored(col::text_faint, "Output: renders/anim_<timestamp>/frame_0001.png ...");
 			ImGui::TextColored(col::text_faint, "Join: ffmpeg -framerate %d -i frame_%%04d.png -c:v libx264 -pix_fmt yuv420p out.mp4", show_fps);
 			ImGui::PopFont();
@@ -406,6 +458,7 @@ namespace editor {
 				m_Raytracer.preview_samples = m_ExportSavedPreviewSamples;
 				m_Raytracer.accumulate = m_ExportSavedAccumulate;
 				m_Raytracer.max_bounces = m_ExportSavedBounces;
+				m_PathInspectorPanel.set_export_clock(false);
 				m_IsRenderingAnim = false;
 				m_IsExporting = false;
 			};
@@ -419,31 +472,46 @@ namespace editor {
 			float frame_prog = m_AnimTotalFrames > 0 ? (float)m_AnimRenderFrame / (float)m_AnimTotalFrames : 0.0f;
 			char frame_overlay[64];
 			snprintf(frame_overlay, sizeof(frame_overlay), "Frame %d / %d  (t = %.2f s)", m_AnimRenderFrame + 1, m_AnimTotalFrames,
-				std::min((float)m_AnimRenderFrame / fps, m_Animation.duration()));
+				std::min((float)m_AnimRenderFrame / fps * m_Animation.speed, m_Animation.duration()));
 			ImGui::ProgressBar(frame_prog, ImVec2(360.0f * ui::ui_scale(), 0.0f), frame_overlay);
 
+			const int target_samples = std::max(1, m_AnimTrailView ? m_TrailImageSamples : m_Raytracer.export_samples);
 			int done_samples = m_Raytracer.get_sample_count();
-			float sample_prog = (float)done_samples / (float)m_Raytracer.export_samples;
+			float sample_prog = (float)done_samples / (float)target_samples;
 			if (sample_prog > 1.0f) sample_prog = 1.0f;
 			char sample_overlay[64];
-			snprintf(sample_overlay, sizeof(sample_overlay), "%d / %d samples", done_samples, m_Raytracer.export_samples);
+			snprintf(sample_overlay, sizeof(sample_overlay), "%d / %d samples", done_samples, target_samples);
 			ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ui::col::alpha(ui::col::accent, 0.55f));
 			ImGui::ProgressBar(sample_prog, ImVec2(360.0f * ui::ui_scale(), 0.0f), sample_overlay);
 			ImGui::PopStyleColor();
 
 			// Same adaptive pacing as the PNG export: constant work per UI frame.
-			long long px = (long long)m_Raytracer.export_width * (long long)m_Raytracer.export_height;
+			// The Trail View renders the image on its render camera's plane
+			// first, then the frame itself in one go.
+			const int frame_samples = m_AnimTrailView ? m_TrailImageSamples : m_Raytracer.export_samples;
+			long long px = m_AnimTrailView ? (long long)m_Raytracer.get_width() * (long long)m_Raytracer.get_height()
+				: (long long)m_Raytracer.export_width * (long long)m_Raytracer.export_height;
 			int spf = (int)std::clamp(4'000'000LL / std::max(1LL, px), 1LL, 10LL);
 			for (int i = 0; i < spf
-				&& m_Raytracer.get_sample_count() < m_Raytracer.export_samples; ++i) {
+				&& m_Raytracer.get_sample_count() < frame_samples; ++i) {
 				m_Raytracer.on_update(raytrail::get_registry(), m_EditorCamera, m_EditorCameraTransform);
 			}
 
 			// Frame converged -> save it, move the playhead to the next frame.
-			if (m_Raytracer.get_sample_count() >= m_Raytracer.export_samples) {
+			if (m_Raytracer.get_sample_count() >= frame_samples) {
 				char frame_name[64];
 				snprintf(frame_name, sizeof(frame_name), "frame_%04d.png", m_AnimRenderFrame + 1);
-				if (!m_Raytracer.export_to_png((std::filesystem::path(m_AnimOutDir) / frame_name).string())) {
+				const std::string frame_path = (std::filesystem::path(m_AnimOutDir) / frame_name).string();
+				bool saved = false;
+				if (m_AnimTrailView) {
+					m_PathInspectorPanel.refresh(m_Raytracer, m_EditorCamera, m_EditorCameraTransform);
+					saved = m_TrailViewPanel.export_frame(m_PathInspectorPanel, m_Raytracer, m_EditorCamera, m_EditorCameraTransform,
+						m_Raytracer.export_width, m_Raytracer.export_height, 1.0f / fps, frame_path);
+					m_PathInspectorPanel.advance_playback(1.0f / fps); // to where the next frame finds it
+				} else {
+					saved = m_Raytracer.export_to_png(frame_path);
+				}
+				if (!saved) {
 					// Frames can't be written (folder gone, disk full): stop rather
 					// than render the rest for nothing.
 					raytrail::logger::error("Animation render stopped: frame " + std::to_string(m_AnimRenderFrame + 1)
@@ -459,7 +527,7 @@ namespace editor {
 					finish_anim();
 					ImGui::CloseCurrentPopup();
 				} else {
-					float t = std::min((float)m_AnimRenderFrame / fps, m_Animation.duration());
+					float t = std::min((float)m_AnimRenderFrame / fps * m_Animation.speed, m_Animation.duration());
 					apply_animation_at(t);
 				}
 			}

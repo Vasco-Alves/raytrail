@@ -84,7 +84,7 @@ namespace editor {
 		}
 
 		// A window has the keyboard focus: the Scene View after a click in it
-		// (such as the one that picks a pixel), or the 3D view.
+		// (such as the one that picks a pixel), or the Trail View.
 		bool window_focused(const char* name) {
 			const ImGuiWindow* window = ImGui::FindWindowByName(name);
 			const ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
@@ -187,6 +187,7 @@ namespace editor {
 			m_V = v;
 			m_HasPick = true;
 			m_Mode = Mode::Pixel;
+			++m_PickId;
 		}
 		m_Hovered = -1;
 	}
@@ -197,6 +198,7 @@ namespace editor {
 		m_PointPending = false;
 		m_Mode = Mode::Point;
 		++m_PointId;
+		++m_PickId;
 		m_Hovered = -1;
 	}
 
@@ -292,23 +294,43 @@ namespace editor {
 
 	void PathInspectorPanel::on_imgui_render(raytrail::systems::RaytracerSystem& raytracer,
 		const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform,
-		bool& show_3d_view) {
+		bool& show_trail_view) {
 		// Before the window: the viewport draws the paths even while this tab is hidden.
 		update_paths(raytracer, camera, cam_transform);
+		apply_progress_request();
 		const int steps = static_cast<int>(m_Steps.size());
-		m_Playback.update(ImGui::GetIO().DeltaTime, steps);
+		if (!m_ExportClock) m_Playback.update(ImGui::GetIO().DeltaTime, steps);
 		const bool point = m_Mode == Mode::Point;
 
 		// Open as a tab next to the Raytracer Settings the first time.
 		if (ImGuiWindow* settings = ImGui::FindWindowByName("Raytracer Settings"); settings && settings->DockId)
 			ImGui::SetNextWindowDockID(settings->DockId, ImGuiCond_FirstUseEver);
 		const bool visible = ImGui::Begin("Path Inspector");
-		if (visible) draw_panel(raytracer, show_3d_view);
+		if (visible) draw_panel(raytracer, show_trail_view);
 		ImGui::End();
 
 		// What the views draw this frame, now that the list has said which
 		// vertex the mouse is over (none while the panel is hidden).
 		if (!visible) m_Hovered = -1;
+		build_overlay(cam_transform.world_position());
+	}
+
+	float PathInspectorPanel::playback_progress() const {
+		const int steps = static_cast<int>(m_Steps.size());
+		return steps > 0 ? m_Playback.position(steps) / static_cast<float>(steps) : 1.0f;
+	}
+
+	void PathInspectorPanel::apply_progress_request() {
+		if (m_ProgressRequest < 0.0f) return;
+		const int steps = static_cast<int>(m_Steps.size());
+		m_Playback.seek(m_ProgressRequest * static_cast<float>(steps), steps);
+		m_ProgressRequest = -1.0f;
+	}
+
+	void PathInspectorPanel::refresh(raytrail::systems::RaytracerSystem& raytracer,
+		const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) {
+		update_paths(raytracer, camera, cam_transform);
+		apply_progress_request();
 		build_overlay(cam_transform.world_position());
 	}
 
@@ -324,13 +346,14 @@ namespace editor {
 		m_Overlay = build_path_overlay(in);
 		m_Overlay.pixel = m_Mode == Mode::Pixel && !m_Record.empty();
 		m_Overlay.uv = { m_U, m_V };
+		m_Overlay.pick = m_PickId;
 	}
 
-	void PathInspectorPanel::draw_panel(const raytrail::systems::RaytracerSystem& raytracer, bool& show_3d_view) {
+	void PathInspectorPanel::draw_panel(const raytrail::systems::RaytracerSystem& raytracer, bool& show_trail_view) {
 		const int steps = static_cast<int>(m_Steps.size());
 		const bool point = m_Mode == Mode::Point;
 
-		// Pick a pixel or a point (the next click in the view does), and the 3D view.
+		// Pick a pixel or a point (the next click in the view does), and the Trail View.
 		const float cube = ImGui::GetFrameHeight();
 		const float spacing = ImGui::GetStyle().ItemSpacing.x;
 		const float half = (ImGui::GetContentRegionAvail().x - cube - spacing * 2.0f) * 0.5f;
@@ -348,8 +371,8 @@ namespace editor {
 			: "Clicks in the view will pick a point of the world: the paths that leave it show the shape of its lobe, "
 			"and their mean is the light it sends back, estimated by Monte Carlo.");
 		ImGui::SameLine();
-		if (ui::icon_button(ICON_FA_CUBE, show_3d_view, cube)) show_3d_view = !show_3d_view;
-		ui::tooltip(show_3d_view ? "Close the 3D view" : "3D view: the scene from a camera of its own, with the paths in 3D "
+		if (ui::icon_button(ICON_FA_CUBE, show_trail_view, cube)) show_trail_view = !show_trail_view;
+		ui::tooltip(show_trail_view ? "Close the Trail View" : "Trail View: the scene from a camera of its own, with the paths in 3D "
 			"and the render camera's image on its image plane.");
 
 		if (m_Record.empty()) {
@@ -364,9 +387,9 @@ namespace editor {
 			return;
 		}
 
-		// The playback's keys, while this panel, the view or the 3D view has
+		// The playback's keys, while this panel, the view or the Trail View has
 		// the focus (not while flying the camera, nor typing).
-		if ((ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || window_focused("Scene View") || window_focused("3D View"))
+		if ((ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || window_focused("Scene View") || window_focused("Trail View"))
 			&& !ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
 			if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) { m_Playback.prev(steps); m_Played = true; }
 			if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) { m_Playback.next(steps); m_Played = true; }

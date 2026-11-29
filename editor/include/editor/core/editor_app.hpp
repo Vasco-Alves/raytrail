@@ -17,7 +17,7 @@
 #include "editor/panels/console_panel.hpp"
 #include "editor/panels/viewport_panel.hpp"
 #include "editor/panels/path_inspector_panel.hpp"
-#include "editor/panels/ray_view_panel.hpp"
+#include "editor/panels/trail_view_panel.hpp"
 #include "editor/panels/project_hub_panel.hpp"
 #include "editor/panels/animation_panel.hpp"
 
@@ -117,6 +117,9 @@ namespace editor {
 		// Moves camera + entity tracks to time t and restarts accumulation
 		// (with a transform + BVH/SSBO rebuild when entity tracks exist).
 		void apply_animation_at(float t);
+		// What the animation's path inspector tracks drive: the Path Inspector
+		// and the Trail View, when they are open (Render mode).
+		InspectorTargets inspector_targets();
 
 		// --- Scene Management ---
 		void new_scene();
@@ -216,7 +219,7 @@ namespace editor {
 			bool animation = true;
 			bool raytracer_settings = true; // only drawn in Render mode anyway
 			bool path_inspector = true;     // Render mode only
-			bool ray_view = false;          // the path inspector's 3D view (Render mode)
+			bool trail_view = false;        // the path inspector's Trail View (Render mode)
 		};
 		PanelSet m_PanelsEdit{ .hierarchy = true, .inspector = true, .browser = true,
 							   .console = true, .animation = false, .raytracer_settings = true };
@@ -229,6 +232,8 @@ namespace editor {
 		AnimationPanel m_AnimationPanel;
 		bool m_ShowAnimRenderModal = false;
 		bool m_IsRenderingAnim = false; // drives the frame loop in draw_modals
+		bool m_AnimTrailView = false;   // render the Trail View (rasterized), not the path-traced image
+		int  m_TrailImageSamples = 4;   // path-traced samples per frame for the image on its render camera
 		int  m_AnimFps = 30;
 		int  m_AnimRenderFrame = 0;
 		int  m_AnimTotalFrames = 0;
@@ -281,7 +286,7 @@ namespace editor {
 		ConsolePanel m_ConsolePanel;
 		ViewportPanel m_ViewportPanel;
 		PathInspectorPanel m_PathInspectorPanel; // Render mode: a pixel's path, ray by ray
-		RayViewPanel m_RayViewPanel;             // its paths in 3D, from a camera of their own
+		TrailViewPanel m_TrailViewPanel;             // its paths in 3D, from a camera of their own
 		ProjectHubPanel m_HubPanel;
 
 		// --- Layout ---

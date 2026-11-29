@@ -177,7 +177,7 @@ namespace editor {
 		raytrail::physics::shutdown();
 		raytrail::render::shutdown();
 		m_ViewportPanel.on_shutdown();
-		m_RayViewPanel.shutdown();
+		m_TrailViewPanel.shutdown();
 		rlImGuiShutdown();
 	}
 
@@ -301,7 +301,7 @@ namespace editor {
 		if (!m_IsExporting) {
 			m_AnimationPanel.update_preview(dt, m_Animation,
 				m_EditorCameraTransform, m_EditorCamera, m_Raytracer,
-				m_SceneState == SceneState::Render);
+				m_SceneState == SceneState::Render, inspector_targets());
 		}
 
 		// OS-Level File Dropping
@@ -431,10 +431,10 @@ namespace editor {
 			(m_SceneState == SceneState::Play && m_RaytracePlayMode);
 		if (!rt_view) draw_raster_view(view_t, view_c);
 
-		// The path inspector's 3D view, rasterized like the viewport and before
+		// The path inspector's Trail View, rasterized like the viewport and before
 		// the UI (in Render mode the rasterizer has nothing else to draw).
-		if (m_SceneState == SceneState::Render && !m_IsExporting && active_panels().path_inspector && active_panels().ray_view)
-			m_RayViewPanel.render(m_PathInspectorPanel, m_Raytracer, m_EditorCamera, m_EditorCameraTransform);
+		if (m_SceneState == SceneState::Render && !m_IsExporting && active_panels().path_inspector && active_panels().trail_view)
+			m_TrailViewPanel.render(m_PathInspectorPanel, m_Raytracer, m_EditorCamera, m_EditorCameraTransform);
 
 		// 2. Render the UI
 		ClearBackground(BLACK);
@@ -499,7 +499,8 @@ namespace editor {
 				selected_entity,
 				m_SceneState == SceneState::Render,
 				m_CommandHistory,
-				[this]() { m_ShowAnimRenderModal = true; });
+				[this]() { m_ShowAnimRenderModal = true; },
+				inspector_targets());
 		}
 
 		int active_gizmo = (m_SceneState == SceneState::Edit) ? m_GizmoType : -1;
@@ -509,9 +510,9 @@ namespace editor {
 		bool show_rt_view = is_rendering || (m_SceneState == SceneState::Play && m_RaytracePlayMode);
 
 		if (is_rendering && panels.path_inspector) {
-			const bool had_3d_view = panels.ray_view;
-			m_PathInspectorPanel.on_imgui_render(m_Raytracer, m_EditorCamera, m_EditorCameraTransform, panels.ray_view);
-			if (panels.ray_view != had_3d_view) save_engine_config();
+			const bool had_trail_view = panels.trail_view;
+			m_PathInspectorPanel.on_imgui_render(m_Raytracer, m_EditorCamera, m_EditorCameraTransform, panels.trail_view);
+			if (panels.trail_view != had_trail_view) save_engine_config();
 		}
 
 		m_ViewportPanel.on_imgui_render(
@@ -528,12 +529,13 @@ namespace editor {
 			is_rendering && panels.path_inspector ? &m_PathInspectorPanel : nullptr
 		);
 
-		// The path inspector's 3D view (its image was drawn before the UI).
-		if (is_rendering && panels.path_inspector && panels.ray_view) {
+		// The path inspector's Trail View (its image was drawn before the UI).
+		if (is_rendering && panels.path_inspector && panels.trail_view) {
 			bool open = true;
-			m_RayViewPanel.on_imgui_render(m_PathInspectorPanel, m_EditorCamera, m_EditorCameraTransform, open);
+			m_TrailViewPanel.on_imgui_render(m_PathInspectorPanel, m_EditorCamera, m_EditorCameraTransform,
+				!m_Animation.trail_keys.empty(), open);
 			if (!open) {
-				panels.ray_view = false;
+				panels.trail_view = false;
 				save_engine_config();
 			}
 		}
@@ -1035,7 +1037,7 @@ namespace editor {
 				{"hierarchy", p.hierarchy}, {"inspector", p.inspector},
 				{"browser", p.browser}, {"console", p.console},
 				{"animation", p.animation}, {"raytracer_settings", p.raytracer_settings},
-				{"path_inspector", p.path_inspector}, {"ray_view", p.ray_view}
+				{"path_inspector", p.path_inspector}, {"trail_view", p.trail_view}
 			};
 			};
 		pj["panels_edit"] = write_panels(m_PanelsEdit);
@@ -1366,7 +1368,7 @@ namespace editor {
 						p.animation = pj.value("animation", p.animation);
 						p.raytracer_settings = pj.value("raytracer_settings", p.raytracer_settings);
 						p.path_inspector = pj.value("path_inspector", p.path_inspector);
-						p.ray_view = pj.value("ray_view", p.ray_view);
+						p.trail_view = pj.value("trail_view", p.trail_view);
 						};
 					if (dj.contains("panels_edit"))   read_defaults(m_PanelsEdit, dj["panels_edit"]);
 					if (dj.contains("panels_render")) read_defaults(m_PanelsRender, dj["panels_render"]);
@@ -1399,7 +1401,7 @@ namespace editor {
 					p.animation = pj.value("animation", p.animation);
 					p.raytracer_settings = pj.value("raytracer_settings", p.raytracer_settings);
 					p.path_inspector = pj.value("path_inspector", p.path_inspector);
-					p.ray_view = pj.value("ray_view", p.ray_view);
+					p.trail_view = pj.value("trail_view", p.trail_view);
 					};
 				if (j.contains("panels_edit"))   read_panels(m_PanelsEdit, j["panels_edit"]);
 				if (j.contains("panels_render")) read_panels(m_PanelsRender, j["panels_render"]);
@@ -1427,7 +1429,7 @@ namespace editor {
 				{"hierarchy", p.hierarchy}, {"inspector", p.inspector},
 				{"browser", p.browser}, {"console", p.console},
 				{"animation", p.animation}, {"raytracer_settings", p.raytracer_settings},
-				{"path_inspector", p.path_inspector}, {"ray_view", p.ray_view}
+				{"path_inspector", p.path_inspector}, {"trail_view", p.trail_view}
 			};
 			};
 		j["panels_edit"] = write_panels(m_PanelsEdit);
@@ -1580,7 +1582,7 @@ namespace editor {
 				if (m_SceneState == SceneState::Render) {
 					changed |= ImGui::MenuItem("Raytracer Settings", nullptr, &p.raytracer_settings);
 					changed |= ImGui::MenuItem("Path Inspector", nullptr, &p.path_inspector);
-					changed |= ImGui::MenuItem("3D View", nullptr, &p.ray_view);
+					changed |= ImGui::MenuItem("Trail View", nullptr, &p.trail_view);
 				}
 				if (changed) save_engine_config();
 

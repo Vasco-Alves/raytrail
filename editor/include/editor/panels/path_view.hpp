@@ -152,6 +152,13 @@ namespace editor {
 			m_End = false;
 			m_Position = 0.0f;
 		}
+		// Shows `position` steps, whole or not, without playing: a timeline
+		// moving the playback (0 shows nothing yet, `steps` the whole path).
+		void seek(float position, int steps) {
+			m_Playing = false;
+			m_End = position >= static_cast<float>(steps);
+			m_Position = std::clamp(position, 0.0f, static_cast<float>(std::max(0, steps)));
+		}
 
 		// Moves the clock on while playing; at the end it stops on the whole path.
 		void update(float dt, int steps) {
@@ -292,7 +299,7 @@ namespace editor {
 	// What the path inspector draws, in the world, for one frame: the rays as
 	// far as the playback has revealed them, the dots and the numbered
 	// vertices. Built once, then drawn by each view: over the image from the
-	// render camera, or in the 3D view from a camera of its own.
+	// render camera, or in the Trail View from a camera of its own.
 	struct PathOverlay {
 		struct Line { Vector3 a, b; ::Color colour; float width; }; // width in pixels, before the UI scale
 		struct Dot { Vector3 p; ::Color colour; float radius; };
@@ -305,6 +312,11 @@ namespace editor {
 		std::vector<Vector3> vertices; // where the path lands, however much of it shows: what a view frames
 		bool pixel = false;          // a pixel is picked, at `uv` of the image (0..1)
 		Vector2 uv{};
+		uint32_t pick = 0;           // changes with every new pixel or point picked
+		// While the path plays back: the ray of the step on screen, from its
+		// start to as far as it has grown (for a camera following it).
+		bool focused = false;
+		Vector3 focus_from{}, focus_to{};
 		bool empty() const { return lines.empty() && markers.empty(); }
 	};
 
@@ -414,6 +426,18 @@ namespace editor {
 		for (const PathVertex& v : rec.vertices)
 			if (v.hit != PathVertex::Hit::Sky) o.vertices.push_back(v.position);
 
+		// The ray of the step on screen while playing back: the one growing in,
+		// or, at a vertex's shadow rays, the ray that reached it.
+		if (playing_back && current >= 0) {
+			const PathStep& st = steps[current];
+			const PathVertex& v = rec.vertices[st.vertex];
+			const bool growing = st.kind == PathStep::Kind::Ray;
+			o.focused = true;
+			o.focus_from = v.ray_origin;
+			o.focus_to = growing ? revealed_end(v.ray_origin, ray_end(v), v.hit == PathVertex::Hit::Sky, playback.reveal(current, n), in.eye)
+				: ray_end(v);
+		}
+
 		// The vertices the path has reached, numbered.
 		for (size_t i = 0; i < rec.vertices.size(); ++i) {
 			if (playback.reveal(ray_step[i], n) < 1.0f) break;
@@ -422,6 +446,61 @@ namespace editor {
 			const int vi = static_cast<int>(i);
 			o.markers.push_back({ v.position, vi + 1, vi == in.hovered || vi == on_vertex });
 		}
+		return o;
+	}
+
+	// ---- The Trail View's camera ----
+
+	// A camera orbiting a target: from `yaw` around the vertical (0 sits on the
+	// +z side of the target) and `pitch` above the horizon, in radians, and
+	// `distance` away. The Trail View's camera, and what its animation track keys.
+	struct OrbitCamera {
+		Vector3 target{};
+		float yaw = 0.8f, pitch = 0.5f, distance = 12.0f;
+		Vector3 eye() const {
+			const float cp = std::cos(pitch);
+			return Vector3Add(target, Vector3Scale({ cp * std::sin(yaw), std::sin(pitch), cp * std::cos(yaw) }, distance));
+		}
+	};
+
+	// The angle from a to b the short way round, in (-pi, pi].
+	inline float angle_delta(float a, float b) {
+		float d = std::fmod(b - a, 2.0f * PI);
+		if (d > PI) d -= 2.0f * PI;
+		else if (d <= -PI) d += 2.0f * PI;
+		return d;
+	}
+
+	// u of the way (0..1) from one orbit to another: the target along a line,
+	// the yaw the short way round, the distance by ratio (a zoom from 1 to
+	// 100 passes 10 halfway, as it looks).
+	inline OrbitCamera blend_orbit(const OrbitCamera& a, const OrbitCamera& b, float u) {
+		OrbitCamera o;
+		o.target = Vector3Lerp(a.target, b.target, u);
+		o.yaw = a.yaw + angle_delta(a.yaw, b.yaw) * u;
+		o.pitch = a.pitch + (b.pitch - a.pitch) * u;
+		const float da = std::max(a.distance, 1e-3f), db = std::max(b.distance, 1e-3f);
+		o.distance = da * std::pow(db / da, u);
+		return o;
+	}
+
+	// Where the Trail View's camera goes to follow a ray from `from` to `to`
+	// (the part of it grown so far): onto the ray's last stretch, from the side
+	// and a little above and behind, far enough to see it. A ray off to the
+	// sky is followed for its first few units.
+	inline OrbitCamera follow_camera(const Vector3& from, const Vector3& to) {
+		const Vector3 d = Vector3Subtract(to, from);
+		const float length = Vector3Length(d);
+		const Vector3 dir = length > 1e-5f ? Vector3Scale(d, 1.0f / length) : Vector3{ 0.0f, 0.0f, -1.0f };
+		Vector3 side = Vector3CrossProduct(dir, { 0.0f, 1.0f, 0.0f });
+		side = Vector3Length(side) > 1e-3f ? Vector3Normalize(side) : Vector3{ 1.0f, 0.0f, 0.0f };
+		const float seen = std::min(length, 6.0f);
+		const Vector3 view = Vector3Normalize(Vector3Add(Vector3Add(Vector3Scale(side, 0.9f), { 0.0f, 0.45f, 0.0f }), Vector3Scale(dir, -0.3f)));
+		OrbitCamera o;
+		o.target = Vector3Add(from, Vector3Scale(dir, seen * 0.6f));
+		o.distance = std::max(1.5f, 1.3f * seen);
+		o.pitch = std::asin(std::clamp(view.y, -0.99f, 0.99f));
+		o.yaw = std::atan2(view.x, view.z);
 		return o;
 	}
 

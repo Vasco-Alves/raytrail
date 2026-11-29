@@ -8,6 +8,22 @@
 
 namespace editor {
 
+	class PathInspectorPanel;
+	class TrailViewPanel;
+
+	// What the animation drives in the path inspector (Render mode): the Trail
+	// View's camera, how far the inspected path has played back and how many
+	// of its samples show. Null when there is nothing to drive (out of Render
+	// mode, the Path Inspector closed).
+	struct InspectorTargets {
+		PathInspectorPanel* inspector = nullptr;
+		TrailViewPanel* trail = nullptr;
+	};
+
+	// Applies the path inspector's tracks at time t to the targets there are
+	// (the Trail View's camera only while it's on its keys).
+	void apply_inspector_tracks(const SceneAnimation& anim, float t, const InspectorTargets& targets);
+
 	// Timeline panel: a visual track view of the animation. The ruler scrubs the
 	// playhead, keyframes are draggable diamonds (click to select, right-click for
 	// options, double-click to jump), keys are captured AT the playhead from the
@@ -23,28 +39,34 @@ namespace editor {
 			raytrail::Entity selected_entity,
 			bool in_render_mode,
 			editor::CommandHistory& history,
-			const std::function<void()>& request_render);
+			const std::function<void()>& request_render,
+			const InspectorTargets& targets);
 
-		// Advances preview playback; call once per frame with dt.
+		// Advances preview playback (at the animation's speed); call once per
+		// frame with dt. Paused, it keeps a Trail View camera that's on its keys
+		// on them, at the playhead.
 		void update_preview(float dt, SceneAnimation& anim,
 			raytrail::components::TransformComponent& cam_transform,
 			raytrail::components::CameraComponent& camera,
 			raytrail::systems::RaytracerSystem& raytracer,
-			bool in_render_mode);
+			bool in_render_mode,
+			const InspectorTargets& targets);
 
 		bool is_previewing() const { return m_Previewing; }
 		void stop_preview() { m_Previewing = false; }
 
 	private:
-		// Moves the whole animation (camera + environment + entity tracks) to t.
+		// Moves the whole animation (camera + environment + entity tracks, and
+		// the path inspector's) to t.
 		void apply(SceneAnimation& anim, float t,
 			raytrail::components::TransformComponent& cam_transform,
 			raytrail::components::CameraComponent& camera,
 			raytrail::systems::RaytracerSystem& raytracer,
-			bool in_render_mode);
+			bool in_render_mode,
+			const InspectorTargets& targets);
 
 		// --- Playback ---
-		float m_Time = 0.0f;       // playhead (seconds)
+		float m_Time = 0.0f;       // playhead (timeline seconds)
 		bool  m_Previewing = false;
 		bool  m_Loop = true;
 
@@ -55,10 +77,14 @@ namespace editor {
 		float m_Zoom = 1.0f;       // 1 = fit; Ctrl+scroll zooms, Fit resets
 
 		// --- Selection (which key is selected) ---
-		// m_SelTrack: kSelNone, kSelCamera, kSelEnv, or an entity-track index.
+		// m_SelTrack: kSelNone, a fixed track (negative ids below), or an
+		// entity-track index.
 		static constexpr int kSelNone = -2;
 		static constexpr int kSelCamera = -1;
 		static constexpr int kSelEnv = -3;
+		static constexpr int kSelTrail = -4;
+		static constexpr int kSelPlayback = -5;
+		static constexpr int kSelSamples = -6;
 		int  m_SelTrack = kSelNone;
 		int  m_SelKey = -1;
 

@@ -341,6 +341,16 @@ int main() {
 		p.restart();
 		check(p.playing() && p.current(9) == -1, "a restart plays on, from the start");
 
+		// A timeline moving the playback: whole steps or not, nothing at 0.
+		editor::PathPlayback seek;
+		seek.seek(2.5f, n);
+		check(!seek.playing() && !seek.at_end(n) && nearf(seek.position(n), 2.5f) && seek.current(n) == 2,
+			"a seek shows that much of the path");
+		seek.seek(0.0f, n);
+		check(seek.current(n) == -1 && seek.reveal(0, n) == 0.0f, "a seek to 0 shows nothing yet");
+		seek.seek(static_cast<float>(n), n);
+		check(seek.at_end(n), "a seek to the end shows the whole path");
+
 		editor::PathPlayback none;
 		none.play(0);
 		check(!none.playing() && none.current(0) == -1, "an empty path doesn't play");
@@ -401,7 +411,7 @@ int main() {
 		check(round_trip, "the ray through a point of the image lands on that point");
 	}
 
-	// The image plane the 3D view draws the render camera with, and the cut at
+	// The image plane the Trail View draws the render camera with, and the cut at
 	// the eye that keeps its rays in front of it.
 	{
 		const editor::PathProjector proj(camera, eye, { 0.0f, 0.0f }, { static_cast<float>(w), static_cast<float>(h) });
@@ -466,6 +476,9 @@ int main() {
 			check(!half.lines.empty() && near(half.lines.back().b, Vector3Lerp(v1.ray_origin, v1.position, 0.5f)),
 				"a ray growing in shows the part of it grown so far");
 			check(half.markers.size() == 1, "and the vertex it heads for isn't numbered until it arrives");
+			check(half.focused && near(half.focus_from, v1.ray_origin) && near(half.focus_to, half.lines.back().b),
+				"the ray growing in is the one a camera follows");
+			check(!whole.focused, "nothing to follow once the whole path shows");
 		}
 
 		// A point's samples share their first ray (the path draws it), and each
@@ -495,6 +508,29 @@ int main() {
 		check(lobe_dots == bounced, "a point's lobe: a dot on each sample's first bounce");
 		check(o.labels.size() == 1, "and its normal, labelled");
 		check(from_eye == 1, "the ray to the point is drawn once, with the path");
+	}
+
+	// The Trail View's camera: following a ray, blending between orbits.
+	{
+		check(nearf(editor::angle_delta(0.1f, 2.0f * PI - 0.1f), -0.2f), "the short way round goes back across 0");
+		editor::OrbitCamera a, b;
+		a.yaw = 0.2f; a.distance = 2.0f;
+		b.yaw = 0.6f; b.distance = 8.0f; b.target = { 2.0f, 0.0f, 0.0f };
+		const editor::OrbitCamera h = editor::blend_orbit(a, b, 0.5f);
+		check(nearf(h.yaw, 0.4f) && std::abs(h.distance - 4.0f) < 1e-4f && nearf(h.target.x, 1.0f), "halfway between two orbits");
+		check(std::abs(Vector3Distance(b.eye(), b.target) - b.distance) < 1e-4f, "an orbit's eye is its distance from its target");
+
+		const Vector3 from = { 0.0f, 1.0f, 0.0f }, to = { 4.0f, 1.0f, 0.0f };
+		const editor::OrbitCamera f = editor::follow_camera(from, to);
+		const Vector3 e = f.eye();
+		const Vector3 along = Vector3Normalize(Vector3Subtract(to, from));
+		const Vector3 off = Vector3Subtract(e, Vector3Add(from, Vector3Scale(along, Vector3DotProduct(Vector3Subtract(e, from), along))));
+		check(std::abs(Vector3DotProduct(Vector3Subtract(f.target, from), along) - 2.4f) < 1e-4f
+			&& Vector3Length(Vector3CrossProduct(Vector3Subtract(f.target, from), along)) < 1e-4f,
+			"a followed ray's camera aims at its last stretch, on the ray");
+		check(Vector3Length(off) > 0.5f * f.distance && e.y > from.y, "and looks at it from the side, from above");
+		const editor::OrbitCamera sky = editor::follow_camera(from, { 0.0f, 201.0f, 0.0f });
+		check(sky.distance < 10.0f, "a ray off to the sky is followed for its first stretch");
 	}
 
 	// What samples say about their mean (Monte Carlo).

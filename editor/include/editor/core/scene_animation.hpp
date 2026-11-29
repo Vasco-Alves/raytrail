@@ -15,6 +15,13 @@
 //
 // Entities are referenced by id in memory and by Tag name in the sidecar file
 // (ids are not stable across scene loads); tracks re-resolve by name on load.
+//
+// Three more tracks drive the path inspector (Render mode): the Trail View's
+// camera, how far the inspected path has played back, and how many of its
+// samples show. And the animation has a speed: 0.5 plays, previews and
+// renders it in twice the time.
+
+#include "editor/panels/path_view.hpp"
 
 #include <raylib.h>
 #include <nlohmann/json.hpp>
@@ -78,6 +85,50 @@ namespace editor {
 		raytracer.sky_horizon_color = k.sky_horizon;
 		raytracer.sky_zenith_color = k.sky_zenith;
 		raytracer.sky_intensity = k.sky_intensity;
+	}
+
+	// =========================================================================
+	// PATH INSPECTOR TRACKS: captured from the live panels, as camera keys are
+	// from the live camera.
+	// =========================================================================
+	struct TrailCameraKeyframe {  // the Trail View's orbit camera
+		float time = 0.0f;
+		int easing = 1;
+		OrbitCamera camera;
+	};
+	struct PlaybackKeyframe {     // how much of the inspected path shows
+		float time = 0.0f;
+		int easing = 1;
+		float progress = 1.0f;    // 0: nothing yet, 1: the whole path
+	};
+	struct SamplesKeyframe {      // how many of its samples are drawn, faint
+		float time = 0.0f;
+		int easing = 1;
+		float count = 32.0f;      // blended between keys, rounded when applied
+	};
+
+	// The keys around time t, and how far from the first to the second
+	// (eased into the second), clamped to the track's ends. False for an
+	// empty track. For any key type with `time` and `easing`.
+	template <class Key>
+	bool bracket(const std::vector<Key>& keys, float t, const Key*& a, const Key*& b, float& u) {
+		if (keys.empty()) return false;
+		u = 0.0f;
+		if (keys.size() == 1 || t <= keys.front().time) { a = b = &keys.front(); return true; }
+		if (t >= keys.back().time) { a = b = &keys.back(); return true; }
+		size_t i = 1;
+		while (i < keys.size() && keys[i].time < t) ++i;
+		a = &keys[i - 1];
+		b = &keys[i];
+		const float span = b->time - a->time;
+		u = span > 1e-6f ? (t - a->time) / span : 1.0f;
+		if (b->easing == 1) u = u * u * (3.0f - 2.0f * u); // smoothstep into b
+		return true;
+	}
+
+	template <class Key>
+	void sort_by_time(std::vector<Key>& keys) {
+		std::stable_sort(keys.begin(), keys.end(), [](const Key& a, const Key& b) { return a.time < b.time; });
 	}
 
 	// =========================================================================
@@ -147,24 +198,60 @@ namespace editor {
 		std::vector<CameraKeyframe> keys; // camera track
 		std::vector<EnvironmentKeyframe> env_keys; // environment (sky/ambient) track
 		std::vector<EntityTrack> entity_tracks;
+		std::vector<TrailCameraKeyframe> trail_keys;   // the Trail View's camera
+		std::vector<PlaybackKeyframe> playback_keys;   // the inspected path's playback
+		std::vector<SamplesKeyframe> samples_keys;     // its faint samples
+		// How fast it plays, previews and renders: 2 in half the time, 0.5 in twice.
+		float speed = 1.0f;
 
-		bool empty() const { return keys.empty() && env_keys.empty() && entity_tracks.empty(); }
+		bool empty() const {
+			return keys.empty() && env_keys.empty() && entity_tracks.empty()
+				&& trail_keys.empty() && playback_keys.empty() && samples_keys.empty();
+		}
 
+		// The timeline's length, in timeline seconds.
 		float duration() const {
 			float d = keys.empty() ? 0.0f : keys.back().time;
 			if (!env_keys.empty()) d = std::max(d, env_keys.back().time);
 			for (const auto& tr : entity_tracks)
 				if (!tr.keys.empty()) d = std::max(d, tr.keys.back().time);
+			if (!trail_keys.empty()) d = std::max(d, trail_keys.back().time);
+			if (!playback_keys.empty()) d = std::max(d, playback_keys.back().time);
+			if (!samples_keys.empty()) d = std::max(d, samples_keys.back().time);
 			return d;
 		}
+		// How long it lasts when played, at its speed.
+		float play_duration() const { return duration() / std::max(speed, 1e-3f); }
 
 		// Something actually moves: at least one track with two or more keys.
 		bool is_renderable() const {
 			if (duration() <= 0.0f) return false;
 			if (keys.size() >= 2 || env_keys.size() >= 2) return true;
+			if (trail_keys.size() >= 2 || playback_keys.size() >= 2 || samples_keys.size() >= 2) return true;
 			for (const auto& tr : entity_tracks)
 				if (tr.keys.size() >= 2) return true;
 			return false;
+		}
+
+		// The inspector tracks at time t, clamped to their ends (callers check
+		// that the track has keys).
+		OrbitCamera evaluate_trail(float t) const {
+			const TrailCameraKeyframe* a = nullptr;
+			const TrailCameraKeyframe* b = nullptr;
+			float u = 0.0f;
+			return bracket(trail_keys, t, a, b, u) ? blend_orbit(a->camera, b->camera, u) : OrbitCamera{};
+		}
+		float evaluate_playback(float t) const {
+			const PlaybackKeyframe* a = nullptr;
+			const PlaybackKeyframe* b = nullptr;
+			float u = 0.0f;
+			return bracket(playback_keys, t, a, b, u) ? std::lerp(a->progress, b->progress, u) : 1.0f;
+		}
+		float evaluate_samples(float t) const {
+			const SamplesKeyframe* a = nullptr;
+			const SamplesKeyframe* b = nullptr;
+			float u = 0.0f;
+			return bracket(samples_keys, t, a, b, u) ? std::lerp(a->count, b->count, u) : 32.0f;
 		}
 
 		void sort_keys() {
@@ -279,13 +366,67 @@ namespace editor {
 					});
 			}
 
-			return nlohmann::json{ {"camera_track", cam}, {"environment_track", env}, {"entity_tracks", tracks} };
+			nlohmann::json trail = nlohmann::json::array();
+			for (const auto& k : trail_keys) {
+				trail.push_back({
+					{"time", k.time}, {"easing", k.easing},
+					{"tx", k.camera.target.x}, {"ty", k.camera.target.y}, {"tz", k.camera.target.z},
+					{"yaw", k.camera.yaw}, {"pitch", k.camera.pitch}, {"distance", k.camera.distance}
+					});
+			}
+			nlohmann::json playback = nlohmann::json::array();
+			for (const auto& k : playback_keys)
+				playback.push_back({ {"time", k.time}, {"easing", k.easing}, {"progress", k.progress} });
+			nlohmann::json samples = nlohmann::json::array();
+			for (const auto& k : samples_keys)
+				samples.push_back({ {"time", k.time}, {"easing", k.easing}, {"count", k.count} });
+
+			return nlohmann::json{ {"camera_track", cam}, {"environment_track", env}, {"entity_tracks", tracks},
+				{"trail_track", trail}, {"playback_track", playback}, {"samples_track", samples}, {"speed", speed} };
 		}
 
 		void from_json(const nlohmann::json& j) {
 			keys.clear();
 			env_keys.clear();
 			entity_tracks.clear();
+			trail_keys.clear();
+			playback_keys.clear();
+			samples_keys.clear();
+			speed = std::clamp(j.value("speed", 1.0f), 0.05f, 20.0f);
+
+			if (j.contains("trail_track")) {
+				for (const auto& e : j["trail_track"]) {
+					TrailCameraKeyframe k;
+					k.time = e.value("time", 0.0f);
+					k.easing = e.value("easing", 1);
+					k.camera.target = { e.value("tx", 0.0f), e.value("ty", 0.0f), e.value("tz", 0.0f) };
+					k.camera.yaw = e.value("yaw", 0.8f);
+					k.camera.pitch = e.value("pitch", 0.5f);
+					k.camera.distance = e.value("distance", 12.0f);
+					trail_keys.push_back(k);
+				}
+				sort_by_time(trail_keys);
+			}
+			if (j.contains("playback_track")) {
+				for (const auto& e : j["playback_track"]) {
+					PlaybackKeyframe k;
+					k.time = e.value("time", 0.0f);
+					k.easing = e.value("easing", 1);
+					k.progress = e.value("progress", 1.0f);
+					playback_keys.push_back(k);
+				}
+				sort_by_time(playback_keys);
+			}
+			if (j.contains("samples_track")) {
+				for (const auto& e : j["samples_track"]) {
+					SamplesKeyframe k;
+					k.time = e.value("time", 0.0f);
+					k.easing = e.value("easing", 1);
+					k.count = e.value("count", 32.0f);
+					samples_keys.push_back(k);
+				}
+				sort_by_time(samples_keys);
+			}
 
 			if (j.contains("camera_track")) {
 				for (const auto& e : j["camera_track"]) {

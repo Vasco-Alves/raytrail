@@ -1,4 +1,4 @@
-#include "editor/panels/ray_view_panel.hpp"
+#include "editor/panels/trail_view_panel.hpp"
 #include "editor/panels/path_inspector_panel.hpp"
 #include "editor/ui/ui.hpp"
 
@@ -14,12 +14,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace editor {
 
 	namespace {
 
-		constexpr float kFov = 45.0f; // the 3D view's vertical field of view, in degrees
+		constexpr float kFov = 45.0f; // the Trail View's vertical field of view, in degrees
+		constexpr const char* kFontPath = "assets/fonts/Roboto-Regular.ttf";
 
 		// How far in front of the render camera its image plane is drawn: a
 		// quarter of the way to the path's first vertex (shown yet or not), so
@@ -29,21 +31,22 @@ namespace editor {
 			return std::clamp(0.25f * to_first, 0.25f, 5.0f);
 		}
 
-		// The overlay's lines in 3D, `alpha` of their opacity. Thin ones are
-		// lines; thicker ones are thin cones whose radius grows with the depth,
-		// so they keep their width on screen as lines over the image do.
-		void draw_lines(const PathProjector& proj, const PathOverlay& overlay, float alpha, float height) {
+		// The overlay's lines in 3D, `alpha` of their opacity, `width_scale`
+		// times their width. Thin ones are lines; thicker ones are thin cones
+		// whose radius grows with the depth, so they keep their width on screen
+		// as lines over the image do.
+		void draw_lines(const PathProjector& proj, const PathOverlay& overlay, float alpha, float height, float width_scale) {
 			const float pixel = 2.0f * std::tan(kFov * 0.5f * DEG2RAD) / std::max(1.0f, height); // a pixel's size at depth 1
-			const float scale = ui::ui_scale();
 			for (const PathOverlay::Line& l : overlay.lines) {
 				Vector3 a = l.a, b = l.b;
 				if (!proj.clip(a, b)) continue;
 				::Color c = l.colour;
 				c.a = static_cast<unsigned char>(static_cast<float>(c.a) * alpha);
-				if (l.width <= 1.25f) {
+				const float width = l.width * width_scale;
+				if (width <= 1.25f) {
 					DrawLine3D(a, b, c);
 				} else {
-					const float k = 0.5f * l.width * scale * pixel;
+					const float k = 0.5f * width * pixel;
 					DrawCylinderEx(a, b, k * std::max(proj.depth(a), PathProjector::kNear),
 						k * std::max(proj.depth(b), PathProjector::kNear), 6, c);
 				}
@@ -107,22 +110,77 @@ namespace editor {
 			}
 		}
 
+		// The overlay's 2D parts drawn into an exported frame (the window draws
+		// them with ImGui over its image): dots, labels and the numbered vertices,
+		// `s` times their size on screen.
+		void draw_overlay_2d(const PathProjector& proj, const PathOverlay& o, const Font& font, float s, const Vector3* camera_eye) {
+			const float text = 15.0f * s;
+			for (const PathOverlay::Dot& d : o.dots)
+				if (proj.depth(d.p) >= PathProjector::kNear) DrawCircleV(proj.screen(d.p), d.radius * s, d.colour);
+			for (const PathOverlay::Label& l : o.labels) {
+				if (proj.depth(l.p) < PathProjector::kNear) continue;
+				const Vector2 at = proj.screen(l.p);
+				DrawTextEx(font, l.text, { at.x + 4.0f * s, at.y - 8.0f * s }, text, 0.0f, l.colour);
+			}
+			for (const PathOverlay::Marker& m : o.markers) {
+				if (proj.depth(m.p) < PathProjector::kNear) continue;
+				const Vector2 p = proj.screen(m.p);
+				const float r = (m.hot ? 6.0f : 4.5f) * s;
+				DrawCircleV(p, r, { 20, 20, 24, 230 });
+				DrawRing(p, r - 0.75f * s, r + 0.75f * s, 0.0f, 360.0f, 24, { 255, 255, 255, 255 });
+				char num[16];
+				std::snprintf(num, sizeof(num), "%d", m.number);
+				const Vector2 size = MeasureTextEx(font, num, text, 0.0f);
+				const Vector2 at = { p.x + 7.0f * s, p.y - 16.0f * s };
+				DrawRectangleRounded({ at.x - 2.0f * s, at.y - 1.0f * s, size.x + 4.0f * s, size.y + 2.0f * s }, 0.3f, 4, { 20, 20, 24, 200 });
+				DrawTextEx(font, num, at, text, 0.0f, { 255, 255, 255, 255 });
+			}
+			if (camera_eye && proj.depth(*camera_eye) >= PathProjector::kNear) {
+				const Vector2 at = proj.screen(*camera_eye);
+				DrawTextEx(font, "camera", { at.x + 6.0f * s, at.y + 2.0f * s }, text, 0.0f, { 228, 228, 234, 255 });
+			}
+		}
+
+		// Makes the target opaque everywhere: see-through rays blended over the
+		// scene leave its alpha below 1, which would show through the window's
+		// image or an exported PNG. Draws alpha only.
+		void make_opaque(int w, int h) {
+			rlDrawRenderBatchActive();
+			rlColorMask(false, false, false, true);
+			DrawRectangle(0, 0, w, h, { 0, 0, 0, 255 });
+			rlDrawRenderBatchActive();
+			rlColorMask(true, true, true, true);
+		}
+
 	}
 
-	Vector3 RayViewPanel::eye() const {
-		const float cp = std::cos(m_Pitch);
-		return Vector3Add(m_Target, Vector3Scale({ cp * std::sin(m_Yaw), std::sin(m_Pitch), cp * std::cos(m_Yaw) }, m_Distance));
-	}
-
-	void RayViewPanel::observer(raytrail::components::CameraComponent& camera, raytrail::components::TransformComponent& transform) const {
-		transform.position = eye();
-		camera.target = m_Target;
+	void TrailViewPanel::observer(raytrail::components::CameraComponent& camera, raytrail::components::TransformComponent& transform) const {
+		transform.position = m_Orbit.eye();
+		camera.target = m_Orbit.target;
 		camera.up = { 0.0f, 1.0f, 0.0f };
 		camera.fov = kFov;
 		camera.projection = 0;
 	}
 
-	void RayViewPanel::frame(const PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
+	void TrailViewPanel::set_orbit(const OrbitCamera& orbit) {
+		m_Orbit = orbit;
+		// Driven by the animation from now on: no framing it on the next pick.
+		m_Framed = true;
+		m_UserMoved = true;
+	}
+
+	// The keys and the ray take turns: one moves the camera at a time.
+	void TrailViewPanel::set_on_keys(bool on) {
+		m_OnKeys = on;
+		if (on) m_Follow = false;
+	}
+
+	void TrailViewPanel::set_following(bool on) {
+		m_Follow = on;
+		if (on) m_OnKeys = false;
+	}
+
+	void TrailViewPanel::frame(const PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
 		const raytrail::components::TransformComponent& cam_transform) {
 		const PathOverlay& overlay = inspector.overlay();
 		const Vector3 e = cam_transform.world_position();
@@ -134,9 +192,9 @@ namespace editor {
 		};
 		for (const Vector3& v : overlay.vertices) grow(v);
 		if (overlay.vertices.empty()) grow(Vector3Add(e, Vector3Scale(fwd, 5.0f)));
-		m_Target = Vector3Scale(Vector3Add(lo, hi), 0.5f);
+		m_Orbit.target = Vector3Scale(Vector3Add(lo, hi), 0.5f);
 		const float radius = std::max(0.5f, 0.5f * Vector3Distance(lo, hi));
-		m_Distance = 0.9f * radius / std::sin(kFov * 0.5f * DEG2RAD);
+		m_Orbit.distance = 0.9f * radius / std::sin(kFov * 0.5f * DEG2RAD);
 
 		// From the side of the render camera, a little above and behind it:
 		// where its rays run across the view instead of into it.
@@ -144,35 +202,38 @@ namespace editor {
 		right = Vector3Length(right) > 1e-4f ? Vector3Normalize(right) : Vector3{ 1.0f, 0.0f, 0.0f };
 		const Vector3 dir = Vector3Normalize(Vector3Add(Vector3Add(Vector3Scale(right, 0.85f), { 0.0f, 0.55f, 0.0f }),
 			Vector3Scale(fwd, -0.35f)));
-		m_Pitch = std::asin(std::clamp(dir.y, -0.99f, 0.99f));
-		m_Yaw = std::atan2(dir.x, dir.z);
+		m_Orbit.pitch = std::asin(std::clamp(dir.y, -0.99f, 0.99f));
+		m_Orbit.yaw = std::atan2(dir.x, dir.z);
 		m_Framed = true;
 		m_FrameRequest = false;
-		m_FramedCount = overlay.vertices.size();
-		m_FramedFirst = overlay.vertices.empty() ? Vector3{} : overlay.vertices.front();
+		m_FramedPick = overlay.pick;
 	}
 
-	void RayViewPanel::render(const PathInspectorPanel& inspector, raytrail::systems::RaytracerSystem& raytracer,
-		const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) {
-		const int w = static_cast<int>(m_Size.x), h = static_cast<int>(m_Size.y);
-		if (w < 4 || h < 4) return;
-		if (m_Texture.id == 0 || m_Texture.texture.width != w || m_Texture.texture.height != h) {
-			if (m_Texture.id != 0) UnloadRenderTexture(m_Texture);
-			m_Texture = LoadRenderTexture(w, h);
-		}
+	void TrailViewPanel::update_camera(const PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
+		const raytrail::components::TransformComponent& cam_transform, float dt) {
 		const PathOverlay& overlay = inspector.overlay();
-		const bool new_path = !overlay.vertices.empty() && (overlay.vertices.size() != m_FramedCount
-			|| !Vector3Equals(overlay.vertices.front(), m_FramedFirst));
-		if (m_FrameRequest || !m_Framed || (new_path && !m_UserMoved)) frame(inspector, camera, cam_transform);
+		if (m_FrameRequest || !m_Framed || (overlay.pick != m_FramedPick && !m_UserMoved && !m_Follow))
+			frame(inspector, camera, cam_transform);
+		// Following: onto the ray the playback is on, eased so cuts between
+		// rays turn into moves.
+		if (m_Follow && overlay.focused) {
+			const OrbitCamera want = follow_camera(overlay.focus_from, overlay.focus_to);
+			m_Orbit = blend_orbit(m_Orbit, want, 1.0f - std::exp(-3.0f * std::max(0.0f, dt)));
+		}
+	}
 
+	void TrailViewPanel::draw(RenderTexture2D& target, int w, int h, float line_scale, bool overlay_2d, const PathInspectorPanel& inspector,
+		raytrail::systems::RaytracerSystem& raytracer, const raytrail::components::CameraComponent& camera,
+		const raytrail::components::TransformComponent& cam_transform) {
+		const PathOverlay& overlay = inspector.overlay();
 		raytrail::components::CameraComponent view;
 		raytrail::components::TransformComponent view_t;
 		observer(view, view_t);
 
 		// The scene, rasterized with its shadows (the shadow pass binds its own
 		// framebuffer, so it goes before the view's).
-		raytrail::render::render_shadows(m_Target);
-		BeginTextureMode(m_Texture);
+		raytrail::render::render_shadows(m_Orbit.target);
+		BeginTextureMode(target);
 		raytrail::render::clear_world(raytrail::Color{ 22, 22, 26, 255 });
 		raytrail::render::render_world(&view_t, &view);
 
@@ -196,26 +257,67 @@ namespace editor {
 		if (m_XRay) {
 			rlDrawRenderBatchActive();
 			rlDisableDepthTest();
-			draw_lines(proj, overlay, 0.3f, static_cast<float>(h));
+			draw_lines(proj, overlay, 0.3f, static_cast<float>(h), line_scale);
 			rlDrawRenderBatchActive();
 			rlEnableDepthTest();
 		}
-		draw_lines(proj, overlay, 1.0f, static_cast<float>(h));
+		draw_lines(proj, overlay, 1.0f, static_cast<float>(h), line_scale);
 
 		// The render camera last: its image is see-through.
 		if (m_ShowCamera) draw_render_camera(raytracer, camera, cam_transform, overlay);
 		EndMode3D();
+
+		if (overlay_2d) {
+			if (!m_FontLoaded) {
+				m_Font = FileExists(kFontPath) ? LoadFontEx(kFontPath, 48, nullptr, 0) : GetFontDefault();
+				m_FontLoaded = true;
+			}
+			const Vector3 eye = cam_transform.world_position();
+			draw_overlay_2d(proj, overlay, m_Font, line_scale, m_ShowCamera ? &eye : nullptr);
+		}
+		make_opaque(w, h);
 		EndTextureMode();
 	}
 
-	void RayViewPanel::on_imgui_render(const PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
-		const raytrail::components::TransformComponent& cam_transform, bool& open) {
+	void TrailViewPanel::render(const PathInspectorPanel& inspector, raytrail::systems::RaytracerSystem& raytracer,
+		const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) {
+		const int w = static_cast<int>(m_Size.x), h = static_cast<int>(m_Size.y);
+		if (w < 4 || h < 4) return;
+		if (m_Texture.id == 0 || m_Texture.texture.width != w || m_Texture.texture.height != h) {
+			if (m_Texture.id != 0) UnloadRenderTexture(m_Texture);
+			m_Texture = LoadRenderTexture(w, h);
+		}
+		update_camera(inspector, camera, cam_transform, GetFrameTime());
+		draw(m_Texture, w, h, ui::ui_scale(), false, inspector, raytracer, camera, cam_transform);
+	}
+
+	bool TrailViewPanel::export_frame(const PathInspectorPanel& inspector, raytrail::systems::RaytracerSystem& raytracer,
+		const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform,
+		int width, int height, float dt, const std::string& path) {
+		const int w = std::max(4, width), h = std::max(4, height);
+		if (m_ExportTexture.id == 0 || m_ExportTexture.texture.width != w || m_ExportTexture.texture.height != h) {
+			if (m_ExportTexture.id != 0) UnloadRenderTexture(m_ExportTexture);
+			m_ExportTexture = LoadRenderTexture(w, h);
+		}
+		update_camera(inspector, camera, cam_transform, dt);
+		// Lines and labels keep the size they have in a 720-line window.
+		draw(m_ExportTexture, w, h, static_cast<float>(h) / 720.0f, true, inspector, raytracer, camera, cam_transform);
+
+		Image image = LoadImageFromTexture(m_ExportTexture.texture);
+		ImageFlipVertical(&image); // render textures are stored upside down
+		const bool ok = ExportImage(image, path.c_str());
+		UnloadImage(image);
+		return ok;
+	}
+
+	void TrailViewPanel::on_imgui_render(const PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
+		const raytrail::components::TransformComponent& cam_transform, bool has_keys, bool& open) {
 		const float s = ui::ui_scale();
 		const ImGuiViewport* vp = ImGui::GetMainViewport();
 		ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x * 0.42f, vp->WorkSize.y * 0.5f), ImGuiCond_FirstUseEver);
 		ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.1f), ImGuiCond_FirstUseEver);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-		const bool visible = ImGui::Begin("3D View", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+		const bool visible = ImGui::Begin("Trail View", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 		ImGui::PopStyleVar();
 		if (!visible) {
 			m_Size = { 0.0f, 0.0f }; // nothing to render while hidden
@@ -238,28 +340,35 @@ namespace editor {
 				Rectangle{ 0.0f, 0.0f, static_cast<float>(m_Texture.texture.width), -static_cast<float>(m_Texture.texture.height) });
 		}
 
-		// The mouse: drag to orbit, right- or middle-drag to pan, the wheel to zoom.
+		// The mouse: drag to orbit, right- or middle-drag to pan, the wheel to
+		// zoom. Moving the camera by hand takes it: off the ray it followed and
+		// off its keys, while the animation plays on.
 		ImGui::SetCursorScreenPos(p0);
 		ImGui::SetNextItemAllowOverlap(); // the toolbar's buttons sit over it
 		ImGui::InvisibleButton("##view", avail,
 			ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
 		const ImGuiIO& io = ImGui::GetIO();
-		if (ImGui::IsItemActive()) {
-			if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f) m_UserMoved = true;
+		const auto take_camera = [this] {
+			m_UserMoved = true;
+			m_Follow = false;
+			m_OnKeys = false;
+		};
+		if (ImGui::IsItemActive() && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
+			take_camera();
 			if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f)) {
-				m_Yaw -= io.MouseDelta.x * 0.006f;
-				m_Pitch = std::clamp(m_Pitch + io.MouseDelta.y * 0.006f, -1.5f, 1.5f);
+				m_Orbit.yaw -= io.MouseDelta.x * 0.006f;
+				m_Orbit.pitch = std::clamp(m_Orbit.pitch + io.MouseDelta.y * 0.006f, -1.5f, 1.5f);
 			} else if (ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0f) || ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0f)) {
-				const float pixel = 2.0f * m_Distance * std::tan(kFov * 0.5f * DEG2RAD) / avail.y;
-				const Vector3 f = Vector3Normalize(Vector3Subtract(m_Target, eye()));
+				const float pixel = 2.0f * m_Orbit.distance * std::tan(kFov * 0.5f * DEG2RAD) / avail.y;
+				const Vector3 f = Vector3Normalize(Vector3Subtract(m_Orbit.target, m_Orbit.eye()));
 				const Vector3 r = Vector3Normalize(Vector3CrossProduct(f, { 0.0f, 1.0f, 0.0f }));
 				const Vector3 u = Vector3CrossProduct(r, f);
-				m_Target = Vector3Add(m_Target, Vector3Add(Vector3Scale(r, -io.MouseDelta.x * pixel), Vector3Scale(u, io.MouseDelta.y * pixel)));
+				m_Orbit.target = Vector3Add(m_Orbit.target, Vector3Add(Vector3Scale(r, -io.MouseDelta.x * pixel), Vector3Scale(u, io.MouseDelta.y * pixel)));
 			}
 		}
 		if (ImGui::IsItemHovered() && io.MouseWheel != 0.0f) {
-			m_Distance = std::clamp(m_Distance * std::pow(0.88f, io.MouseWheel), 0.2f, 500.0f);
-			m_UserMoved = true;
+			m_Orbit.distance = std::clamp(m_Orbit.distance * std::pow(0.88f, io.MouseWheel), 0.2f, 500.0f);
+			take_camera();
 		}
 
 		// The numbered vertices, dots and labels over the image.
@@ -283,7 +392,10 @@ namespace editor {
 			const ImVec2 ts = ImGui::CalcTextSize(hint);
 			dl->AddText(ImVec2(p0.x + (avail.x - ts.x) * 0.5f, p0.y + avail.y * 0.5f), ImGui::GetColorU32(ui::col::text_dim), hint);
 		}
-		const char* help = "Drag: orbit   Right-drag: pan   Wheel: zoom";
+		const bool keyed = has_keys && m_OnKeys;
+		const char* help = keyed ? "On its keys (the timeline's Trail View track): drag to take the camera"
+			: m_Follow ? "Following the ray the playback is on: drag to take the camera back"
+			: "Drag: orbit   Right-drag: pan   Wheel: zoom";
 		const ImVec2 help_size = ImGui::CalcTextSize(help);
 		const ImVec2 help_at(p0.x + 8.0f * s, p1.y - help_size.y - 8.0f * s);
 		dl->AddRectFilled(ImVec2(help_at.x - 4.0f * s, help_at.y - 2.0f * s), ImVec2(help_at.x + help_size.x + 4.0f * s, help_at.y + help_size.y + 2.0f * s),
@@ -291,18 +403,32 @@ namespace editor {
 		dl->AddText(help_at, ImGui::GetColorU32(ui::col::text_dim), help);
 		dl->PopClipRect();
 
-		// The toolbar, over the image's corner.
+		// The toolbar, over the image's corner: who moves the camera (Frame,
+		// Follow, its keys), then what the view shows.
 		const float b = ImGui::GetFrameHeight();
 		const float gap = 2.0f * s;
 		const ImVec2 t0(p0.x + 6.0f * s, p0.y + 6.0f * s);
-		dl->AddRectFilled(ImVec2(t0.x - 3.0f * s, t0.y - 3.0f * s), ImVec2(t0.x + 3.0f * b + 2.0f * gap + 3.0f * s, t0.y + b + 3.0f * s),
+		dl->AddRectFilled(ImVec2(t0.x - 3.0f * s, t0.y - 3.0f * s), ImVec2(t0.x + 5.0f * b + 4.0f * gap + 3.0f * s, t0.y + b + 3.0f * s),
 			ImGui::GetColorU32(ui::col::alpha(ui::col::chrome, 0.8f)), 4.0f * s);
 		ImGui::SetCursorScreenPos(t0);
 		if (ui::icon_button(ICON_FA_EXPAND, false, b)) {
 			m_FrameRequest = true;
 			m_UserMoved = false;
+			m_Follow = false;
+			m_OnKeys = false;
 		}
-		ui::tooltip("Frame the paths and the render camera (and follow new paths again)");
+		ui::tooltip("Frame the paths and the render camera (and frame new picks again)");
+		ImGui::SameLine(0.0f, gap);
+		if (ui::icon_button(ICON_FA_LOCATION_ARROW, m_Follow, b)) set_following(!m_Follow);
+		ui::tooltip(m_Follow ? "Stop following the ray"
+			: "Follow the ray: while a path plays back, the camera goes along with the ray on screen, bounce after bounce");
+		ImGui::SameLine(0.0f, gap);
+		ImGui::BeginDisabled(!has_keys);
+		if (ui::icon_button(ICON_FA_KEY, keyed, b)) set_on_keys(!m_OnKeys);
+		ImGui::EndDisabled();
+		ui::tooltip(!has_keys ? "Its keys: key the Trail View track on the timeline to move this camera with the animation"
+			: keyed ? "On its keys: the timeline's Trail View track moves the camera (moving it by hand takes it off them)"
+			: "Put the camera back on its keys (the timeline's Trail View track)");
 		ImGui::SameLine(0.0f, gap);
 		if (ui::icon_button(ICON_FA_GHOST, m_XRay, b)) m_XRay = !m_XRay;
 		ui::tooltip("X-ray: the paths faintly through the scene, where it hides them");
@@ -313,9 +439,13 @@ namespace editor {
 		ImGui::End();
 	}
 
-	void RayViewPanel::shutdown() {
+	void TrailViewPanel::shutdown() {
 		if (m_Texture.id != 0) UnloadRenderTexture(m_Texture);
+		if (m_ExportTexture.id != 0) UnloadRenderTexture(m_ExportTexture);
 		m_Texture = RenderTexture2D{};
+		m_ExportTexture = RenderTexture2D{};
+		if (m_FontLoaded && m_Font.texture.id != GetFontDefault().texture.id) UnloadFont(m_Font);
+		m_FontLoaded = false;
 	}
 
 } // namespace editor

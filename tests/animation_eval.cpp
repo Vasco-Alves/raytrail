@@ -128,6 +128,58 @@ namespace {
 		check(anim.is_renderable(), "two environment keys are renderable");
 	}
 
+	// The path inspector's tracks (the Trail View's camera, the playback, the
+	// samples) and the animation's speed.
+	void test_inspector_tracks() {
+		editor::SceneAnimation anim;
+		editor::PlaybackKeyframe p0, p1;
+		p0.time = 1.0f; p0.progress = 0.0f; p0.easing = 0;
+		p1.time = 3.0f; p1.progress = 1.0f; p1.easing = 0;
+		anim.playback_keys = { p1, p0 };
+		editor::sort_by_time(anim.playback_keys);
+		check(near(anim.playback_keys[0].time, 1.0f), "inspector keys sort by time");
+		check(near(anim.duration(), 3.0f), "the inspector tracks count in the duration");
+		check(anim.is_renderable(), "two playback keys are renderable");
+		check(near(anim.evaluate_playback(2.0f), 0.5f) && near(anim.evaluate_playback(0.0f), 0.0f)
+			&& near(anim.evaluate_playback(9.0f), 1.0f), "the playback blends, clamped to its keys");
+
+		editor::SamplesKeyframe s0, s1;
+		s0.time = 0.0f; s0.count = 4.0f; s0.easing = 0;
+		s1.time = 4.0f; s1.count = 128.0f; s1.easing = 1;
+		anim.samples_keys = { s0, s1 };
+		check(near(anim.evaluate_samples(2.0f), 66.0f), "the samples blend (smoothstep at the middle is the middle)");
+		check(near(anim.duration(), 4.0f), "the longest track sets the duration");
+
+		// The Trail View's camera: the yaw the short way round, the distance by ratio.
+		editor::TrailCameraKeyframe c0, c1;
+		c0.time = 0.0f; c0.easing = 0;
+		c0.camera.yaw = 170.0f * DEG2RAD; c0.camera.distance = 1.0f; c0.camera.target = { 0.0f, 0.0f, 0.0f };
+		c1.time = 2.0f; c1.easing = 0;
+		c1.camera.yaw = -170.0f * DEG2RAD; c1.camera.distance = 100.0f; c1.camera.target = { 4.0f, 0.0f, 0.0f };
+		anim.trail_keys = { c0, c1 };
+		const editor::OrbitCamera mid = anim.evaluate_trail(1.0f);
+		check(near(std::abs(editor::angle_delta(mid.yaw, PI)), 0.0f, 1e-3f), "the yaw turns the short way round (through 180, not 0)");
+		check(near(mid.distance, 10.0f, 1e-3f), "the distance blends by ratio (1 to 100 passes 10)");
+		check(near(mid.target.x, 2.0f), "the target moves along a line");
+
+		// The speed: 0.5 plays it in twice the time.
+		anim.speed = 0.5f;
+		check(near(anim.play_duration(), 8.0f), "at half speed the animation lasts twice as long");
+
+		// Saved and read back.
+		editor::SceneAnimation back;
+		back.from_json(anim.to_json());
+		check(back.playback_keys.size() == 2 && back.samples_keys.size() == 2 && back.trail_keys.size() == 2,
+			"the inspector tracks are saved");
+		check(near(back.speed, 0.5f), "and the speed");
+		check(near(back.trail_keys[1].camera.distance, 100.0f) && near(back.trail_keys[1].camera.yaw, c1.camera.yaw)
+			&& near(back.trail_keys[1].camera.target.x, 4.0f), "with their values");
+		check(near(back.evaluate_samples(2.0f), 66.0f) && back.samples_keys[1].easing == 1, "and their easing");
+		editor::SceneAnimation old;
+		old.from_json(nlohmann::json{ {"camera_track", nlohmann::json::array()} });
+		check(old.trail_keys.empty() && near(old.speed, 1.0f), "an older file reads with no inspector tracks, at speed 1");
+	}
+
 } // namespace
 
 int main() {
@@ -137,6 +189,7 @@ int main() {
 	test_lerp_json();
 	test_entity_track();
 	test_environment_track();
+	test_inspector_tracks();
 
 	if (s_failures == 0) {
 		printf("[animation_eval] PASSED\n");
