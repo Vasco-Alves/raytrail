@@ -2,11 +2,14 @@
 // small scene traced by the CPU backend, checks that a recorded path adds up
 // to its sample (the sum over its vertices of throughput x emitted light),
 // that the sky, surfaces, light samples and shadow rays are where they should
-// be, and that inspecting is deterministic. Then the editor's view of a path
-// (editor/panels/path_view.hpp): the steps a path plays back in, the
-// playback's clock, and the projection that draws paths over the image (every
-// sample's camera ray lands inside its pixel, the first samples spread over
-// it). No window, no GPU.
+// be, and that inspecting is deterministic. At a point (inspect_ray), that
+// every sample of a ray reaches the same point and leaves it through its lobe
+// (the cosine for a diffuse surface, around the mirror direction for a
+// metal). Then the editor's view of a path (editor/panels/path_view.hpp): the
+// steps a path plays back in, the playback's clock, the projection that draws
+// paths over the image (every sample's camera ray lands inside its pixel, the
+// first samples spread over it) and its inverse, and what samples say about
+// their mean. No window, no GPU.
 
 #include "editor/panels/path_view.hpp"
 
@@ -188,6 +191,76 @@ int main() {
 		check(rt.get_restart_count() == before + 2, "and so is building the scene");
 	}
 
+	// ---- A point: the samples of one ray (inspect_ray) ----
+
+	// Every sample of a ray reaches the same point and parts at its bounce;
+	// a diffuse surface draws the bounces by the cosine, whose mean is 2/3.
+	{
+		const raytrail::raytracing::Ray to_ground = { eye.position, Vector3Subtract({ 1.5f, 0.0f, 2.0f }, eye.position) };
+		const PathRecord first = rt.inspect_ray(to_ground, 0);
+		check(!first.empty() && first.vertices[0].hit == PathVertex::Hit::Surface && first.vertices[0].entity == ground,
+			"the ray lands on the ground");
+		check(first.x == -1 && first.y == -1, "a ray's record names no pixel");
+		if (!first.empty()) {
+			const PathVertex& p = first.vertices[0];
+			bool same_point = true, adds_up = true, above = true;
+			int bounces = 0, diffuse = 0, early = 0;
+			double cosines = 0.0;
+			std::set<std::pair<long, long>> directions;
+			for (int k = 0; k < 4000; ++k) {
+				const PathRecord r = rt.inspect_ray(to_ground, k);
+				if (r.empty()) { same_point = false; continue; }
+				same_point = same_point && near(r.vertices[0].position, p.position) && r.vertices[0].entity == p.entity;
+				adds_up = adds_up && near(recombined(r), r.radiance);
+				if (r.vertices.size() < 2) continue;
+				++bounces;
+				const Vector3 d = r.vertices[1].ray_direction;
+				const float c = Vector3DotProduct(d, p.normal);
+				above = above && c > 0.0f;
+				if (k < 64) {
+					++early;
+					directions.insert({ std::lround(d.x * 1e4f), std::lround(d.z * 1e4f) });
+				}
+				if (r.vertices[0].next == PathVertex::Next::Diffuse) {
+					++diffuse;
+					cosines += c;
+				}
+			}
+			check(same_point, "every sample of a ray reaches the same point");
+			check(adds_up, "a ray's paths add up to their samples too");
+			check(above, "the bounces leave above the surface");
+			check(early > 48 && static_cast<int>(directions.size()) == early, "each sample leaves in its own direction");
+			check(diffuse > bounces * 9 / 10, "a rough white surface mostly bounces diffusely");
+			const double mean_cos = diffuse > 0 ? cosines / diffuse : 0.0;
+			check(std::abs(mean_cos - 2.0 / 3.0) < 0.02, "diffuse bounces follow the cosine (their mean cosine is 2/3)");
+			std::printf("[path_record] mean cosine of %d diffuse bounces: %.4f (2/3 expected)\n", diffuse, mean_cos);
+		}
+		const PathRecord again = rt.inspect_ray(to_ground, 7), once = rt.inspect_ray(to_ground, 7);
+		check(again.vertices.size() == once.vertices.size() && near(again.radiance, once.radiance), "a ray's sample k is always the same path");
+	}
+
+	// A metal bounces through its specular lobe, around the mirror direction.
+	{
+		const raytrail::raytracing::Ray to_ball = { eye.position, Vector3Subtract({ 0.0f, 1.0f, 0.0f }, eye.position) };
+		const PathRecord first = rt.inspect_ray(to_ball, 0);
+		check(!first.empty() && first.vertices[0].entity == ball, "the ray lands on the ball");
+		if (!first.empty()) {
+			const PathVertex& p = first.vertices[0];
+			const Vector3 mirror = Vector3Reflect(p.ray_direction, p.normal);
+			int bounces = 0, specular = 0;
+			double alignment = 0.0;
+			for (int k = 0; k < 500; ++k) {
+				const PathRecord r = rt.inspect_ray(to_ball, k);
+				if (r.vertices.size() < 2) continue;
+				++bounces;
+				if (r.vertices[0].next == PathVertex::Next::Specular) ++specular;
+				alignment += Vector3DotProduct(r.vertices[1].ray_direction, mirror);
+			}
+			check(bounces > 400 && specular == bounces, "a metal bounces through its specular lobe");
+			check(bounces > 0 && alignment / bounces > 0.9, "around the mirror direction");
+		}
+	}
+
 	// ---- The editor's view of a path (path_view.hpp) ----
 
 	// The playback's steps: the camera ray first, then the ray that reaches each
@@ -315,6 +388,31 @@ int main() {
 		}
 		check(spots.size() == 16, "a pixel's first 16 samples aim at 16 different points of it");
 		check(quarters[0] >= 2 && quarters[1] >= 2 && quarters[2] >= 2 && quarters[3] >= 2, "covering all four of its quarters");
+
+		// And forwards, as a point is picked: the ray through a point of the
+		// image lands on that point.
+		bool round_trip = true;
+		for (float sy = 0.25f; sy < static_cast<float>(h); sy += 4.7f) {
+			for (float sx = 0.5f; sx < static_cast<float>(w); sx += 5.3f) {
+				const Vector2 back = proj.screen(Vector3Add(proj.eye, proj.direction({ sx, sy })));
+				round_trip = round_trip && std::abs(back.x - sx) < 1e-3f && std::abs(back.y - sy) < 1e-3f;
+			}
+		}
+		check(round_trip, "the ray through a point of the image lands on that point");
+	}
+
+	// What samples say about their mean (Monte Carlo).
+	{
+		const std::vector<Vector3> grey = { { 1.0f, 1.0f, 1.0f }, { 2.0f, 2.0f, 2.0f }, { 3.0f, 3.0f, 3.0f }, { 4.0f, 4.0f, 4.0f } };
+		const editor::SampleStats s = editor::sample_stats(grey);
+		check(near(s.mean, { 2.5f, 2.5f, 2.5f }), "the samples' mean");
+		check(std::abs(s.sigma - std::sqrt(5.0f / 3.0f)) < 1e-4f, "their spread, the sample standard deviation");
+		check(std::abs(s.std_error - s.sigma / 2.0f) < 1e-5f, "the mean's standard error, sigma / sqrt(N)");
+		check(s.running.size() == 4 && nearf(s.running[0], 1.0f) && nearf(s.running[1], 1.5f) && nearf(s.running[3], 2.5f),
+			"the mean after each sample");
+		const editor::SampleStats one = editor::sample_stats({ { 1.0f, 0.0f, 0.0f } });
+		check(one.sigma == 0.0f && one.std_error == 0.0f && one.running.size() == 1, "one sample has no spread to measure");
+		check(editor::sample_stats({}).running.empty(), "no samples, no statistics");
 	}
 
 	// What the inspector traces to show a pixel's samples, timed for information.

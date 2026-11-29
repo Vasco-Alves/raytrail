@@ -395,13 +395,30 @@ namespace raytrail::systems {
 		const raytrail::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, k + 1, seed);
 		record.radiance = trace_ray(ray, 0, seed, true, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
 
-		// The firefly clamp, as on_update applies it to every sample.
-		record.clamped = record.radiance;
-		if (firefly_clamp > 0.0f) {
-			const float lum = 0.2126f * record.radiance.x + 0.7152f * record.radiance.y + 0.0722f * record.radiance.z;
-			if (lum > firefly_clamp) record.clamped = Vector3Scale(record.radiance, firefly_clamp / lum);
-		}
+		record.clamped = clamp_firefly(record.radiance);
 		return record;
+	}
+
+	raytrail::raytracing::PathRecord RaytracerSystem::inspect_ray(const raytrail::raytracing::Ray& ray, int sample) {
+		raytrail::raytracing::PathRecord record;
+		record.sample = std::max(0, sample);
+		const float length = Vector3Length(ray.direction);
+		if (m_BVH.empty() || !(length > 0.0f)) return record;
+
+		// Sample k's random numbers, hashed apart from any pixel's (a pixel's
+		// seed is its index xor the hash of k).
+		uint32_t seed = pcg_mix(pcg_mix(static_cast<uint32_t>(record.sample) + seed_salt * 1000003u) ^ 0x9E3779B9u);
+		const raytrail::raytracing::Ray unit = { ray.origin, Vector3Scale(ray.direction, 1.0f / length) };
+		record.radiance = trace_ray(unit, 0, seed, true, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
+		record.clamped = clamp_firefly(record.radiance);
+		return record;
+	}
+
+	Vector3 RaytracerSystem::clamp_firefly(const Vector3& sample) const {
+		// The firefly clamp, as on_update applies it to every sample.
+		if (firefly_clamp <= 0.0f) return sample;
+		const float lum = 0.2126f * sample.x + 0.7152f * sample.y + 0.0722f * sample.z;
+		return lum > firefly_clamp ? Vector3Scale(sample, firefly_clamp / lum) : sample;
 	}
 
 	RaytracerSystem::PixelProbe RaytracerSystem::probe_pixel(const raytrail::components::CameraComponent& camera,

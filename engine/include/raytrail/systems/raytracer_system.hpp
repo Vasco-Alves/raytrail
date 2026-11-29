@@ -85,6 +85,16 @@ namespace raytrail::systems {
 		raytrail::raytracing::PathRecord inspect_pixel(const raytrail::components::CameraComponent& camera,
 			const raytrail::components::TransformComponent& cam_transform, int x, int y, int width, int height, int sample = 0);
 
+		// The path inspector at a point: re-traces sample `sample` of a path
+		// along a fixed ray, recorded as inspect_pixel records it. Every sample
+		// follows the ray to the same point and they part at its bounce, so
+		// they are a fan of paths leaving the point, and their mean is the
+		// Monte Carlo estimate of the light it sends back along the ray.
+		// Bounces and the Russian roulette count from the point; the ray's
+		// direction needn't be unit length. Uses the scene as last built;
+		// changes nothing.
+		raytrail::raytracing::PathRecord inspect_ray(const raytrail::raytracing::Ray& ray, int sample = 0);
+
 		// What the debug views show at pixel (x, y) of a width x height image,
 		// in numbers: the editor's readout under the mouse, and the tests. The
 		// camera ray of the pixel's first sample (as a fresh accumulation takes
@@ -263,6 +273,9 @@ namespace raytrail::systems {
 		Vector3 trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, bool allow_emissive = true,
 			Vector3 throughput = Vector3{ 1.0f, 1.0f, 1.0f }, raytrail::raytracing::PathRecord* record = nullptr,
 			int* rays = nullptr);
+
+		// One sample after the firefly clamp (the path inspector's records).
+		Vector3 clamp_firefly(const Vector3& sample) const;
 
 		// One sample of a debug view for a camera ray, on the CPU: the value the
 		// view averages (store_debug in raytracer.comp does the same).

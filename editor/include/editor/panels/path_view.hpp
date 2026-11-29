@@ -2,14 +2,16 @@
 
 // How the path inspector (PathInspectorPanel) shows a path, kept free of ImGui
 // so the tests can check it: the path tracer's camera run backwards, which puts
-// a path's points on the image; the steps a path is played back in; and the
-// clock of that playback.
+// a path's points on the image (and forwards, from a point of the image to the
+// ray through it); the steps a path is played back in; the clock of that
+// playback; and what a set of samples says about the value they estimate.
 
 #include <raylib.h>
 #include <raymath.h>
 
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/render/path_record.hpp>
+#include <raytrail/render/raytracing_math.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -49,6 +51,14 @@ namespace editor {
 			const float nx = Vector3DotProduct(d, right) / (z * scale_x);
 			const float ny = Vector3DotProduct(d, up) / (z * scale_y);
 			return { origin.x + (nx + 1.0f) * 0.5f * size.x, origin.y + (1.0f - ny) * 0.5f * size.y };
+		}
+
+		// The other way: the unit direction from the eye through a point of the
+		// image, the one the tracer's pinhole camera traces there.
+		Vector3 direction(Vector2 s) const {
+			const float nx = size.x > 0.0f ? 2.0f * (s.x - origin.x) / size.x - 1.0f : 0.0f;
+			const float ny = size.y > 0.0f ? 1.0f - 2.0f * (s.y - origin.y) / size.y : 0.0f;
+			return Vector3Normalize(Vector3Add(fwd, Vector3Add(Vector3Scale(right, nx * scale_x), Vector3Scale(up, ny * scale_y))));
 		}
 
 		// A segment, cut where it passes behind the eye. False if all of it is behind.
@@ -157,5 +167,41 @@ namespace editor {
 		bool m_End = true;
 		bool m_Playing = false;
 	};
+
+	// What N samples of a value say about it, which is how Monte Carlo
+	// integration works: their mean is the estimate; one sample strays from
+	// it by about sigma (the spread of their luminance), so the mean of N is
+	// off by about sigma / sqrt(N), its standard error; and the mean after
+	// each sample, settling as more come in, shows that error shrink.
+	struct SampleStats {
+		Vector3 mean{};
+		float sigma = 0.0f;         // one sample's spread (standard deviation of the luminance)
+		float std_error = 0.0f;     // the mean's: sigma / sqrt(N)
+		std::vector<float> running; // the mean's luminance after the first 1, 2 ... N samples
+	};
+
+	inline SampleStats sample_stats(const std::vector<Vector3>& values) {
+		SampleStats stats;
+		const size_t n = values.size();
+		if (n == 0) return stats;
+		stats.running.reserve(n);
+		Vector3 sum{};
+		double lum_sum = 0.0, lum_squares = 0.0;
+		for (size_t i = 0; i < n; ++i) {
+			sum = Vector3Add(sum, values[i]);
+			const double lum = raytrail::raytracing::luminance(values[i]);
+			lum_sum += lum;
+			lum_squares += lum * lum;
+			stats.running.push_back(raytrail::raytracing::luminance(sum) / static_cast<float>(i + 1));
+		}
+		stats.mean = Vector3Scale(sum, 1.0f / static_cast<float>(n));
+		if (n > 1) {
+			const double m = lum_sum / static_cast<double>(n);
+			const double variance = std::max(0.0, (lum_squares - static_cast<double>(n) * m * m) / static_cast<double>(n - 1));
+			stats.sigma = static_cast<float>(std::sqrt(variance));
+			stats.std_error = stats.sigma / std::sqrt(static_cast<float>(n));
+		}
+		return stats;
+	}
 
 } // namespace editor
