@@ -35,8 +35,11 @@ namespace editor {
 	// the same algorithm.
 	class PathInspectorPanel {
 	public:
+		// `show_3d_view` is the 3D view's visibility, which the panel's cube
+		// button toggles.
 		void on_imgui_render(raytrail::systems::RaytracerSystem& raytracer,
-			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform);
+			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform,
+			bool& show_3d_view);
 
 		// While picking, a click in the viewport picks a pixel or a point
 		// (instead of setting the depth-of-field focus).
@@ -47,6 +50,12 @@ namespace editor {
 		// The paths over the viewport image (origin and size: the image on screen).
 		void draw_overlay(ImDrawList* draw_list, ImVec2 origin, ImVec2 size,
 			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) const;
+
+		// What the panel draws this frame, in the world (the 3D view draws it too).
+		const PathOverlay& overlay() const { return m_Overlay; }
+		// Draws an overlay seen through `projection`: its lines (unless a view
+		// draws them itself), dots, labels and numbered vertices.
+		static void draw_projected(ImDrawList* draw_list, const PathProjector& projection, const PathOverlay& overlay, bool lines);
 
 		// Forgets the pixel or point (Render mode ended).
 		void clear();
@@ -65,14 +74,15 @@ namespace editor {
 			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform);
 		// Inspects the point a path's ray reached (the button on a vertex).
 		void inspect_point(const raytrail::raytracing::Ray& ray);
+		// The window's contents.
+		void draw_panel(const raytrail::systems::RaytracerSystem& raytracer, bool& show_3d_view);
 		void draw_playback();
 		void draw_samples(const raytrail::systems::RaytracerSystem& raytracer);
 		void draw_vertex(const raytrail::raytracing::PathVertex& v, int index, bool last, const ImVec4& title_colour);
 		// What a step of the playback does, in a sentence or two.
 		std::string step_caption(int step) const;
-		// How much of the ray reaching vertex `vertex` shows, for the faint
-		// paths: they follow the playback one depth at a time.
-		float depth_reveal(int vertex) const;
+		// What to draw this frame (m_Overlay), seen from the render camera's eye.
+		void build_overlay(const Vector3& eye);
 
 		Pick m_Picking = Pick::None;
 		Mode m_Mode = Mode::Pixel;
@@ -93,8 +103,8 @@ namespace editor {
 		// The playback of m_Record, and its steps.
 		PathPlayback m_Playback;
 		std::vector<PathStep> m_Steps;
-		std::vector<int> m_RayStep;    // vertex -> the index of the step of the ray that reaches it
 		bool m_Played = false;         // the playback was used on this pixel
+		PathOverlay m_Overlay;         // what the views draw this frame
 
 		// The paths of the first samples, drawn faint, and what they estimate.
 		bool m_ShowSamples = true;

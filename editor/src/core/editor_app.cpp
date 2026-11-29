@@ -177,6 +177,7 @@ namespace editor {
 		raytrail::physics::shutdown();
 		raytrail::render::shutdown();
 		m_ViewportPanel.on_shutdown();
+		m_RayViewPanel.shutdown();
 		rlImGuiShutdown();
 	}
 
@@ -430,6 +431,11 @@ namespace editor {
 			(m_SceneState == SceneState::Play && m_RaytracePlayMode);
 		if (!rt_view) draw_raster_view(view_t, view_c);
 
+		// The path inspector's 3D view, rasterized like the viewport and before
+		// the UI (in Render mode the rasterizer has nothing else to draw).
+		if (m_SceneState == SceneState::Render && !m_IsExporting && active_panels().path_inspector && active_panels().ray_view)
+			m_RayViewPanel.render(m_PathInspectorPanel, m_Raytracer, m_EditorCamera, m_EditorCameraTransform);
+
 		// 2. Render the UI
 		ClearBackground(BLACK);
 		rlImGuiBegin();
@@ -502,8 +508,11 @@ namespace editor {
 		// RT Play; passing nullptr shows the regular viewport texture.
 		bool show_rt_view = is_rendering || (m_SceneState == SceneState::Play && m_RaytracePlayMode);
 
-		if (is_rendering && panels.path_inspector)
-			m_PathInspectorPanel.on_imgui_render(m_Raytracer, m_EditorCamera, m_EditorCameraTransform);
+		if (is_rendering && panels.path_inspector) {
+			const bool had_3d_view = panels.ray_view;
+			m_PathInspectorPanel.on_imgui_render(m_Raytracer, m_EditorCamera, m_EditorCameraTransform, panels.ray_view);
+			if (panels.ray_view != had_3d_view) save_engine_config();
+		}
 
 		m_ViewportPanel.on_imgui_render(
 			m_EditorCameraTransform,
@@ -518,6 +527,16 @@ namespace editor {
 			&m_Raytracer,                         // For click-to-focus (DoF)
 			is_rendering && panels.path_inspector ? &m_PathInspectorPanel : nullptr
 		);
+
+		// The path inspector's 3D view (its image was drawn before the UI).
+		if (is_rendering && panels.path_inspector && panels.ray_view) {
+			bool open = true;
+			m_RayViewPanel.on_imgui_render(m_PathInspectorPanel, m_EditorCamera, m_EditorCameraTransform, open);
+			if (!open) {
+				panels.ray_view = false;
+				save_engine_config();
+			}
+		}
 
 		// ==========================================
 		// RAYTRACER SETTINGS WINDOW
@@ -1016,7 +1035,7 @@ namespace editor {
 				{"hierarchy", p.hierarchy}, {"inspector", p.inspector},
 				{"browser", p.browser}, {"console", p.console},
 				{"animation", p.animation}, {"raytracer_settings", p.raytracer_settings},
-				{"path_inspector", p.path_inspector}
+				{"path_inspector", p.path_inspector}, {"ray_view", p.ray_view}
 			};
 			};
 		pj["panels_edit"] = write_panels(m_PanelsEdit);
@@ -1347,6 +1366,7 @@ namespace editor {
 						p.animation = pj.value("animation", p.animation);
 						p.raytracer_settings = pj.value("raytracer_settings", p.raytracer_settings);
 						p.path_inspector = pj.value("path_inspector", p.path_inspector);
+						p.ray_view = pj.value("ray_view", p.ray_view);
 						};
 					if (dj.contains("panels_edit"))   read_defaults(m_PanelsEdit, dj["panels_edit"]);
 					if (dj.contains("panels_render")) read_defaults(m_PanelsRender, dj["panels_render"]);
@@ -1379,6 +1399,7 @@ namespace editor {
 					p.animation = pj.value("animation", p.animation);
 					p.raytracer_settings = pj.value("raytracer_settings", p.raytracer_settings);
 					p.path_inspector = pj.value("path_inspector", p.path_inspector);
+					p.ray_view = pj.value("ray_view", p.ray_view);
 					};
 				if (j.contains("panels_edit"))   read_panels(m_PanelsEdit, j["panels_edit"]);
 				if (j.contains("panels_render")) read_panels(m_PanelsRender, j["panels_render"]);
@@ -1406,7 +1427,7 @@ namespace editor {
 				{"hierarchy", p.hierarchy}, {"inspector", p.inspector},
 				{"browser", p.browser}, {"console", p.console},
 				{"animation", p.animation}, {"raytracer_settings", p.raytracer_settings},
-				{"path_inspector", p.path_inspector}
+				{"path_inspector", p.path_inspector}, {"ray_view", p.ray_view}
 			};
 			};
 		j["panels_edit"] = write_panels(m_PanelsEdit);
@@ -1559,6 +1580,7 @@ namespace editor {
 				if (m_SceneState == SceneState::Render) {
 					changed |= ImGui::MenuItem("Raytracer Settings", nullptr, &p.raytracer_settings);
 					changed |= ImGui::MenuItem("Path Inspector", nullptr, &p.path_inspector);
+					changed |= ImGui::MenuItem("3D View", nullptr, &p.ray_view);
 				}
 				if (changed) save_engine_config();
 

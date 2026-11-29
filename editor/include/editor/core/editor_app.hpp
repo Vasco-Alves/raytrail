@@ -17,6 +17,7 @@
 #include "editor/panels/console_panel.hpp"
 #include "editor/panels/viewport_panel.hpp"
 #include "editor/panels/path_inspector_panel.hpp"
+#include "editor/panels/ray_view_panel.hpp"
 #include "editor/panels/project_hub_panel.hpp"
 #include "editor/panels/animation_panel.hpp"
 
@@ -215,6 +216,7 @@ namespace editor {
 			bool animation = true;
 			bool raytracer_settings = true; // only drawn in Render mode anyway
 			bool path_inspector = true;     // Render mode only
+			bool ray_view = false;          // the path inspector's 3D view (Render mode)
 		};
 		PanelSet m_PanelsEdit{ .hierarchy = true, .inspector = true, .browser = true,
 							   .console = true, .animation = false, .raytracer_settings = true };
@@ -279,6 +281,7 @@ namespace editor {
 		ConsolePanel m_ConsolePanel;
 		ViewportPanel m_ViewportPanel;
 		PathInspectorPanel m_PathInspectorPanel; // Render mode: a pixel's path, ray by ray
+		RayViewPanel m_RayViewPanel;             // its paths in 3D, from a camera of their own
 		ProjectHubPanel m_HubPanel;
 
 		// --- Layout ---

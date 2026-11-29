@@ -24,79 +24,8 @@ namespace editor {
 		using raytrail::raytracing::PathVertex;
 		using raytrail::raytracing::ShadowSample;
 
-		// Colours of the rays, by how each one was made.
-		constexpr ImU32 kCameraRay = IM_COL32(242, 242, 242, 255);
-		constexpr ImU32 kDiffuseRay = IM_COL32(255, 156, 64, 255);
-		constexpr ImU32 kSpecularRay = IM_COL32(80, 210, 255, 255);
-		constexpr ImU32 kGlassRay = IM_COL32(110, 240, 140, 255);
-		constexpr ImU32 kShadowLit = IM_COL32(255, 226, 80, 170);
-		constexpr ImU32 kShadowBlocked = IM_COL32(240, 80, 80, 170);
-		constexpr ImU32 kShadowGlass = IM_COL32(255, 170, 60, 170);
-		constexpr ImU32 kNormal = IM_COL32(200, 170, 255, 230);
-
-		// How far to draw rays that leave the scene (to the sky, toward the sun).
-		constexpr float kOpenRayLength = 200.0f;
-
 		ImVec2 im(Vector2 v) { return { v.x, v.y }; }
-
-		ImU32 with_alpha(ImU32 c, int alpha) {
-			return (c & ~IM_COL32_A_MASK) | (static_cast<ImU32>(std::clamp(alpha, 0, 255)) << IM_COL32_A_SHIFT);
-		}
-
-		ImU32 ray_colour(PathVertex::Next how) {
-			switch (how) {
-			case PathVertex::Next::Diffuse: return kDiffuseRay;
-			case PathVertex::Next::Specular:
-			case PathVertex::Next::Mirror: return kSpecularRay;
-			case PathVertex::Next::Reflect:
-			case PathVertex::Next::Refract: return kGlassRay;
-			default: return kCameraRay;
-			}
-		}
-
-		// The colour of the ray that reached vertex i of a path.
-		ImU32 arriving_colour(const PathRecord& r, size_t i) {
-			return i == 0 ? kCameraRay : ray_colour(r.vertices[i - 1].next);
-		}
-
-		ImU32 shadow_colour(const ShadowSample& s) {
-			const float v = std::max({ s.visibility.x, s.visibility.y, s.visibility.z });
-			if (v <= 0.0f) return kShadowBlocked;
-			if (v < 0.999f) return kShadowGlass;
-			return kShadowLit;
-		}
-
-		// Where the ray that reached a vertex ends: on the surface, or far along
-		// it when it left the scene.
-		Vector3 ray_end(const PathVertex& v) {
-			return v.hit == PathVertex::Hit::Sky
-				? Vector3Add(v.ray_origin, Vector3Scale(v.ray_direction, kOpenRayLength)) : v.position;
-		}
-
-		// Draws `reveal` of a ray (0..1: less while it grows in during a
-		// playback), from `from` to `to`; `open` for a ray that leaves the
-		// scene, drawn to `to` far along it.
-		void draw_ray(ImDrawList* dl, const PathProjector& proj, const Vector3& from, const Vector3& to, bool open,
-			float reveal, ImU32 colour, float thickness) {
-			if (reveal <= 0.0f) return;
-			Vector3 end = to;
-			if (reveal < 1.0f) {
-				const float e = reveal * reveal * (3.0f - 2.0f * reveal); // eased in and out
-				if (open) {
-					// Grown evenly on screen toward its vanishing point: z e / (1 - e)
-					// along it, z being how far in front of the eye it starts.
-					const Vector3 d = Vector3Subtract(to, from);
-					const float length = Vector3Length(d);
-					if (length <= 0.0f) return;
-					const float z = std::max(1.0f, proj.depth(from));
-					end = Vector3Add(from, Vector3Scale(d, std::min(1.0f, z * e / std::max(1e-3f, 1.0f - e) / length)));
-				} else {
-					end = Vector3Lerp(from, to, e);
-				}
-			}
-			Vector2 a, b;
-			if (proj.segment(from, end, a, b)) dl->AddLine(im(a), im(b), colour, thickness);
-		}
+		ImU32 imcol(::Color c) { return IM_COL32(c.r, c.g, c.b, c.a); }
 
 		std::string entity_name(uint32_t id) {
 			auto& reg = raytrail::get_registry();
@@ -154,12 +83,12 @@ namespace editor {
 			return "GI is off, and no mirror reflection leaves this surface";
 		}
 
-		// The Scene View has the keyboard focus: a click in the view gives it,
-		// such as the one that picks a pixel.
-		bool view_focused() {
-			const ImGuiWindow* view = ImGui::FindWindowByName("Scene View");
+		// A window has the keyboard focus: the Scene View after a click in it
+		// (such as the one that picks a pixel), or the 3D view.
+		bool window_focused(const char* name) {
+			const ImGuiWindow* window = ImGui::FindWindowByName(name);
 			const ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
-			return view && focused && focused->RootWindow == view->RootWindow;
+			return window && focused && focused->RootWindow == window->RootWindow;
 		}
 
 		// Why the path stops after its last vertex.
@@ -281,7 +210,7 @@ namespace editor {
 		m_Samples.clear();
 		m_Stats = SampleStats{};
 		m_Steps.clear();
-		m_RayStep.clear();
+		m_Overlay = PathOverlay{};
 		m_Key = TraceKey{};
 		m_Hovered = -1;
 		const float speed = m_Playback.speed;
@@ -357,15 +286,13 @@ namespace editor {
 		m_Stats = sample_stats(values);
 
 		m_Steps = path_steps(m_Record);
-		m_RayStep.assign(m_Record.vertices.size(), 0);
-		for (int s = 0; s < static_cast<int>(m_Steps.size()); ++s)
-			if (m_Steps[s].kind == PathStep::Kind::Ray) m_RayStep[m_Steps[s].vertex] = s;
 		// Playing on, another pixel, point or sample plays from its start.
 		if (new_path && m_Playback.playing()) m_Playback.restart();
 	}
 
 	void PathInspectorPanel::on_imgui_render(raytrail::systems::RaytracerSystem& raytracer,
-		const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) {
+		const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform,
+		bool& show_3d_view) {
 		// Before the window: the viewport draws the paths even while this tab is hidden.
 		update_paths(raytracer, camera, cam_transform);
 		const int steps = static_cast<int>(m_Steps.size());
@@ -375,13 +302,38 @@ namespace editor {
 		// Open as a tab next to the Raytracer Settings the first time.
 		if (ImGuiWindow* settings = ImGui::FindWindowByName("Raytracer Settings"); settings && settings->DockId)
 			ImGui::SetNextWindowDockID(settings->DockId, ImGuiCond_FirstUseEver);
-		if (!ImGui::Begin("Path Inspector")) {
-			ImGui::End();
-			return;
-		}
+		const bool visible = ImGui::Begin("Path Inspector");
+		if (visible) draw_panel(raytracer, show_3d_view);
+		ImGui::End();
 
-		// Pick a pixel or a point: the next click in the view does.
-		const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+		// What the views draw this frame, now that the list has said which
+		// vertex the mouse is over (none while the panel is hidden).
+		if (!visible) m_Hovered = -1;
+		build_overlay(cam_transform.world_position());
+	}
+
+	void PathInspectorPanel::build_overlay(const Vector3& eye) {
+		PathOverlayInput in;
+		in.record = &m_Record;
+		in.samples = m_ShowSamples ? &m_Samples : nullptr;
+		in.steps = &m_Steps;
+		in.playback = &m_Playback;
+		in.point = m_Mode == Mode::Point;
+		in.hovered = m_Hovered;
+		in.eye = eye;
+		m_Overlay = build_path_overlay(in);
+		m_Overlay.pixel = m_Mode == Mode::Pixel && !m_Record.empty();
+		m_Overlay.uv = { m_U, m_V };
+	}
+
+	void PathInspectorPanel::draw_panel(const raytrail::systems::RaytracerSystem& raytracer, bool& show_3d_view) {
+		const int steps = static_cast<int>(m_Steps.size());
+		const bool point = m_Mode == Mode::Point;
+
+		// Pick a pixel or a point (the next click in the view does), and the 3D view.
+		const float cube = ImGui::GetFrameHeight();
+		const float spacing = ImGui::GetStyle().ItemSpacing.x;
+		const float half = (ImGui::GetContentRegionAvail().x - cube - spacing * 2.0f) * 0.5f;
 		const bool picking_pixel = m_Picking == Pick::Pixel, picking_point = m_Picking == Pick::Point;
 		if (ui::button(picking_pixel ? ICON_FA_CROSSHAIRS "  Click a pixel" : ICON_FA_CROSSHAIRS "  Pick a pixel",
 			picking_pixel ? ui::Kind::Primary : ui::Kind::Secondary, ImVec2(std::max(1.0f, half), 0.0f)))
@@ -390,29 +342,31 @@ namespace editor {
 			: "Clicks in the view will trace a pixel's paths, each sample through its own spot of the pixel.");
 		ImGui::SameLine();
 		if (ui::button(picking_point ? ICON_FA_LOCATION_DOT "  Click a point" : ICON_FA_LOCATION_DOT "  Pick a point",
-			picking_point ? ui::Kind::Primary : ui::Kind::Secondary, ImVec2(-FLT_MIN, 0.0f)))
+			picking_point ? ui::Kind::Primary : ui::Kind::Secondary, ImVec2(std::max(1.0f, half), 0.0f)))
 			m_Picking = picking_point ? Pick::None : Pick::Point;
 		ui::tooltip(picking_point ? "Clicks in the view pick the point under the mouse. Click here to go back to click-to-focus."
 			: "Clicks in the view will pick a point of the world: the paths that leave it show the shape of its lobe, "
 			"and their mean is the light it sends back, estimated by Monte Carlo.");
+		ImGui::SameLine();
+		if (ui::icon_button(ICON_FA_CUBE, show_3d_view, cube)) show_3d_view = !show_3d_view;
+		ui::tooltip(show_3d_view ? "Close the 3D view" : "3D view: the scene from a camera of its own, with the paths in 3D "
+			"and the render camera's image on its image plane.");
 
 		if (m_Record.empty()) {
 			ui::empty_state(ICON_FA_ROUTE, "No path yet",
 				"Pick a pixel to see how the path tracer made it: every ray, what each surface did, the lights it "
 				"checked and what each step added. Or pick a point to see the paths that leave it.");
-			ImGui::End();
 			return;
 		}
 		if (point && m_Record.vertices[0].hit == PathVertex::Hit::Sky) {
 			ui::empty_state(ICON_FA_LOCATION_DOT, "No surface there",
 				"The ray through that spot leaves the scene. Pick a point on a surface.");
-			ImGui::End();
 			return;
 		}
 
-		// The playback's keys, while this panel or the view has the focus (not
-		// while flying the camera, nor typing).
-		if ((ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || view_focused())
+		// The playback's keys, while this panel, the view or the 3D view has
+		// the focus (not while flying the camera, nor typing).
+		if ((ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || window_focused("Scene View") || window_focused("3D View"))
 			&& !ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
 			if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) { m_Playback.prev(steps); m_Played = true; }
 			if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) { m_Playback.next(steps); m_Played = true; }
@@ -483,7 +437,6 @@ namespace editor {
 				"draws its lobe, and the violet line is the surface's normal.");
 			ImGui::PopTextWrapPos();
 		}
-		ImGui::End();
 	}
 
 	void PathInspectorPanel::draw_playback() {
@@ -776,115 +729,49 @@ namespace editor {
 		if (header_hovered) m_Hovered = index;
 	}
 
-	float PathInspectorPanel::depth_reveal(int vertex) const {
-		const int steps = static_cast<int>(m_Steps.size());
-		if (m_Playback.at_end(steps)) return 1.0f;
-		if (vertex < static_cast<int>(m_RayStep.size())) return m_Playback.reveal(m_RayStep[vertex], steps);
-		return 0.0f; // deeper than the path playing: shown at its end
-	}
-
-	void PathInspectorPanel::draw_overlay(ImDrawList* dl, ImVec2 origin, ImVec2 size,
-		const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) const {
-		if (m_Record.empty() || size.x <= 0.0f || size.y <= 0.0f) return;
-		const bool point = m_Mode == Mode::Point;
-		if (point && m_Record.vertices[0].hit == PathVertex::Hit::Sky) return;
-		const PathProjector proj(camera, cam_transform, { origin.x, origin.y }, { size.x, size.y });
+	void PathInspectorPanel::draw_projected(ImDrawList* dl, const PathProjector& proj, const PathOverlay& o, bool lines) {
 		const float scale = ui::ui_scale();
-		dl->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
-
-		const int steps = static_cast<int>(m_Steps.size());
-		const bool playing_back = !m_Playback.at_end(steps);
-		const int current = m_Playback.current(steps);
-		// The vertex the playback is on, drawn bold like one hovered in the list.
-		const int on_vertex = playing_back && current >= 0 ? m_Steps[current].vertex : -1;
-
-		// The first samples, faint and thin, under the path, as deep as the
-		// playback has gone: one bounce of every sample at a time. A point's
-		// samples share their first ray, drawn with the path.
-		if (m_ShowSamples && !m_Samples.empty()) {
-			const int alpha = std::clamp(static_cast<int>(600.0f / std::sqrt(static_cast<float>(m_Samples.size()))), 40, 150);
-			for (const PathRecord& r : m_Samples) {
-				for (size_t i = point ? 1 : 0; i < r.vertices.size(); ++i) {
-					const float reveal = depth_reveal(static_cast<int>(i));
-					if (reveal <= 0.0f) break;
-					const PathVertex& v = r.vertices[i];
-					const bool open = v.hit == PathVertex::Hit::Sky;
-					draw_ray(dl, proj, v.ray_origin, ray_end(v), open, reveal, with_alpha(arriving_colour(r, i), alpha), 1.0f * scale);
-					if (!open && reveal >= 1.0f && proj.depth(v.position) >= PathProjector::kNear)
-						dl->AddCircleFilled(im(proj.screen(v.position)), 1.75f * scale, with_alpha(IM_COL32(255, 255, 255, 255), alpha));
-				}
+		if (lines) {
+			for (const PathOverlay::Line& l : o.lines) {
+				Vector2 a, b;
+				if (proj.segment(l.a, l.b, a, b)) dl->AddLine(im(a), im(b), imcol(l.colour), l.width * scale);
 			}
 		}
-
-		if (point) {
-			// The point's normal, and its lobe: a dot on each sample's first
-			// bounce, all as far from the point (a share of its distance from
-			// the eye, so it keeps its size on screen as the camera moves).
-			const PathVertex& p = m_Record.vertices[0];
-			const float reach = 0.15f * std::max(1e-3f, Vector3Distance(proj.eye, p.position));
-			Vector2 a, b;
-			if (proj.segment(p.position, Vector3Add(p.position, Vector3Scale(p.normal, reach * 0.7f)), a, b)) {
-				dl->AddLine(im(a), im(b), kNormal, 1.5f * scale);
-				dl->AddText(ImVec2(b.x + 4.0f * scale, b.y - 8.0f * scale), kNormal, "n");
-			}
-			if (m_ShowSamples && depth_reveal(1) >= 1.0f) {
-				for (const PathRecord& r : m_Samples) {
-					if (r.vertices.size() < 2) continue;
-					const Vector3 q = Vector3Add(p.position, Vector3Scale(r.vertices[1].ray_direction, reach));
-					if (proj.depth(q) < PathProjector::kNear) continue;
-					dl->AddCircleFilled(im(proj.screen(q)), 2.25f * scale, with_alpha(ray_colour(r.vertices[0].next), 210));
-				}
-			}
-		} else {
-			// The picked pixel.
-			const ImVec2 px(origin.x + m_U * size.x, origin.y + m_V * size.y);
-			dl->AddRect(ImVec2(px.x - 5.0f * scale, px.y - 5.0f * scale), ImVec2(px.x + 5.0f * scale, px.y + 5.0f * scale),
-				IM_COL32(255, 255, 255, 230), 0.0f, 0, 1.5f * scale);
+		for (const PathOverlay::Dot& d : o.dots)
+			if (proj.depth(d.p) >= PathProjector::kNear) dl->AddCircleFilled(im(proj.screen(d.p)), d.radius * scale, imcol(d.colour));
+		for (const PathOverlay::Label& l : o.labels) {
+			if (proj.depth(l.p) < PathProjector::kNear) continue;
+			const Vector2 s = proj.screen(l.p);
+			dl->AddText(ImVec2(s.x + 4.0f * scale, s.y - 8.0f * scale), imcol(l.colour), l.text);
 		}
-
-		// Shadow rays first, so the path is drawn over them. Each step shows
-		// less than the one before, so the first one hidden ends the walk.
-		for (int s = 0; s < steps; ++s) {
-			const float reveal = m_Playback.reveal(s, steps);
-			if (reveal <= 0.0f) break;
-			if (m_Steps[s].kind != PathStep::Kind::Shadows) continue;
-			const int i = m_Steps[s].vertex;
-			const bool hot = i == m_Hovered || i == on_vertex;
-			for (const ShadowSample& sh : m_Record.vertices[i].shadows) {
-				const bool open = !(sh.length < 1e30f);
-				const Vector3 end = Vector3Add(sh.origin, Vector3Scale(sh.direction, open ? kOpenRayLength : sh.length));
-				draw_ray(dl, proj, sh.origin, end, open, reveal, shadow_colour(sh), (hot ? 2.5f : 1.25f) * scale);
-			}
-		}
-
-		// The rays of the path: the first (from the camera, or to the point),
-		// then each bounce.
-		for (int s = 0; s < steps; ++s) {
-			const float reveal = m_Playback.reveal(s, steps);
-			if (reveal <= 0.0f) break;
-			if (m_Steps[s].kind != PathStep::Kind::Ray) continue;
-			const int i = m_Steps[s].vertex;
-			const PathVertex& v = m_Record.vertices[i];
-			const bool hot = i == m_Hovered || i == on_vertex;
-			draw_ray(dl, proj, v.ray_origin, ray_end(v), v.hit == PathVertex::Hit::Sky, reveal,
-				arriving_colour(m_Record, static_cast<size_t>(i)), (hot ? 4.0f : 2.0f) * scale);
-		}
-
 		// The vertices the path has reached, numbered.
-		for (size_t i = 0; i < m_Record.vertices.size(); ++i) {
-			if (m_Playback.reveal(m_RayStep[i], steps) < 1.0f) break;
-			const PathVertex& v = m_Record.vertices[i];
-			if (v.hit == PathVertex::Hit::Sky || proj.depth(v.position) < PathProjector::kNear) continue;
-			const ImVec2 p = im(proj.screen(v.position));
-			const bool hot = static_cast<int>(i) == m_Hovered || static_cast<int>(i) == on_vertex;
-			dl->AddCircleFilled(p, (hot ? 6.0f : 4.5f) * scale, IM_COL32(20, 20, 24, 230));
-			dl->AddCircle(p, (hot ? 6.0f : 4.5f) * scale, IM_COL32(255, 255, 255, 255), 0, 1.5f * scale);
+		for (const PathOverlay::Marker& m : o.markers) {
+			if (proj.depth(m.p) < PathProjector::kNear) continue;
+			const ImVec2 p = im(proj.screen(m.p));
+			const float r = (m.hot ? 6.0f : 4.5f) * scale;
+			dl->AddCircleFilled(p, r, IM_COL32(20, 20, 24, 230));
+			dl->AddCircle(p, r, IM_COL32(255, 255, 255, 255), 0, 1.5f * scale);
 			char num[16];
-			std::snprintf(num, sizeof(num), "%d", static_cast<int>(i) + 1);
+			std::snprintf(num, sizeof(num), "%d", m.number);
 			const ImVec2 at(p.x + 7.0f * scale, p.y - 16.0f * scale);
 			const ImVec2 ts = ImGui::CalcTextSize(num);
 			dl->AddRectFilled(ImVec2(at.x - 2.0f, at.y - 1.0f), ImVec2(at.x + ts.x + 2.0f, at.y + ts.y + 1.0f), IM_COL32(20, 20, 24, 200), 3.0f);
 			dl->AddText(at, IM_COL32(255, 255, 255, 255), num);
+		}
+	}
+
+	void PathInspectorPanel::draw_overlay(ImDrawList* dl, ImVec2 origin, ImVec2 size,
+		const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) const {
+		if (m_Overlay.empty() || size.x <= 0.0f || size.y <= 0.0f) return;
+		const PathProjector proj(camera, cam_transform, { origin.x, origin.y }, { size.x, size.y });
+		const float scale = ui::ui_scale();
+		dl->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
+		draw_projected(dl, proj, m_Overlay, true);
+		// The picked pixel.
+		if (m_Overlay.pixel) {
+			const ImVec2 px(origin.x + m_Overlay.uv.x * size.x, origin.y + m_Overlay.uv.y * size.y);
+			dl->AddRect(ImVec2(px.x - 5.0f * scale, px.y - 5.0f * scale), ImVec2(px.x + 5.0f * scale, px.y + 5.0f * scale),
+				IM_COL32(255, 255, 255, 230), 0.0f, 0, 1.5f * scale);
 		}
 		dl->PopClipRect();
 	}

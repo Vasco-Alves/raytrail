@@ -10,6 +10,7 @@ set(EDITOR_SOURCES
     "src/panels/inspector_panel.cpp"
     "src/panels/path_inspector_panel.cpp"
     "src/panels/project_hub_panel.cpp"
+    "src/panels/ray_view_panel.cpp"
     "src/panels/scene_hierarchy_panel.cpp"
     "src/panels/viewport_panel.cpp"
     "src/ui/toast.cpp"

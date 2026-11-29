@@ -401,6 +401,102 @@ int main() {
 		check(round_trip, "the ray through a point of the image lands on that point");
 	}
 
+	// The image plane the 3D view draws the render camera with, and the cut at
+	// the eye that keeps its rays in front of it.
+	{
+		const editor::PathProjector proj(camera, eye, { 0.0f, 0.0f }, { static_cast<float>(w), static_cast<float>(h) });
+		bool on_plane = true;
+		for (const Vector2 s : { Vector2{ 0.0f, 0.0f }, Vector2{ static_cast<float>(w), 0.0f }, Vector2{ static_cast<float>(w), static_cast<float>(h) },
+			Vector2{ 0.0f, static_cast<float>(h) }, Vector2{ 20.5f, 9.25f } }) {
+			const Vector3 p = proj.plane_point(s, 2.5f);
+			const Vector2 back = proj.screen(p);
+			on_plane = on_plane && std::abs(back.x - s.x) < 1e-3f && std::abs(back.y - s.y) < 1e-3f && std::abs(proj.depth(p) - 2.5f) < 1e-4f;
+		}
+		check(on_plane, "the image plane's points show where they belong on the image, at the plane's depth");
+		Vector3 a = Vector3Subtract(proj.eye, Vector3Scale(proj.fwd, 2.0f)), b = Vector3Add(proj.eye, Vector3Scale(proj.fwd, 3.0f));
+		const Vector3 b0 = b;
+		check(proj.clip(a, b) && std::abs(proj.depth(a) - editor::PathProjector::kNear) < 1e-4f && near(b, b0),
+			"a segment through the eye is cut where it passes behind it");
+		Vector3 c = Vector3Subtract(proj.eye, proj.fwd), d = Vector3Subtract(proj.eye, Vector3Scale(proj.fwd, 4.0f));
+		check(!proj.clip(c, d), "a segment all behind the eye is dropped");
+	}
+
+	// What the inspector draws, in the world (build_path_overlay): as much of
+	// a path as its playback shows, and a point's lobe.
+	{
+		using editor::PathOverlay;
+		PathRecord r; // a path that bounces off two surfaces, the first sampling the lights
+		for (int k = 0; k < 256 && (r.vertices.size() < 3 || r.vertices[0].shadows.empty()); ++k)
+			r = rt.inspect_pixel(camera, eye, w / 2, h - 3, w, h, k);
+		check(r.vertices.size() >= 3 && !r.vertices[0].shadows.empty(), "a path that bounces and samples the lights");
+		if (r.vertices.size() >= 3) {
+			const std::vector<editor::PathStep> steps = editor::path_steps(r);
+			const int n = static_cast<int>(steps.size());
+			editor::PathPlayback playback;
+			editor::PathOverlayInput in;
+			in.record = &r;
+			in.steps = &steps;
+			in.playback = &playback;
+			in.eye = eye.position;
+
+			size_t shadows = 0, surfaces = 0;
+			for (const PathVertex& v : r.vertices) {
+				shadows += v.shadows.size();
+				if (v.hit != PathVertex::Hit::Sky) ++surfaces;
+			}
+			const PathOverlay whole = editor::build_path_overlay(in);
+			check(whole.lines.size() == r.vertices.size() + shadows, "the whole path draws every ray and shadow ray");
+			check(whole.markers.size() == surfaces && whole.markers[0].number == 1, "and numbers every vertex it lands on");
+			check(near(whole.lines.back().a, r.vertices.back().ray_origin), "the path's rays come last, over its shadow rays");
+
+			playback.first(n);
+			const PathOverlay first = editor::build_path_overlay(in);
+			check(first.lines.size() == 1 && near(first.lines[0].a, r.vertices[0].ray_origin) && first.markers.size() == 1
+				&& first.markers[0].hot, "its first step: the camera ray alone, and its vertex in bold");
+			check(first.vertices.size() == surfaces, "a view knows where the whole path lands, whatever the playback shows");
+
+			// Halfway through the bounce to the second vertex: half of that ray.
+			int bounce = 0;
+			while (bounce < n && !(steps[bounce].kind == editor::PathStep::Kind::Ray && steps[bounce].vertex == 1)) ++bounce;
+			while (playback.position(n) < static_cast<float>(bounce)) playback.next(n);
+			playback.play(n);
+			playback.update(0.5f * editor::PathPlayback::kGrow, n); // half grown: eased, that is half the length
+			const PathOverlay half = editor::build_path_overlay(in);
+			const PathVertex& v1 = r.vertices[1];
+			check(!half.lines.empty() && near(half.lines.back().b, Vector3Lerp(v1.ray_origin, v1.position, 0.5f)),
+				"a ray growing in shows the part of it grown so far");
+			check(half.markers.size() == 1, "and the vertex it heads for isn't numbered until it arrives");
+		}
+
+		// A point's samples share their first ray (the path draws it), and each
+		// draws a dot of the lobe on its first bounce.
+		const raytrail::raytracing::Ray to_ground = { eye.position, Vector3Subtract({ 1.5f, 0.0f, 2.0f }, eye.position) };
+		const PathRecord p = rt.inspect_ray(to_ground, 0);
+		std::vector<PathRecord> fan;
+		size_t bounced = 0;
+		for (int k = 0; k < 24; ++k) {
+			fan.push_back(rt.inspect_ray(to_ground, k));
+			if (fan.back().vertices.size() >= 2) ++bounced;
+		}
+		const std::vector<editor::PathStep> steps = editor::path_steps(p);
+		const editor::PathPlayback whole_path;
+		editor::PathOverlayInput in;
+		in.record = &p;
+		in.samples = &fan;
+		in.steps = &steps;
+		in.playback = &whole_path;
+		in.point = true;
+		in.eye = eye.position;
+		const PathOverlay o = editor::build_path_overlay(in);
+		size_t lobe_dots = 0;
+		for (const PathOverlay::Dot& d : o.dots) lobe_dots += d.radius > 2.0f ? 1 : 0;
+		int from_eye = 0;
+		for (const PathOverlay::Line& l : o.lines) from_eye += near(l.a, to_ground.origin) ? 1 : 0;
+		check(lobe_dots == bounced, "a point's lobe: a dot on each sample's first bounce");
+		check(o.labels.size() == 1, "and its normal, labelled");
+		check(from_eye == 1, "the ray to the point is drawn once, with the path");
+	}
+
 	// What samples say about their mean (Monte Carlo).
 	{
 		const std::vector<Vector3> grey = { { 1.0f, 1.0f, 1.0f }, { 2.0f, 2.0f, 2.0f }, { 3.0f, 3.0f, 3.0f }, { 4.0f, 4.0f, 4.0f } };

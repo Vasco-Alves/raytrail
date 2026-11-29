@@ -61,12 +61,28 @@ namespace editor {
 			return Vector3Normalize(Vector3Add(fwd, Vector3Add(Vector3Scale(right, nx * scale_x), Vector3Scale(up, ny * scale_y))));
 		}
 
-		// A segment, cut where it passes behind the eye. False if all of it is behind.
-		bool segment(Vector3 a, Vector3 b, Vector2& sa, Vector2& sb) const {
+		// The point at `distance` in front of the eye that shows at point s of
+		// the image: on the image plane, when the camera is drawn in 3D.
+		Vector3 plane_point(Vector2 s, float distance) const {
+			const float nx = size.x > 0.0f ? 2.0f * (s.x - origin.x) / size.x - 1.0f : 0.0f;
+			const float ny = size.y > 0.0f ? 1.0f - 2.0f * (s.y - origin.y) / size.y : 0.0f;
+			const Vector3 d = Vector3Add(fwd, Vector3Add(Vector3Scale(right, nx * scale_x), Vector3Scale(up, ny * scale_y)));
+			return Vector3Add(eye, Vector3Scale(d, distance));
+		}
+
+		// Cuts a segment where it passes behind the eye. False if all of it is behind.
+		bool clip(Vector3& a, Vector3& b) const {
 			const float za = depth(a), zb = depth(b);
 			if (za < kNear && zb < kNear) return false;
 			if (za < kNear) a = Vector3Lerp(a, b, (kNear - za) / (zb - za));
 			else if (zb < kNear) b = Vector3Lerp(b, a, (kNear - zb) / (za - zb));
+			return true;
+		}
+
+		// A segment on the image, cut where it passes behind the eye. False if
+		// all of it is behind.
+		bool segment(Vector3 a, Vector3 b, Vector2& sa, Vector2& sb) const {
+			if (!clip(a, b)) return false;
 			sa = screen(a);
 			sb = screen(b);
 			return true;
@@ -202,6 +218,211 @@ namespace editor {
 			stats.std_error = stats.sigma / std::sqrt(static_cast<float>(n));
 		}
 		return stats;
+	}
+
+	// ---- What the inspector draws ----
+
+	// The colours of the rays, by how each one was made.
+	namespace path_colours {
+		inline constexpr ::Color camera   { 242, 242, 242, 255 }; // the first ray: from the camera, or to the point
+		inline constexpr ::Color diffuse  { 255, 156, 64, 255 };
+		inline constexpr ::Color specular { 80, 210, 255, 255 };
+		inline constexpr ::Color glass    { 110, 240, 140, 255 };
+		inline constexpr ::Color lit      { 255, 226, 80, 170 };  // shadow rays that reach their light
+		inline constexpr ::Color blocked  { 240, 80, 80, 170 };
+		inline constexpr ::Color tinted   { 255, 170, 60, 170 };  // through glass
+		inline constexpr ::Color normal   { 200, 170, 255, 230 };
+	}
+
+	// How far rays that leave the scene are drawn (to the sky, toward the sun).
+	inline constexpr float kOpenRayLength = 200.0f;
+
+	inline ::Color with_alpha(::Color c, int alpha) {
+		c.a = static_cast<unsigned char>(std::clamp(alpha, 0, 255));
+		return c;
+	}
+
+	inline ::Color ray_colour(raytrail::raytracing::PathVertex::Next how) {
+		using Next = raytrail::raytracing::PathVertex::Next;
+		switch (how) {
+		case Next::Diffuse: return path_colours::diffuse;
+		case Next::Specular:
+		case Next::Mirror: return path_colours::specular;
+		case Next::Reflect:
+		case Next::Refract: return path_colours::glass;
+		default: return path_colours::camera;
+		}
+	}
+
+	// The colour of the ray that reached vertex i of a path.
+	inline ::Color arriving_colour(const raytrail::raytracing::PathRecord& r, size_t i) {
+		return i == 0 ? path_colours::camera : ray_colour(r.vertices[i - 1].next);
+	}
+
+	inline ::Color shadow_colour(const raytrail::raytracing::ShadowSample& s) {
+		const float v = std::max({ s.visibility.x, s.visibility.y, s.visibility.z });
+		if (v <= 0.0f) return path_colours::blocked;
+		if (v < 0.999f) return path_colours::tinted;
+		return path_colours::lit;
+	}
+
+	// Where the ray that reached a vertex ends: on the surface, or far along it
+	// when it left the scene.
+	inline Vector3 ray_end(const raytrail::raytracing::PathVertex& v) {
+		return v.hit == raytrail::raytracing::PathVertex::Hit::Sky
+			? Vector3Add(v.ray_origin, Vector3Scale(v.ray_direction, kOpenRayLength)) : v.position;
+	}
+
+	// Where a ray from `from` to `to` ends while `reveal` of it (0..1) has
+	// grown in, eased in and out. A ray that leaves the scene (`open`) grows
+	// evenly on screen toward its vanishing point instead: z e / (1 - e) along
+	// it, z being how far from the eye it starts.
+	inline Vector3 revealed_end(const Vector3& from, const Vector3& to, bool open, float reveal, const Vector3& eye) {
+		if (reveal >= 1.0f) return to;
+		const float r = std::max(0.0f, reveal);
+		const float e = r * r * (3.0f - 2.0f * r);
+		if (!open) return Vector3Lerp(from, to, e);
+		const Vector3 d = Vector3Subtract(to, from);
+		const float length = Vector3Length(d);
+		if (length <= 0.0f) return from;
+		const float z = std::max(1.0f, Vector3Distance(eye, from));
+		return Vector3Add(from, Vector3Scale(d, std::min(1.0f, z * e / std::max(1e-3f, 1.0f - e) / length)));
+	}
+
+	// What the path inspector draws, in the world, for one frame: the rays as
+	// far as the playback has revealed them, the dots and the numbered
+	// vertices. Built once, then drawn by each view: over the image from the
+	// render camera, or in the 3D view from a camera of its own.
+	struct PathOverlay {
+		struct Line { Vector3 a, b; ::Color colour; float width; }; // width in pixels, before the UI scale
+		struct Dot { Vector3 p; ::Color colour; float radius; };
+		struct Marker { Vector3 p; int number; bool hot; };
+		struct Label { Vector3 p; const char* text; ::Color colour; };
+		std::vector<Line> lines;     // the faint paths first, then the shadow rays, then the path
+		std::vector<Dot> dots;
+		std::vector<Marker> markers; // the vertices the path has reached
+		std::vector<Label> labels;
+		std::vector<Vector3> vertices; // where the path lands, however much of it shows: what a view frames
+		bool pixel = false;          // a pixel is picked, at `uv` of the image (0..1)
+		Vector2 uv{};
+		bool empty() const { return lines.empty() && markers.empty(); }
+	};
+
+	// What the overlay is built from: the path shown and its playback, the
+	// faint samples (or none), whether they all leave one point, the vertex to
+	// draw bold, and the render camera's eye (how far open rays have grown,
+	// how big a point's lobe is drawn).
+	struct PathOverlayInput {
+		const raytrail::raytracing::PathRecord* record = nullptr;
+		const std::vector<raytrail::raytracing::PathRecord>* samples = nullptr;
+		const std::vector<PathStep>* steps = nullptr;
+		const PathPlayback* playback = nullptr;
+		bool point = false;
+		int hovered = -1;
+		Vector3 eye{};
+	};
+
+	inline PathOverlay build_path_overlay(const PathOverlayInput& in) {
+		using raytrail::raytracing::PathRecord;
+		using raytrail::raytracing::PathVertex;
+		using raytrail::raytracing::ShadowSample;
+		PathOverlay o;
+		if (!in.record || in.record->empty() || !in.steps || !in.playback) return o;
+		const PathRecord& rec = *in.record;
+		if (in.point && rec.vertices[0].hit == PathVertex::Hit::Sky) return o;
+		const std::vector<PathStep>& steps = *in.steps;
+		const PathPlayback& playback = *in.playback;
+		const int n = static_cast<int>(steps.size());
+
+		std::vector<int> ray_step(rec.vertices.size(), 0); // vertex -> the step of the ray that reaches it
+		for (int s = 0; s < n; ++s)
+			if (steps[s].kind == PathStep::Kind::Ray && steps[s].vertex < static_cast<int>(ray_step.size())) ray_step[steps[s].vertex] = s;
+		// The vertex the playback is on, drawn bold like a vertex hovered in the list.
+		const bool playing_back = !playback.at_end(n);
+		const int current = playback.current(n);
+		const int on_vertex = playing_back && current >= 0 ? steps[current].vertex : -1;
+		// How much of the ray reaching depth `vertex` shows: the faint paths
+		// follow the playback one depth at a time, all shown at its end.
+		const auto depth_reveal = [&](int vertex) {
+			if (playback.at_end(n)) return 1.0f;
+			return vertex < static_cast<int>(ray_step.size()) ? playback.reveal(ray_step[vertex], n) : 0.0f;
+		};
+		const auto add_ray = [&](const Vector3& from, const Vector3& to, bool open, float reveal, ::Color colour, float width) {
+			if (reveal > 0.0f) o.lines.push_back({ from, revealed_end(from, to, open, reveal, in.eye), colour, width });
+		};
+
+		// The faint samples, thin, as deep as the playback has gone. A point's
+		// samples share their first ray, drawn with the path.
+		if (in.samples && !in.samples->empty()) {
+			const int alpha = std::clamp(static_cast<int>(600.0f / std::sqrt(static_cast<float>(in.samples->size()))), 40, 150);
+			for (const PathRecord& r : *in.samples) {
+				for (size_t i = in.point ? 1 : 0; i < r.vertices.size(); ++i) {
+					const float reveal = depth_reveal(static_cast<int>(i));
+					if (reveal <= 0.0f) break;
+					const PathVertex& v = r.vertices[i];
+					const bool open = v.hit == PathVertex::Hit::Sky;
+					add_ray(v.ray_origin, ray_end(v), open, reveal, with_alpha(arriving_colour(r, i), alpha), 1.0f);
+					if (!open && reveal >= 1.0f) o.dots.push_back({ v.position, with_alpha(::Color{ 255, 255, 255, 255 }, alpha), 1.75f });
+				}
+			}
+		}
+
+		// A point: its normal, and its lobe, a dot on each sample's first
+		// bounce, all as far from the point (a share of its distance from the
+		// eye, so that it shows at about the same size from there).
+		if (in.point) {
+			const PathVertex& p = rec.vertices[0];
+			const float reach = 0.15f * std::max(1e-3f, Vector3Distance(in.eye, p.position));
+			const Vector3 tip = Vector3Add(p.position, Vector3Scale(p.normal, reach * 0.7f));
+			o.lines.push_back({ p.position, tip, path_colours::normal, 1.5f });
+			o.labels.push_back({ tip, "n", path_colours::normal });
+			if (in.samples && depth_reveal(1) >= 1.0f) {
+				for (const PathRecord& r : *in.samples) {
+					if (r.vertices.size() < 2) continue;
+					o.dots.push_back({ Vector3Add(p.position, Vector3Scale(r.vertices[1].ray_direction, reach)),
+						with_alpha(ray_colour(r.vertices[0].next), 210), 2.25f });
+				}
+			}
+		}
+
+		// The shadow rays, under the path. Each step shows less than the one
+		// before, so the first one hidden ends the walk.
+		for (int s = 0; s < n; ++s) {
+			const float reveal = playback.reveal(s, n);
+			if (reveal <= 0.0f) break;
+			if (steps[s].kind != PathStep::Kind::Shadows) continue;
+			const int i = steps[s].vertex;
+			const bool hot = i == in.hovered || i == on_vertex;
+			for (const ShadowSample& sh : rec.vertices[i].shadows) {
+				const bool open = !(sh.length < 1e30f);
+				const Vector3 end = Vector3Add(sh.origin, Vector3Scale(sh.direction, open ? kOpenRayLength : sh.length));
+				add_ray(sh.origin, end, open, reveal, shadow_colour(sh), hot ? 2.5f : 1.25f);
+			}
+		}
+
+		// The path: the first ray (from the camera, or to the point), then each bounce.
+		for (int s = 0; s < n; ++s) {
+			const float reveal = playback.reveal(s, n);
+			if (reveal <= 0.0f) break;
+			if (steps[s].kind != PathStep::Kind::Ray) continue;
+			const int i = steps[s].vertex;
+			const PathVertex& v = rec.vertices[i];
+			const bool hot = i == in.hovered || i == on_vertex;
+			add_ray(v.ray_origin, ray_end(v), v.hit == PathVertex::Hit::Sky, reveal, arriving_colour(rec, static_cast<size_t>(i)), hot ? 4.0f : 2.0f);
+		}
+
+		for (const PathVertex& v : rec.vertices)
+			if (v.hit != PathVertex::Hit::Sky) o.vertices.push_back(v.position);
+
+		// The vertices the path has reached, numbered.
+		for (size_t i = 0; i < rec.vertices.size(); ++i) {
+			if (playback.reveal(ray_step[i], n) < 1.0f) break;
+			const PathVertex& v = rec.vertices[i];
+			if (v.hit == PathVertex::Hit::Sky) continue;
+			const int vi = static_cast<int>(i);
+			o.markers.push_back({ v.position, vi + 1, vi == in.hovered || vi == on_vertex });
+		}
+		return o;
 	}
 
 } // namespace editor
