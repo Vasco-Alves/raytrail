@@ -570,6 +570,10 @@ namespace editor {
 	// +z side of the target) and `pitch` above the horizon, in radians, and
 	// `distance` away. The Trail View's camera, and what its animation track keys.
 	struct OrbitCamera {
+		// How far above or below the horizon it goes (radians): short of
+		// straight up or down, where the yaw would stop meaning anything.
+		static constexpr float kMaxPitch = 1.5f;
+
 		Vector3 target{};
 		float yaw = 0.8f, pitch = 0.5f, distance = 12.0f;
 		Vector3 eye() const {
@@ -577,6 +581,26 @@ namespace editor {
 			return Vector3Add(target, Vector3Scale({ cp * std::sin(yaw), std::sin(pitch), cp * std::cos(yaw) }, distance));
 		}
 	};
+
+	// The orbit camera as the editor's fly camera (raytrail::camera, which
+	// moves the Scene View's) keeps a camera: at its eye, with a rotation in
+	// degrees, x the pitch and y the yaw, looking along (sin y cos x, sin x,
+	// cos y cos x). It looks from its eye to its target: the other way from
+	// where yaw and pitch put the eye, seen from the target.
+	inline Vector3 fly_rotation(const OrbitCamera& o) {
+		return { -o.pitch * RAD2DEG, (o.yaw + PI) * RAD2DEG, 0.0f };
+	}
+
+	// And back: the camera at `eye` with the fly rotation `rotation` (its
+	// pitch kept to the orbit's), its target `distance` in front of it.
+	inline OrbitCamera orbit_from_fly(const Vector3& eye, const Vector3& rotation, float distance) {
+		OrbitCamera o;
+		o.yaw = rotation.y * DEG2RAD - PI;
+		o.pitch = std::clamp(-rotation.x * DEG2RAD, -OrbitCamera::kMaxPitch, OrbitCamera::kMaxPitch);
+		o.distance = distance;
+		o.target = Vector3Subtract(eye, o.eye()); // o.eye(), with the target at the origin: the eye's offset from it
+		return o;
+	}
 
 	// The angle from a to b the short way round, in (-pi, pi].
 	inline float angle_delta(float a, float b) {

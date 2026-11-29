@@ -5,7 +5,9 @@
 #include <raytrail/core/engine.hpp>
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/ecs/ecs.hpp>
+#include <raytrail/input/input.hpp>
 #include <raytrail/render/renderer.hpp>
+#include <raytrail/systems/camera_system.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
 
 #include <rlImGui.h>
@@ -189,6 +191,43 @@ namespace editor {
 		if (on) m_OnKeys = false;
 	}
 
+	void TrailViewPanel::take_camera() {
+		m_UserMoved = true;
+		m_Follow = false;
+		m_OnKeys = false;
+	}
+
+	void TrailViewPanel::request_frame() {
+		m_FrameRequest = true;
+		m_UserMoved = false;
+		m_Follow = false;
+		m_OnKeys = false;
+	}
+
+	// The Scene View's own fly camera (raytrail::camera) moves a stand-in for
+	// this one: at its eye, looking at its target. Flying, the eye moves and
+	// the target goes with it, as far in front as it was; orbiting, the eye
+	// goes round the target, which stays.
+	void TrailViewPanel::fly(const raytrail::components::CameraComponent& like, bool orbit, float dt) {
+		using raytrail::input::axis_value;
+		const bool turns = axis_value("LookX") != 0.0f || axis_value("LookY") != 0.0f;
+		const bool moves = !orbit && (axis_value("MoveX") != 0.0f || axis_value("MoveY") != 0.0f || axis_value("MoveZ") != 0.0f);
+		if (!turns && !moves) return; // held still, it stays on its keys or the ray it follows
+
+		raytrail::components::CameraComponent cam = like;
+		raytrail::components::TransformComponent t;
+		t.position = m_Orbit.eye();
+		t.rotation = fly_rotation(m_Orbit);
+		if (orbit) raytrail::camera::orbit_editor_camera(t, cam, m_Orbit.target, dt);
+		else raytrail::camera::update_editor_camera(t, cam, dt);
+		const OrbitCamera flown = orbit_from_fly(t.position, t.rotation, m_Orbit.distance);
+
+		take_camera();
+		m_Orbit.yaw = flown.yaw;
+		m_Orbit.pitch = flown.pitch;
+		if (!orbit) m_Orbit.target = flown.target;
+	}
+
 	void TrailViewPanel::frame(const PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
 		const raytrail::components::TransformComponent& cam_transform) {
 		const PathOverlay& overlay = inspector.overlay();
@@ -328,6 +367,10 @@ namespace editor {
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 		const bool visible = ImGui::Begin("Trail View", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 		ImGui::PopStyleVar();
+		// For the editor: the right button pressed over the window flies this
+		// camera, and F frames it when it's under the mouse or selected.
+		m_Hovered = visible && ImGui::IsWindowHovered();
+		m_Focused = visible && ImGui::IsWindowFocused();
 		if (!visible) {
 			m_Size = { 0.0f, 0.0f }; // nothing to render while hidden
 			ImGui::End();
@@ -349,31 +392,27 @@ namespace editor {
 				Rectangle{ 0.0f, 0.0f, static_cast<float>(m_Texture.texture.width), -static_cast<float>(m_Texture.texture.height) });
 		}
 
-		// The mouse: drag to orbit, right- or middle-drag to pan, the wheel to
-		// zoom. Moving the camera by hand takes it: off the ray it followed and
-		// off its keys, while the animation plays on. A click that doesn't drag
-		// selects the ray under it (below, once the view's projection is known).
+		// The mouse: drag to orbit, middle-drag to pan, the wheel to zoom (the
+		// right button flies it, as in the Scene View: the editor sees to that,
+		// with ImGui blind to the mouse meanwhile). Moving the camera by hand
+		// takes it: off the ray it followed and off its keys, while the
+		// animation plays on. A click that doesn't drag selects the ray under
+		// it (below, once the view's projection is known).
 		ImGui::SetCursorScreenPos(p0);
 		ImGui::SetNextItemAllowOverlap(); // the toolbar's buttons sit over it
-		ImGui::InvisibleButton("##view", avail,
-			ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
+		ImGui::InvisibleButton("##view", avail, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
 		const ImGuiIO& io = ImGui::GetIO();
 		const bool view_hovered = ImGui::IsItemHovered(), view_active = ImGui::IsItemActive();
 		const bool clicked = ImGui::IsItemDeactivated() && ImGui::IsMouseReleased(ImGuiMouseButton_Left)
 			&& io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < io.MouseDragThreshold * io.MouseDragThreshold;
-		const auto take_camera = [this] {
-			m_UserMoved = true;
-			m_Follow = false;
-			m_OnKeys = false;
-		};
 		// Past the drag threshold, so that a click leaves the camera where it is.
 		const bool orbiting = view_active && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
-		const bool panning = view_active && (ImGui::IsMouseDragging(ImGuiMouseButton_Right) || ImGui::IsMouseDragging(ImGuiMouseButton_Middle));
+		const bool panning = view_active && ImGui::IsMouseDragging(ImGuiMouseButton_Middle);
 		if ((orbiting || panning) && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
 			take_camera();
 			if (orbiting) {
 				m_Orbit.yaw -= io.MouseDelta.x * 0.006f;
-				m_Orbit.pitch = std::clamp(m_Orbit.pitch + io.MouseDelta.y * 0.006f, -1.5f, 1.5f);
+				m_Orbit.pitch = std::clamp(m_Orbit.pitch + io.MouseDelta.y * 0.006f, -OrbitCamera::kMaxPitch, OrbitCamera::kMaxPitch);
 			} else {
 				const float pixel = 2.0f * m_Orbit.distance * std::tan(kFov * 0.5f * DEG2RAD) / avail.y;
 				const Vector3 f = Vector3Normalize(Vector3Subtract(m_Orbit.target, m_Orbit.eye()));
@@ -412,9 +451,9 @@ namespace editor {
 			dl->AddText(ImVec2(p0.x + (avail.x - ts.x) * 0.5f, p0.y + avail.y * 0.5f), ImGui::GetColorU32(ui::col::text_dim), hint);
 		}
 		const bool keyed = has_keys && m_OnKeys;
-		const char* help = keyed ? "On its keys (the timeline's Trail View track): drag to take the camera"
-			: m_Follow ? "Following the ray the playback is on: drag to take the camera back"
-			: "Drag: orbit   Right-drag: pan   Wheel: zoom";
+		const char* help = keyed ? "On its keys (the timeline's Trail View track): move it to take the camera"
+			: m_Follow ? "Following the ray the playback is on: move it to take the camera back"
+			: "Drag: orbit   Right button + WASD, Q/E: fly   Middle-drag: pan   Wheel: zoom";
 		const ImVec2 help_size = ImGui::CalcTextSize(help);
 		const ImVec2 help_at(p0.x + 8.0f * s, p1.y - help_size.y - 8.0f * s);
 		dl->AddRectFilled(ImVec2(help_at.x - 4.0f * s, help_at.y - 2.0f * s), ImVec2(help_at.x + help_size.x + 4.0f * s, help_at.y + help_size.y + 2.0f * s),
@@ -430,13 +469,8 @@ namespace editor {
 		dl->AddRectFilled(ImVec2(t0.x - 3.0f * s, t0.y - 3.0f * s), ImVec2(t0.x + 5.0f * b + 4.0f * gap + 3.0f * s, t0.y + b + 3.0f * s),
 			ImGui::GetColorU32(ui::col::alpha(ui::col::chrome, 0.8f)), 4.0f * s);
 		ImGui::SetCursorScreenPos(t0);
-		if (ui::icon_button(ICON_FA_EXPAND, false, b)) {
-			m_FrameRequest = true;
-			m_UserMoved = false;
-			m_Follow = false;
-			m_OnKeys = false;
-		}
-		ui::tooltip("Frame the paths and the render camera (and frame new picks again)");
+		if (ui::icon_button(ICON_FA_EXPAND, false, b)) request_frame();
+		ui::tooltip("Frame the paths and the render camera, and frame new picks again (F)");
 		ImGui::SameLine(0.0f, gap);
 		if (ui::icon_button(ICON_FA_LOCATION_ARROW, m_Follow, b)) set_following(!m_Follow);
 		ui::tooltip(m_Follow ? "Stop following the ray"

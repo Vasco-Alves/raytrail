@@ -28,11 +28,12 @@ namespace editor {
 	// render camera can't: from there a camera ray is a single point.
 	//
 	// Its camera is its own, apart from the render camera the animation moves:
-	// it frames each new pixel or point until the user moves it, can follow
-	// the ray a playback is on, and can be keyed on the animation's timeline
-	// (its Trail View track) — and taken off those keys by hand while the
-	// animation plays on. Exported animations can render this view instead of
-	// the image.
+	// it frames each new pixel or point until the user moves it (dragging it
+	// round its target, or flying it as the Scene View's camera flies), can
+	// follow the ray a playback is on, and can be keyed on the animation's
+	// timeline (its Trail View track) — and taken off those keys by hand while
+	// the animation plays on. Exported animations can render this view instead
+	// of the image.
 	class TrailViewPanel {
 	public:
 		// Draws the view into its texture. Call before the ImGui frame while the
@@ -41,13 +42,28 @@ namespace editor {
 		void render(const PathInspectorPanel& inspector, raytrail::systems::RaytracerSystem& raytracer,
 			const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform);
 		// The window: the texture, the mouse's camera controls (drag to orbit,
-		// right- or middle-drag to pan, the wheel to zoom; a click selects the
-		// inspector's ray under it), the toolbar, and the numbered vertices and
-		// dots over it. `has_keys`: the Trail View track has keys to put the
-		// camera on. `open` goes false when closed.
+		// middle-drag to pan, the wheel to zoom; a click selects the inspector's
+		// ray under it; the right button flies it, see fly), the toolbar, and
+		// the numbered vertices and dots over it. `has_keys`: the Trail View
+		// track has keys to put the camera on. `open` goes false when closed.
 		void on_imgui_render(PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
 			const raytrail::components::TransformComponent& cam_transform, bool has_keys, bool& open);
 		void shutdown();
+
+		// The mouse is over the window, and it has the focus (as of the last
+		// on_imgui_render: stale once the window is no longer drawn).
+		bool hovered() const { return m_Hovered; }
+		bool focused() const { return m_Focused; }
+		// Flies the camera with the Scene View's controls, for the editor to
+		// call while the right button pressed over this view is held: the mouse
+		// turns it, WASD moves it and Q/E take it down and up (Shift faster,
+		// Ctrl slower), or with Alt the mouse turns it round its target. The
+		// speed and sensitivity are `like`'s, the editor camera's. Moving it
+		// takes the camera, as a drag does.
+		void fly(const raytrail::components::CameraComponent& like, bool orbit, float dt);
+		// Frames the paths and the render camera, and new picks again: the
+		// toolbar's Frame, or F for this view.
+		void request_frame();
 
 		// Renders the view at w x h into a PNG at `path` (a frame of an exported
 		// animation), with the numbered vertices, dots and labels drawn into it;
@@ -69,6 +85,9 @@ namespace editor {
 		void set_following(bool on);
 
 	private:
+		// Moved by hand: off the ray it followed and off its keys, and new
+		// picks no longer frame it (until Frame).
+		void take_camera();
 		void observer(raytrail::components::CameraComponent& camera, raytrail::components::TransformComponent& transform) const;
 		// Aims the camera at what the inspector shows and the render camera, from their side.
 		void frame(const PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
@@ -87,6 +106,8 @@ namespace editor {
 		Font m_Font{};               // for the labels drawn into exported frames
 		bool m_FontLoaded = false;
 		Vector2 m_Size{};            // the image in the window, last frame
+		bool m_Hovered = false;      // the window, last frame
+		bool m_Focused = false;
 		OrbitCamera m_Orbit{};
 		// The view frames itself when it first shows and on every new pick,
 		// until the user moves its camera (or the animation drives it); Frame

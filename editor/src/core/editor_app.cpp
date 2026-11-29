@@ -327,15 +327,17 @@ namespace editor {
 		// camera (game_owns_view is false). When the game owns the view its scene
 		// camera is in charge and the mouse belongs to the game, so the RMB-to-fly
 		// grab must not run here or right-clicking would steal/release the cursor.
+		// RMB over the Trail View flies its own camera the same way instead.
 		if (!game_owns_view) {
-			if (m_ViewportPanel.is_hovered() && raytrail::input::action_pressed("MouseRight")) {
-				m_IsFlying = true;
-				raytrail::input::lock_cursor();
+			if (!m_IsFlying && raytrail::input::action_pressed("MouseRight")) {
+				const bool trail = trail_view_shown() && m_TrailViewPanel.hovered();
+				if (trail || m_ViewportPanel.is_hovered()) begin_fly(trail);
 			}
 
 			if (m_IsFlying) {
 				// Scroll while flying tunes the base fly speed (Shift/Ctrl in the
 				// camera system give a temporary sprint/precision modifier on top).
+				// One speed for both views: they fly through the same scene.
 				float wheel = GetMouseWheelMove();
 				if (wheel != 0.0f) {
 					m_EditorCamera.move_speed = std::clamp(m_EditorCamera.move_speed * (1.0f + 0.15f * wheel), 0.5f, 100.0f);
@@ -343,15 +345,14 @@ namespace editor {
 				}
 
 				bool orbiting = IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT);
-				if (orbiting)
+				if (m_FlyingTrailView)
+					m_TrailViewPanel.fly(m_EditorCamera, orbiting, dt);
+				else if (orbiting)
 					raytrail::camera::orbit_editor_camera(m_EditorCameraTransform, m_EditorCamera, m_OrbitTarget, dt);
 				else
 					raytrail::camera::update_editor_camera(m_EditorCameraTransform, m_EditorCamera, dt);
 
-				if (raytrail::input::action_released("MouseRight")) {
-					m_IsFlying = false;
-					raytrail::input::unlock_cursor();
-				}
+				if (raytrail::input::action_released("MouseRight")) end_fly();
 			}
 		}
 
@@ -433,13 +434,19 @@ namespace editor {
 
 		// The path inspector's Trail View, rasterized like the viewport and before
 		// the UI (in Render mode the rasterizer has nothing else to draw).
-		if (m_SceneState == SceneState::Render && !m_IsExporting && active_panels().path_inspector && active_panels().trail_view)
+		if (trail_view_shown())
 			m_TrailViewPanel.render(m_PathInspectorPanel, m_Raytracer, m_EditorCamera, m_EditorCameraTransform);
 
 		// 2. Render the UI
 		ClearBackground(BLACK);
 		rlImGuiBegin();
 		ImGuizmo::BeginFrame();
+		// The view a flight began over takes the focus, as a click would give it
+		// (ImGui doesn't see the right button that began it: see begin_fly).
+		if (m_FocusWindow) {
+			ImGui::SetWindowFocus(m_FocusWindow);
+			m_FocusWindow = nullptr;
+		}
 
 		// ==========================================
 		// DEFERRED UI LAYOUT LOADING & SAVING
@@ -775,7 +782,11 @@ namespace editor {
 				m_HierarchyPanel.begin_rename(selected);
 			}
 
-			if (selected != raytrail::entity::null && ImGui::IsKeyPressed(ImGuiKey_F)) {
+			// F: the Trail View frames its paths, when F goes to it; otherwise the
+			// Scene View's camera goes to the selected entity.
+			if (ImGui::IsKeyPressed(ImGuiKey_F) && trail_view_targeted()) {
+				m_TrailViewPanel.request_frame();
+			} else if (selected != raytrail::entity::null && ImGui::IsKeyPressed(ImGuiKey_F)) {
 				auto* transform = raytrail::get_registry().try_get_component<raytrail::components::TransformComponent>(selected);
 				if (transform) {
 					Vector3 wp = transform->world_position();
@@ -1164,6 +1175,39 @@ namespace editor {
 		return false;
 	}
 
+	// While a camera flies, the mouse turns it: the cursor is locked (hidden,
+	// with no screen edge to stop at), and ImGui neither sees the mouse (nothing
+	// under the locked cursor lights up or takes the click) nor changes the
+	// cursor, which would unlock it (rlImGui shows the cursor to change it).
+	static constexpr ImGuiConfigFlags kFlyingImGuiFlags = ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoMouseCursorChange;
+
+	void EditorApp::begin_fly(bool trail_view) {
+		m_IsFlying = true;
+		m_FlyingTrailView = trail_view;
+		m_FlyCursor = GetMousePosition();
+		m_FocusWindow = trail_view ? "Trail View" : "Scene View";
+		raytrail::input::lock_cursor();
+		ImGui::GetIO().ConfigFlags |= kFlyingImGuiFlags;
+	}
+
+	void EditorApp::end_fly() {
+		if (!m_IsFlying) return;
+		m_IsFlying = false;
+		m_FlyingTrailView = false;
+		raytrail::input::unlock_cursor(); // puts it in the middle of the window
+		SetMousePosition(static_cast<int>(m_FlyCursor.x), static_cast<int>(m_FlyCursor.y));
+		ImGui::GetIO().ConfigFlags &= ~kFlyingImGuiFlags;
+	}
+
+	bool EditorApp::trail_view_shown() {
+		return m_SceneState == SceneState::Render && !m_IsExporting && active_panels().path_inspector && active_panels().trail_view;
+	}
+
+	bool EditorApp::trail_view_targeted() {
+		if (!trail_view_shown()) return false;
+		return m_TrailViewPanel.hovered() || (m_TrailViewPanel.focused() && !m_ViewportPanel.is_hovered());
+	}
+
 	void EditorApp::on_play() {
 		m_SceneState = SceneState::Play;
 		raytrail::logger::info("Mode set to: PLAYING");
@@ -1186,7 +1230,7 @@ namespace editor {
 		// Play starts UNfocused: the game receives no input and the cursor stays
 		// free, so you can tweak panels first. Click the viewport to engage.
 		m_PlaytestFocused = false;
-		m_IsFlying = false; // never carry an editor fly-grab into play
+		end_fly(); // never carry an editor fly-grab into play
 		raytrail::input::set_input_gate(false);
 
 		raytrail::set_playing(true);
@@ -2376,6 +2420,7 @@ namespace editor {
 					row("Tune fly speed", "Scroll while flying");
 					row("Orbit camera", "RMB + Alt");
 					row("Focus selected", "F");
+					row("Trail View camera", "The same, over the Trail View; F frames it");
 					row("Gizmo: none/move/rotate/scale", "Q / W / R / S  (Ctrl = snap)");
 					row("Select object", "Left-click in viewport");
 					row("Add to / remove from selection", "Ctrl+click (viewport or hierarchy)");

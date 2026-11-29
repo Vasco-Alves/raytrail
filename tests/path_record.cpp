@@ -14,6 +14,7 @@
 #include "editor/panels/path_view.hpp"
 
 #include <raytrail/ecs/components.hpp>
+#include <raytrail/systems/camera_system.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
 #include <raytrail/systems/transform_system.hpp>
 #include <raytrail/ecs/ecs.hpp>
@@ -656,6 +657,26 @@ int main() {
 		check(Vector3Length(off) > 0.5f * f.distance && e.y > from.y, "and looks at it from the side, from above");
 		const editor::OrbitCamera sky = editor::follow_camera(from, { 0.0f, 201.0f, 0.0f });
 		check(sky.distance < 10.0f, "a ray off to the sky is followed for its first stretch");
+
+		// Flown as the Scene View's camera flies (raytrail::camera), from the
+		// orbit's eye, and back.
+		editor::OrbitCamera c;
+		c.target = { 1.0f, 2.0f, -3.0f };
+		c.yaw = 2.5f; c.pitch = -0.4f; c.distance = 7.0f;
+		TransformComponent fly_t;
+		CameraComponent fly_c;
+		fly_t.position = c.eye();
+		fly_t.rotation = editor::fly_rotation(c);
+		raytrail::camera::update_editor_camera(fly_t, fly_c, 0.016f); // no input: it only aims the camera
+		const Vector3 aim = Vector3Normalize(Vector3Subtract({ fly_c.target.x, fly_c.target.y, fly_c.target.z }, fly_t.position));
+		check(near(fly_t.position, c.eye()) && near(aim, Vector3Normalize(Vector3Subtract(c.target, c.eye()))),
+			"the fly camera at an orbit's eye, with its rotation, looks at its target");
+		const editor::OrbitCamera back = editor::orbit_from_fly(fly_t.position, fly_t.rotation, c.distance);
+		check(near(back.target, c.target) && nearf(editor::angle_delta(c.yaw, back.yaw), 0.0f) && nearf(back.pitch, c.pitch)
+			&& nearf(back.distance, c.distance), "and back, the orbit it was");
+		const editor::OrbitCamera steep = editor::orbit_from_fly(fly_t.position, { -89.0f, 30.0f, 0.0f }, 2.0f);
+		check(nearf(steep.pitch, editor::OrbitCamera::kMaxPitch) && near(steep.eye(), fly_t.position),
+			"looking down further than an orbit goes keeps to its pitch, the eye where it was");
 	}
 
 	// What samples say about their mean (Monte Carlo).

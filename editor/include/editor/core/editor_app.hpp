@@ -263,6 +263,21 @@ namespace editor {
 		};
 		bool m_IsFlying = false;
 		Vector3 m_OrbitTarget = { 0.0f, 0.0f, 0.0f };
+		// The camera flying: the Scene View's (the editor camera) or the Trail
+		// View's, whichever the right button was pressed over. The view flown
+		// takes the focus, and the cursor comes back where the flight began.
+		bool m_FlyingTrailView = false;
+		Vector2 m_FlyCursor{};
+		const char* m_FocusWindow = nullptr; // a window to focus in the next UI frame
+		// The right button held over a view flies its camera: the mouse is the
+		// camera's until it is let go (see begin_fly).
+		void begin_fly(bool trail_view);
+		void end_fly();
+		// The Trail View is on screen (Render mode, with the Path Inspector).
+		bool trail_view_shown();
+		// F, for a view's camera, goes to the Trail View: it's under the mouse,
+		// or it's the one selected and the Scene View isn't under the mouse.
+		bool trail_view_targeted();
 
 		// --- Sub-Systems ---
 		raytrail::systems::RaytracerSystem m_Raytracer;
