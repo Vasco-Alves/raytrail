@@ -239,6 +239,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the layering, the per-frame
 - [**nlohmann_json**](https://github.com/nlohmann/json) — scene, animation and config serialization.
 - [**portable-file-dialogs**](https://github.com/samhocevar/portable-file-dialogs) — native OS folder/file dialogs.
 
+Help > About Raytrail lists them, with the fonts, each with its version, license and a link; [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) gives every copyright notice and license text, down to the libraries raylib builds in.
+
 ## Making a release zip
 
 ```bash
@@ -246,7 +248,7 @@ cmake --build --preset x64-release
 cd out/build/x64-release && cpack -G ZIP -C Release
 ```
 
-This produces `raytrail-<version>-win64.zip` containing the editor, the game runtime, the assets and the docs — a standalone, redistributable build.
+This produces `raytrail-<version>-win64.zip` containing the editor, the game runtime, the assets, the docs and the third-party notices — a standalone, redistributable build.
 
 ## Roadmap / known limitations
 
@@ -257,6 +259,6 @@ This produces `raytrail-<version>-win64.zip` containing the editor, the game run
 
 ## License
 
-The engine is released under the [MIT License](LICENSE). Vendored dependencies retain their own licenses (see each folder under `vendor/`).
+Raytrail is released under the [MIT License](LICENSE). The libraries, fonts and model it ships with keep their own licenses: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), in the release zip too, gives each one's copyright notice and license text.
 
 The demo dragon (`editor/assets/demo/models/dragon.obj`, copied into every new project) is a reduced, 100,000-triangle version of the Stanford Dragon from the [Stanford 3D Scanning Repository](https://graphics.stanford.edu/data/3Dscanrep/), courtesy of the Stanford University Computer Graphics Laboratory. It is **not** covered by the MIT License: the repository allows research use and free redistribution, and asks that published images made with it credit the Stanford Computer Graphics Laboratory, but it may not be used commercially or appear in a product for sale without Stanford's permission. Replace it before shipping a commercial game.

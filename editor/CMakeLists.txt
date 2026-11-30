@@ -14,6 +14,7 @@ set(EDITOR_SOURCES
     "src/panels/scene_hierarchy_panel.cpp"
     "src/panels/trail_view_panel.cpp"
     "src/panels/viewport_panel.cpp"
+    "src/ui/about.cpp"
     "src/ui/toast.cpp"
     "src/ui/ui.cpp"
     "src/utils/file_dialogs.cpp"
@@ -49,5 +50,9 @@ add_custom_command(TARGET editor POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
     "${CMAKE_CURRENT_SOURCE_DIR}/assets"
     "$<TARGET_FILE_DIR:editor>/assets"
+    # Help > About opens the notices beside the executable, as in the package.
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
+    "$<TARGET_FILE_DIR:editor>"
     COMMENT "Copying engine + editor assets to build directory..."
 )

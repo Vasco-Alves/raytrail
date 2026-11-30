@@ -1,6 +1,7 @@
 #include "editor/core/editor_app.hpp"
 #include "editor/core/entity_commands.hpp"
 #include "editor/core/spawn.hpp"
+#include "editor/ui/about.hpp"
 #include "editor/ui/toast.hpp"
 #include "editor/ui/ui.hpp"
 #include "editor/utils/file_dialogs.hpp"
@@ -18,7 +19,6 @@
 #include <cstdio>
 
 #include <raytrail/core/engine.hpp>
-#include <raytrail/core/version.hpp>
 #include <raytrail/core/vfs.hpp>
 #include <raytrail/core/file_system.hpp>
 #include <raytrail/core/events.hpp>
@@ -2597,19 +2597,7 @@ namespace editor {
 		// ==========================================
 		if (m_ShowAboutModal) ImGui::OpenPopup("About Raytrail");
 		if (ImGui::BeginPopupModal("About Raytrail", &m_ShowAboutModal, ImGuiWindowFlags_AlwaysAutoResize)) {
-			heading("Raytrail");
-			ImGui::SameLine();
-			ImGui::AlignTextToFramePadding();
-			ImGui::TextColored(col::text_faint, "v%s", RAYTRAIL_VERSION_STRING);
-			dim_text("A lab for learning how a path tracer makes an image.");
-			dim_text("Build a scene, watch it trace, open any pixel to see how it formed.");
-			ImGui::Spacing();
-			ImGui::TextUnformatted("(c) 2025-2026 Vasco Alves - MIT License");
-			ImGui::PushFont(nullptr, kFontSizeSmall);
-			ImGui::TextColored(col::text_faint, "Built on raylib, Dear ImGui, Jolt Physics, Lua/sol3,");
-			ImGui::TextColored(col::text_faint, "nlohmann_json, ImGuizmo and mini-ecs.");
-			ImGui::TextColored(col::text_faint, "Roboto font (Apache 2.0), Font Awesome icons (SIL OFL 1.1).");
-			ImGui::PopFont();
+			ui::about_contents();
 			ImGui::Spacing();
 			if (button("Close", Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
 				m_ShowAboutModal = false;

@@ -108,7 +108,8 @@ add_subdirectory(tests)
 install(TARGETS editor game RUNTIME DESTINATION . COMPONENT runtime)
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/engine/assets/" DESTINATION assets COMPONENT runtime)
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/editor/assets/" DESTINATION assets COMPONENT runtime)
-install(FILES README.md LICENSE CHANGELOG.md DESTINATION . COMPONENT runtime)
+# THIRD_PARTY_NOTICES.txt: the notices the libraries' licenses ask a binary to carry.
+install(FILES README.md LICENSE CHANGELOG.md THIRD_PARTY_NOTICES.txt DESTINATION . COMPONENT runtime)
 
 set(CPACK_GENERATOR ZIP)
 set(CPACK_PACKAGE_NAME "raytrail")
