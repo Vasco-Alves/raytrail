@@ -986,6 +986,12 @@ namespace editor {
 	}
 
 	bool EditorApp::save_scene() {
+		// Play runs the game on the scene, which Stop puts back as it was: saving now
+		// would write the game's state over the scene being edited.
+		if (m_SceneState == SceneState::Play) {
+			ui::toast(ui::ToastKind::Info, "Stop playing to save the scene.");
+			return false;
+		}
 		// An untitled scene (e.g. a fresh project with no scenes) has no path yet —
 		// route Save to Save As so the user names the file instead of failing.
 		if (m_CurrentScenePath.empty()) { open_save_as_modal(); return false; }
@@ -999,6 +1005,10 @@ namespace editor {
 
 
 	void EditorApp::open_save_as_modal() {
+		if (m_SceneState == SceneState::Play) {
+			ui::toast(ui::ToastKind::Info, "Stop playing to save the scene.");
+			return;
+		}
 		m_ShowSaveAsModal = true;
 		// Seed the name field with the current scene's filename (minus extension).
 		std::string name = m_CurrentScenePath;
@@ -1590,8 +1600,9 @@ namespace editor {
 					ImGui::EndMenu();
 				}
 
-				if (ImGui::MenuItemEx("Save Scene", ICON_FA_FLOPPY_DISK, "Ctrl+S")) save_scene();
-				if (ImGui::MenuItemEx("Save Scene As...", ICON_FA_FILE_PEN, "Ctrl+Shift+S")) open_save_as_modal();
+				const bool can_save = m_SceneState != SceneState::Play; // see save_scene
+				if (ImGui::MenuItemEx("Save Scene", ICON_FA_FLOPPY_DISK, "Ctrl+S", false, can_save)) save_scene();
+				if (ImGui::MenuItemEx("Save Scene As...", ICON_FA_FILE_PEN, "Ctrl+Shift+S", false, can_save)) open_save_as_modal();
 
 				ImGui::Separator();
 				if (ImGui::MenuItemEx("Export Game...", ICON_FA_FILE_EXPORT)) {
