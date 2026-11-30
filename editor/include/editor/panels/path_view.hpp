@@ -703,4 +703,29 @@ namespace editor {
 		return o;
 	}
 
+	// The box the Trail View frames: the render camera's eye and the path's
+	// first vertex (the surface of the picked pixel, or the picked point), with
+	// the rest of the path where it stays within twice the eye's distance of
+	// that vertex. A bounce that lands far away (a grazing ray across a floor,
+	// an infinite plane to the tracer) would otherwise push the camera back
+	// until the scene is a dot; it is still drawn, past the edge of the frame.
+	// `vertices` as PathOverlay's; with none (a pixel of sky), a point a few
+	// units along `forward` stands for them.
+	inline void framed_bounds(const Vector3& eye, const Vector3& forward, const std::vector<Vector3>& vertices,
+		Vector3& lo, Vector3& hi) {
+		lo = hi = eye;
+		const auto grow = [&](const Vector3& p) {
+			lo = Vector3Min(lo, p);
+			hi = Vector3Max(hi, p);
+		};
+		if (vertices.empty()) {
+			grow(Vector3Add(eye, Vector3Scale(forward, 5.0f)));
+			return;
+		}
+		const Vector3& first = vertices.front();
+		const float reach = 2.0f * Vector3Distance(eye, first);
+		for (const Vector3& v : vertices)
+			if (Vector3Distance(v, first) <= reach) grow(v);
+	}
+
 } // namespace editor

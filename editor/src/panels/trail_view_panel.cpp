@@ -223,13 +223,8 @@ namespace editor {
 		const PathOverlay& overlay = inspector.overlay();
 		const Vector3 e = cam_transform.world_position();
 		const Vector3 fwd = Vector3Normalize(Vector3Subtract({ camera.target.x, camera.target.y, camera.target.z }, e));
-		Vector3 lo = e, hi = e;
-		const auto grow = [&](const Vector3& p) {
-			lo = Vector3Min(lo, p);
-			hi = Vector3Max(hi, p);
-		};
-		for (const Vector3& v : overlay.vertices) grow(v);
-		if (overlay.vertices.empty()) grow(Vector3Add(e, Vector3Scale(fwd, 5.0f)));
+		Vector3 lo, hi;
+		framed_bounds(e, fwd, overlay.vertices, lo, hi);
 		m_Orbit.target = Vector3Scale(Vector3Add(lo, hi), 0.5f);
 		const float radius = std::max(0.5f, 0.5f * Vector3Distance(lo, hi));
 		m_Orbit.distance = 0.9f * radius / std::sin(kFov * 0.5f * DEG2RAD);

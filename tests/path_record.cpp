@@ -730,6 +730,17 @@ int main() {
 		const editor::OrbitCamera steep = editor::orbit_from_fly(fly_t.position, { -89.0f, 30.0f, 0.0f }, 2.0f);
 		check(nearf(steep.pitch, editor::OrbitCamera::kMaxPitch) && near(steep.eye(), fly_t.position),
 			"looking down further than an orbit goes keeps to its pitch, the eye where it was");
+
+		// What it frames: the render camera's eye and the path near the picked
+		// surface; a bounce that lands far off stays out of the frame.
+		Vector3 lo, hi;
+		const Vector3 framing_eye = { 0.0f, 2.0f, 6.0f };
+		editor::framed_bounds(framing_eye, { 0.0f, 0.0f, -1.0f },
+			{ { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.5f, -1.0f }, { 2.0f, 0.0f, -60.0f } }, lo, hi);
+		check(near(lo, { 0.0f, 0.0f, -1.0f }) && near(hi, { 1.0f, 2.0f, 6.0f }),
+			"the Trail View frames the eye and the path near the picked surface, not a bounce far off");
+		editor::framed_bounds(framing_eye, { 0.0f, 0.0f, -1.0f }, {}, lo, hi);
+		check(near(lo, { 0.0f, 2.0f, 1.0f }) && near(hi, framing_eye), "and for a pixel of sky, the eye and a few units ahead");
 	}
 
 	// What samples say about their mean (Monte Carlo).
