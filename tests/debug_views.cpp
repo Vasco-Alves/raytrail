@@ -3,8 +3,10 @@
 // by the CPU backend. Checks that counting changes nothing a query finds, that
 // the BVH spares most rays most of the scene, that the views see the normals,
 // colours and costs they should, and that the Bounces view counts what the
-// feature toggles and Max Bounces allow, as the path inspector does. No window,
-// no GPU (render_bench --view compares the GPU's views with these).
+// feature toggles and Max Bounces allow, as the path inspector does. Without
+// the BVH (Techniques::bvh off), every query finds the same and tests every
+// shape. No window, no GPU (render_bench --view compares the GPU's views with
+// these).
 
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/render/bvh.hpp>
@@ -141,6 +143,43 @@ int main() {
 		check(none.total() == 0, "a ray that misses the scene's box costs nothing");
 	}
 
+	// --- Without the BVH: the same hits, every shape tested ---
+	{
+		raytrail::raytracing::BVH bvh;
+		bvh.build(reg);
+		const Vector3 eye = { 0.0f, 2.0f, 8.0f };
+		bool same = true, every = true;
+		for (int y = 0; y < 36; ++y) {
+			for (int x = 0; x < 64; ++x) {
+				const Vector3 dir = Vector3Normalize({ (x - 31.5f) / 40.0f, -0.2f - (y - 17.5f) / 40.0f, -1.0f });
+				BvhCost with, without;
+				const auto a = bvh.traverse(eye, dir, inverse(dir), FLT_MAX, with);
+				const auto b = bvh.traverse_all(eye, dir, FLT_MAX, without);
+				if (a.has_value() != b.has_value() || (a && (a->entity != b->entity || a->hit_distance != b->hit_distance)))
+					same = false;
+				if (without.nodes != 0 || without.primitives != shapes) every = false;
+			}
+		}
+		check(same, "without the BVH a ray finds what it finds with it, as far");
+		check(every, "without the BVH a ray tests every shape, and enters no node");
+
+		// Shadow rays toward the lamp, from all over the floor.
+		bool blocked_same = true;
+		int blocked = 0;
+		for (int i = 0; i < 400; ++i) {
+			const Vector3 from = { -3.5f + 0.0175f * i, 0.02f, -6.5f + 0.0225f * (i % 160) * 2.0f };
+			const Vector3 to = Vector3Subtract({ 2.0f, 5.0f, 2.0f }, from);
+			const float range = Vector3Length(to);
+			const Vector3 dir = Vector3Scale(to, 1.0f / range);
+			bool g1 = false, g2 = false;
+			const bool o1 = bvh.occluded(from, dir, inverse(dir), range, g1);
+			const bool o2 = bvh.occluded_all(from, dir, range, g2);
+			if (o1 != o2 || g1 != g2) blocked_same = false;
+			if (o1) ++blocked;
+		}
+		check(blocked_same && blocked > 0, "without the BVH a shadow ray is blocked as it is with it");
+	}
+
 	// --- What the views see, pixel by pixel ---
 	RaytracerSystem rt;
 	rt.max_bounces = 4;
@@ -266,6 +305,42 @@ int main() {
 			"a rough floor doesn't bounce in the Lite preset");
 		check(rt.probe_pixel(camera, eye, mirror_x, mirror_y, w, h, 8).bounces >= 1.0f,
 			"a mirror bounces in the Lite preset");
+	}
+
+	// The BVH off in the tracer: the same paths and the same image, at the cost
+	// of every shape for each ray (the BVH Cost view's count, with no node).
+	{
+		rt.apply_quality_preset(RenderQualityPreset::Full);
+		bool same_paths = true;
+		for (int y = 0; y < h; y += 6) {
+			for (int x = 0; x < w; x += 9) {
+				rt.techniques.bvh = true;
+				const auto with = rt.inspect_pixel(camera, eye, x, y, w, h, 3);
+				const Vector3 sample_with = rt.sample_pixel(camera, eye, x, y, w, h, 3);
+				rt.techniques.bvh = false;
+				const auto without = rt.inspect_pixel(camera, eye, x, y, w, h, 3);
+				const Vector3 sample_without = rt.sample_pixel(camera, eye, x, y, w, h, 3);
+				if (with.vertices.size() != without.vertices.size() || !near(with.radiance, without.radiance, 0.0f)
+					|| !near(sample_with, sample_without, 0.0f))
+					same_paths = false;
+				for (size_t k = 0; same_paths && k < with.vertices.size(); ++k)
+					if (with.vertices[k].entity != without.vertices[k].entity) same_paths = false;
+			}
+		}
+		check(same_paths, "the tracer without the BVH traces the same paths, to the same light");
+		const auto probe = rt.probe_pixel(camera, eye, floor_x, floor_y, w, h, 0);
+		check(probe.cost.nodes == 0 && probe.cost.primitives == shapes, "without the BVH, BVH Cost counts every shape");
+		rt.techniques.bvh = true;
+		const auto with = rt.probe_pixel(camera, eye, floor_x, floor_y, w, h, 0);
+		check(with.cost.total() < shapes, "with the BVH, a ray tests fewer than all the shapes");
+		// With Compare, each side its own way.
+		rt.compare = RaytracerSystem::Compare::Bvh;
+		rt.compare_split = 0.5f;
+		const auto left = rt.probe_pixel(camera, eye, 2, floor_y, w, h, 0);
+		const auto right = rt.probe_pixel(camera, eye, w - 3, floor_y, w, h, 0);
+		check(left.cost.nodes > 0 && right.cost.nodes == 0 && right.cost.primitives == shapes,
+			"Compare BVH: the left side through the BVH, the right side every shape");
+		rt.compare = RaytracerSystem::Compare::None;
 	}
 
 	if (s_failures == 0) std::printf("[debug_views] all checks passed\n");

@@ -177,32 +177,60 @@ namespace raytrail::systems {
 		l.debug_view = loc("debug_view");
 		l.debug_scale = loc("debug_scale");
 		l.noise_scale = loc("noise_scale");
+		l.num_primitives = loc("num_primitives");
+	}
+
+	// A debug view's defines (none for the image's views).
+	static const char* view_defines(DebugView view) {
+		if (RaytracerSystem::shows_light(view)) return "";
+		return view == DebugView::Bounces ? "#define DEBUG_VIEWS\n"
+			: view == DebugView::Noise ? "#define NOISE_VIEW\n"
+			: "#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n";
+	}
+
+	bool RaytracerSystem::build_program(DebugProgram& p, const std::string& defines, const char* what) {
+		// The shader's own source with the build's defines after its #version
+		// line (#line keeps the compiler's line numbers those of the file).
+		std::string src = raytrail::fs::read_text("engine://shaders/raytracer.comp");
+		const size_t eol = src.find('\n');
+		if (eol != std::string::npos) {
+			src.insert(eol + 1, defines + "#line 2\n");
+			const unsigned int cs = rlLoadShader(src.c_str(), RL_COMPUTE_SHADER);
+			if (cs != 0) p.id = rlLoadShaderProgramCompute(cs);
+		}
+		if (p.id == 0) {
+			p.failed = true;
+			raytrail::logger::error(std::string("The compute shader's build ") + what + " failed: it renders on the CPU");
+			return false;
+		}
+		cache_gpu_uniform_locations(p.id, p.loc);
+		return true;
 	}
 
 	bool RaytracerSystem::ensure_debug_program(DebugView view) {
 		DebugProgram& p = m_DebugPrograms[debug_program_index(view)];
 		if (p.id != 0) return true;
 		if (p.failed || m_ComputeShaderProgram == 0) return false;
+		return build_program(p, view_defines(view), "for a debug view");
+	}
 
-		// The shader's own source with the build's defines after its #version
-		// line (#line keeps the compiler's line numbers those of the file).
-		const char* defines = view == DebugView::Bounces ? "#define DEBUG_VIEWS\n#line 2\n"
-			: view == DebugView::Noise ? "#define NOISE_VIEW\n#line 2\n"
-			: "#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n#line 2\n";
-		std::string src = raytrail::fs::read_text("engine://shaders/raytracer.comp");
-		const size_t eol = src.find('\n');
-		if (eol != std::string::npos) {
-			src.insert(eol + 1, defines);
-			const unsigned int cs = rlLoadShader(src.c_str(), RL_COMPUTE_SHADER);
-			if (cs != 0) p.id = rlLoadShaderProgramCompute(cs);
+	bool RaytracerSystem::ensure_program(DebugView view, bool bvh) {
+		if (m_ComputeShaderProgram == 0) return false;
+		if (bvh) return shows_light(view) || ensure_debug_program(view);
+		DebugProgram& p = no_bvh_program(view);
+		if (p.id != 0) return true;
+		if (p.failed) return false;
+		return build_program(p, std::string("#define NO_BVH\n") + view_defines(view), "without the BVH");
+	}
+
+	RaytracerSystem::ProgramRef RaytracerSystem::program_for(DebugView view, bool bvh) {
+		if (!bvh) {
+			const DebugProgram& p = no_bvh_program(view);
+			return { p.id, &p.loc };
 		}
-		if (p.id == 0) {
-			p.failed = true;
-			raytrail::logger::error("The compute shader's build for a debug view failed: the view renders on the CPU");
-			return false;
-		}
-		cache_gpu_uniform_locations(p.id, p.loc);
-		return true;
+		if (shows_light(view)) return { m_ComputeShaderProgram, &m_Loc };
+		const DebugProgram& p = m_DebugPrograms[debug_program_index(view)];
+		return { p.id, &p.loc };
 	}
 
 	void RaytracerSystem::create_specular_lut() {
@@ -253,6 +281,10 @@ namespace raytrail::systems {
 		for (DebugProgram& p : m_DebugPrograms) {
 			if (p.id != 0) rlUnloadShaderProgram(p.id);
 			p = DebugProgram{}; // the next on_start may manage a failed one
+		}
+		for (DebugProgram& p : m_NoBvhPrograms) {
+			if (p.id != 0) rlUnloadShaderProgram(p.id);
+			p = DebugProgram{};
 		}
 
 		// Delete SSBOs from VRAM
@@ -464,7 +496,10 @@ namespace raytrail::systems {
 			1.0f / (std::abs(ray.direction.y) > 1e-8f ? ray.direction.y : 1e-8f),
 			1.0f / (std::abs(ray.direction.z) > 1e-8f ? ray.direction.z : 1e-8f)
 		};
-		if (const auto hit = m_BVH.traverse(ray.origin, ray.direction, inv_dir, FLT_MAX, probe.cost)) {
+		// (Without the BVH, on its side of a split screen, every shape is tested.)
+		const auto hit = techniques_at(x, width).bvh ? m_BVH.traverse(ray.origin, ray.direction, inv_dir, FLT_MAX, probe.cost)
+			: m_BVH.traverse_all(ray.origin, ray.direction, FLT_MAX, probe.cost);
+		if (hit) {
 			probe.hit = true;
 			probe.entity = hit->entity;
 			probe.distance = hit->hit_distance;
@@ -586,11 +621,12 @@ namespace raytrail::systems {
 
 
 		// The GPU renders the debug views with its debug build of the shader,
-		// or leaves them to the CPU when that build failed.
+		// and each side of the image without the BVH with a build of its own;
+		// it leaves them to the CPU when a build it needs failed.
 		const DebugView view = debug_view;
 		const bool image_light = traces_image(view);
-		if (current_backend == RenderBackend::GPU && m_ComputeShaderProgram != 0 &&
-			(shows_light(view) || ensure_debug_program(view))) {
+		if (current_backend == RenderBackend::GPU && m_ComputeShaderProgram != 0 && ensure_program(view, techniques.bvh) &&
+			(compare_column(m_Width) >= m_Width || ensure_program(view, compared_techniques().bvh))) {
 			render_gpu_path(registry, camera, cam_transform);
 		} else {
 			std::vector<int> rows(m_Height);
@@ -767,7 +803,7 @@ namespace raytrail::systems {
 		};
 	}
 
-	Vector3 RaytracerSystem::shadow_transmittance(const Vector3& origin, const Vector3& dir, float max_t) {
+	Vector3 RaytracerSystem::shadow_transmittance(const Vector3& origin, const Vector3& dir, float max_t, bool bvh) {
 		const Vector3 inv = {
 			1.0f / (std::abs(dir.x) > 1e-8f ? dir.x : 1e-8f),
 			1.0f / (std::abs(dir.y) > 1e-8f ? dir.y : 1e-8f),
@@ -778,7 +814,8 @@ namespace raytrail::systems {
 		// any-hit query finds one without sorting the hits. Only a ray that
 		// crosses glass, and nothing opaque, needs the walk below.
 		bool glass = false;
-		if (m_BVH.occluded(origin, dir, inv, max_t, glass)) return { 0.0f, 0.0f, 0.0f };
+		if (bvh ? m_BVH.occluded(origin, dir, inv, max_t, glass) : m_BVH.occluded_all(origin, dir, max_t, glass))
+			return { 0.0f, 0.0f, 0.0f };
 		if (!glass) return { 1.0f, 1.0f, 1.0f };
 
 		Vector3 trans = { 1.0f, 1.0f, 1.0f };
@@ -791,7 +828,7 @@ namespace raytrail::systems {
 		// each interior segment absorbs by Beer–Lambert, exp(-σ·d) == pow(color, d),
 		// so tinted glass shadows scale with thickness. Mirrors the GPU backend.
 		for (int k = 0; k < 8; ++k) {
-			auto hit = m_BVH.traverse(o, dir, inv, remaining);
+			auto hit = bvh ? m_BVH.traverse(o, dir, inv, remaining) : m_BVH.traverse_all(o, dir, remaining);
 			if (!hit) break; // nothing more in the way → the light is reached
 
 			if (hit->transmission <= 0.0f) return { 0.0f, 0.0f, 0.0f }; // opaque blocker
@@ -819,7 +856,8 @@ namespace raytrail::systems {
 		return trans;
 	}
 
-	Vector3 RaytracerSystem::emitter_transmittance(const Vector3& origin, const Vector3& dir, float max_t, int index, float* reached) {
+	Vector3 RaytracerSystem::emitter_transmittance(const Vector3& origin, const Vector3& dir, float max_t, int index, float* reached,
+		bool bvh) {
 		const uint32_t target = m_EmitterEntities[index];
 		const Vector3 inv = {
 			1.0f / (std::abs(dir.x) > 1e-8f ? dir.x : 1e-8f),
@@ -834,7 +872,7 @@ namespace raytrail::systems {
 		Vector3 o = origin;
 		float travelled = 0.0f;
 		for (int k = 0; k < 8; ++k) {
-			auto hit = m_BVH.traverse(o, dir, inv, max_t - travelled);
+			auto hit = bvh ? m_BVH.traverse(o, dir, inv, max_t - travelled) : m_BVH.traverse_all(o, dir, max_t - travelled);
 			if (!hit) break; // it passed the emitter by
 			if (hit->entity == target) {
 				if (reached) *reached = travelled + hit->hit_distance;
@@ -873,7 +911,7 @@ namespace raytrail::systems {
 	}
 
 	Vector3 RaytracerSystem::direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, uint32_t& seed,
-		float p_spec, bool cosine, bool mis, std::vector<raytrail::raytracing::ShadowSample>* shadows) {
+		float p_spec, bool cosine, bool mis, bool bvh, std::vector<raytrail::raytracing::ShadowSample>* shadows) {
 		using namespace raytrail::raytracing;
 		Vector3 direct = { 0.0f, 0.0f, 0.0f };
 		// Adds one light sample's contribution (and records it for the inspector).
@@ -929,7 +967,7 @@ namespace raytrail::systems {
 			const Vector3 f = brdf_eval(s, ldir, light_alpha);
 			if (f.x + f.y + f.z <= 0.0f) continue;
 
-			Vector3 vis = shadow_transmittance(shadow_origin, ldir, ldist);
+			Vector3 vis = shadow_transmittance(shadow_origin, ldir, ldist, bvh);
 			float   falloff = 1.0f / std::max(ldist * ldist, 1e-4f);
 			// The light's intensity is its irradiance at unit distance times pi:
 			// a white Lambert surface facing it at that distance shows it as is.
@@ -949,7 +987,7 @@ namespace raytrail::systems {
 			const Vector3 f = brdf_eval(s, ldir, light_alpha);
 			if (f.x + f.y + f.z <= 0.0f) continue;
 
-			Vector3 vis = shadow_transmittance(shadow_origin, ldir, FLT_MAX);
+			Vector3 vis = shadow_transmittance(shadow_origin, ldir, FLT_MAX, bvh);
 			const float w = ndotl * dl.intensity * PI;
 			add(ShadowSample::Light::Directional, light_index, ldir, FLT_MAX, FLT_MAX, vis,
 				{ vis.x * lcolor.x * f.x * w, vis.y * lcolor.y * f.y * w, vis.z * lcolor.z * f.z * w });
@@ -1005,7 +1043,7 @@ namespace raytrail::systems {
 			// The emitter lies inside its bounding sphere, so it is reached before
 			// the sphere's far side if at all.
 			float reach = std::max(dist - em.radius, 0.0f);
-			Vector3 vis = emitter_transmittance(shadow_origin, ldir, dist + em.radius, light_index, &reach);
+			Vector3 vis = emitter_transmittance(shadow_origin, ldir, dist + em.radius, light_index, &reach, bvh);
 
 			// Radiance times the cone's solid angle: the cone sample's 1 / pdf.
 			float w = ndotl * omega;
@@ -1030,7 +1068,8 @@ namespace raytrail::systems {
 			1.0f / (std::abs(ray.direction.z) > 1e-8f ? ray.direction.z : 1e-8f)
 		};
 		BvhCost cost;
-		const auto hit = m_BVH.traverse(ray.origin, ray.direction, inv_dir, FLT_MAX, cost);
+		const auto hit = tech.bvh ? m_BVH.traverse(ray.origin, ray.direction, inv_dir, FLT_MAX, cost)
+			: m_BVH.traverse_all(ray.origin, ray.direction, FLT_MAX, cost);
 		if (view == DebugView::BvhCost) return { static_cast<float>(cost.total()), 0.0f, 0.0f };
 		if (!hit) return { 0.0f, 0.0f, 0.0f };
 		if (view == DebugView::Normals)
@@ -1077,7 +1116,8 @@ namespace raytrail::systems {
 		// ==========================================
 		// 1. PRIMARY HIT via BVH
 		// ==========================================
-		auto hit = m_BVH.traverse(ray.origin, ray.direction, inv_dir, FLT_MAX);
+		auto hit = tech.bvh ? m_BVH.traverse(ray.origin, ray.direction, inv_dir, FLT_MAX)
+			: m_BVH.traverse_all(ray.origin, ray.direction, FLT_MAX);
 
 		if (!hit) {
 			const Vector3 sky = sky_color(ray.direction);
@@ -1226,8 +1266,8 @@ namespace raytrail::systems {
 		// centre) and the bounce from the BRDF (GI: not the Lite mirror).
 		const float p_spec = enable_reflections ? s.p_spec : 0.0f;
 		const bool mis = tech.nee && tech.mis && enable_indirect && enable_soft_shadows;
-		Vector3 local = tech.nee ? direct_light(s, shadow_origin, seed, p_spec, tech.cosine, mis, record ? &vertex().shadows : nullptr)
-			: Vector3{ 0.0f, 0.0f, 0.0f };
+		Vector3 local = tech.nee ? direct_light(s, shadow_origin, seed, p_spec, tech.cosine, mis, tech.bvh,
+			record ? &vertex().shadows : nullptr) : Vector3{ 0.0f, 0.0f, 0.0f };
 
 		// Ambient fill (sky-derived, art-directable) on the diffuse part.
 		Vector3 sky_amb = sky_color(p.normal);
@@ -1610,20 +1650,14 @@ namespace raytrail::systems {
 
 	void RaytracerSystem::render_gpu_path(raytrail::Registry& registry, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) {
 
-		// The image's kernel (the image, or some of its bounces), or the view's
-		// debug build (on_update made sure it exists).
+		// Each side of the image renders with the build of the kernel its view
+		// and its techniques need (on_update made sure they exist): the image's
+		// (the image, or some of its bounces) or the view's debug build, with
+		// the BVH or without it. Uniforms belong to a program, so each build a
+		// frame uses gets them all.
 		const bool debug = !shows_light(debug_view);
-		const DebugProgram& dbg = m_DebugPrograms[debug_program_index(debug_view)];
-		const GpuUniformLocs& loc = debug ? dbg.loc : m_Loc;
-		rlEnableShader(debug ? dbg.id : m_ComputeShaderProgram);
-		if (debug) {
-			const int view = static_cast<int>(debug_view);
-			const float scale = debug_scale();
-			rlSetUniform(loc.debug_view, &view, RL_SHADER_UNIFORM_INT, 1);
-			rlSetUniform(loc.debug_scale, &scale, RL_SHADER_UNIFORM_FLOAT, 1);
-		}
 
-		// 1. Send Camera Uniforms (locations cached once at shader load — see
+		// The camera (locations cached once at shader load — see
 		// cache_gpu_uniform_locations; this runs every frame in RT Play).
 		float fov_scale = std::tan((camera.fov * 0.5f) * DEG2RAD);
 		Vector3 eye = cam_transform.world_position(); // child cameras: world, not local
@@ -1637,27 +1671,28 @@ namespace raytrail::systems {
 		// of its light.
 		const ShownBounces shown = shown_bounces();
 		int max_b = shown.last;
-		// The image's and the Noise build's (the others have none of these:
-		// their locations are -1, which GL ignores).
-		rlSetUniform(loc.first_bounce, &shown.first, RL_SHADER_UNIFORM_INT, 1);
-		rlSetUniform(loc.first_weight, &shown.first_weight, RL_SHADER_UNIFORM_FLOAT, 1);
-		rlSetUniform(loc.last_weight, &shown.last_weight, RL_SHADER_UNIFORM_FLOAT, 1);
-		const float noise = std::max(noise_max, 1e-6f);
-		rlSetUniform(loc.noise_scale, &noise, RL_SHADER_UNIFORM_FLOAT, 1);
-
-		rlSetUniform(loc.cam_pos, &eye, RL_SHADER_UNIFORM_VEC3, 1);
-		rlSetUniform(loc.cam_fwd, &fwd, RL_SHADER_UNIFORM_VEC3, 1);
-		rlSetUniform(loc.cam_up, &true_up, RL_SHADER_UNIFORM_VEC3, 1);
-		rlSetUniform(loc.cam_right, &right, RL_SHADER_UNIFORM_VEC3, 1);
-		rlSetUniform(loc.cam_fov_scale, &fov_scale, RL_SHADER_UNIFORM_FLOAT, 1);
-		rlSetUniform(loc.frame_count, &m_FrameCount, RL_SHADER_UNIFORM_UINT, 1);
 		// The shader hashes this into each pixel's seed; the salt shifts the streams.
 		const uint32_t seed_frame = m_TotalFramesRendered + seed_salt * 1000003u;
-		rlSetUniform(loc.total_frames, &seed_frame, RL_SHADER_UNIFORM_UINT, 1);
-		rlSetUniform(loc.max_bounces, &max_b, RL_SHADER_UNIFORM_INT, 1);
+		const float noise = std::max(noise_max, 1e-6f);
+		const int view = static_cast<int>(debug_view);
+		const float scale = debug_scale();
+		int num_point = (int)m_GPUPointLights.size();
+		int num_dir = (int)m_GPUDirLights.size();
+		int num_emit = (int)m_GPUEmitters.size();
+		int num_prims = (int)m_GPUPrimitives.size();
+		// Feature toggles (int 0/1) — must match the CPU integrator exactly.
+		int soft = enable_soft_shadows ? 1 : 0;
+		int refl = enable_reflections ? 1 : 0;
+		int refr = enable_refraction ? 1 : 0;
+		int indir = enable_indirect ? 1 : 0;
+		// The specular albedo table, on a texture unit nothing else uses (the
+		// rasterizer keeps its shadow map on 10).
+		const int lut_unit = 12;
 
-		// 2. Bind SSBOs (binding numbers must match the shader)
-		// (GL 4.3 guarantees only 8 SSBO bindings, 0-7: the model BVHs take 0.)
+		// The scene's buffers (binding numbers must match the shader; GL 4.3
+		// guarantees only 8 SSBO bindings, 0-7: the model BVHs take 0), the
+		// output texture the kernel writes and the float running sum it
+		// tonemaps from, and the table: bound once for every build.
 		rlBindShaderBuffer(m_ssboBlasNodes, 0);  // model BVHs
 		rlBindShaderBuffer(m_ssboNodes, 1);      // top-level BVH
 		rlBindShaderBuffer(m_ssboTriangles, 2);
@@ -1666,50 +1701,59 @@ namespace raytrail::systems {
 		rlBindShaderBuffer(m_ssboPointLights, 5);
 		rlBindShaderBuffer(m_ssboDirLights, 6);
 		rlBindShaderBuffer(m_ssboEmitters, 7);
-
-		int num_point = (int)m_GPUPointLights.size();
-		int num_dir = (int)m_GPUDirLights.size();
-		int num_emit = (int)m_GPUEmitters.size();
-		rlSetUniform(loc.num_point_lights, &num_point, RL_SHADER_UNIFORM_INT, 1);
-		rlSetUniform(loc.num_dir_lights, &num_dir, RL_SHADER_UNIFORM_INT, 1);
-		rlSetUniform(loc.num_emitters, &num_emit, RL_SHADER_UNIFORM_INT, 1);
-
-		// Environment uniforms (sky gradient + ambient fill) — match the CPU path.
-		rlSetUniform(loc.ambient_strength, &ambient_strength, RL_SHADER_UNIFORM_FLOAT, 1);
-		rlSetUniform(loc.sky_horizon, &sky_horizon_color, RL_SHADER_UNIFORM_VEC3, 1);
-		rlSetUniform(loc.sky_zenith, &sky_zenith_color, RL_SHADER_UNIFORM_VEC3, 1);
-		rlSetUniform(loc.sky_intensity, &sky_intensity, RL_SHADER_UNIFORM_FLOAT, 1);
-
-		// Camera / lens uniforms (tonemap exposure + depth of field).
-		rlSetUniform(loc.exposure, &exposure, RL_SHADER_UNIFORM_FLOAT, 1);
-		rlSetUniform(loc.aperture, &aperture, RL_SHADER_UNIFORM_FLOAT, 1);
-		rlSetUniform(loc.focus_distance, &focus_distance, RL_SHADER_UNIFORM_FLOAT, 1);
-		rlSetUniform(loc.firefly_clamp, &firefly_clamp, RL_SHADER_UNIFORM_FLOAT, 1);
-
-		// Feature toggles (int 0/1) — must match the CPU integrator exactly.
-		int soft = enable_soft_shadows ? 1 : 0;
-		int refl = enable_reflections ? 1 : 0;
-		int refr = enable_refraction ? 1 : 0;
-		int indir = enable_indirect ? 1 : 0;
-		rlSetUniform(loc.soft_shadows, &soft, RL_SHADER_UNIFORM_INT, 1);
-		rlSetUniform(loc.enable_reflections, &refl, RL_SHADER_UNIFORM_INT, 1);
-		rlSetUniform(loc.enable_refraction, &refr, RL_SHADER_UNIFORM_INT, 1);
-		rlSetUniform(loc.enable_indirect, &indir, RL_SHADER_UNIFORM_INT, 1);
-
-		// 3. Bind the Output Texture
-		// We tell OpenGL: "Take m_OutputTexture, and let the Compute Shader write directly into its memory!"
 		rlBindImageTexture(m_OutputTexture.id, 0, m_OutputTexture.format, false);
-		// ...and the float running sum it tonemaps from.
 		rlBindImageTexture(m_AccumTextureId, 1, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, false);
-		// The specular albedo table, on a texture unit nothing else uses (the
-		// rasterizer keeps its shadow map on 10).
-		const int lut_unit = 12;
 		rlActiveTextureSlot(lut_unit);
 		rlEnableTexture(m_SpecularLutTexture);
 		rlActiveTextureSlot(0);
-		rlSetUniform(loc.specular_albedo_lut, &lut_unit, RL_SHADER_UNIFORM_INT, 1);
 
-		// 4. DISPATCH — in horizontal row bands, never one giant dispatch.
+		// A build, enabled with every uniform the frame gives it (one a build
+		// doesn't have is at -1, which GL ignores).
+		const auto use = [&](const GpuUniformLocs& loc) {
+			if (debug) {
+				rlSetUniform(loc.debug_view, &view, RL_SHADER_UNIFORM_INT, 1);
+				rlSetUniform(loc.debug_scale, &scale, RL_SHADER_UNIFORM_FLOAT, 1);
+			}
+			// The image's and the Noise build's.
+			rlSetUniform(loc.first_bounce, &shown.first, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.first_weight, &shown.first_weight, RL_SHADER_UNIFORM_FLOAT, 1);
+			rlSetUniform(loc.last_weight, &shown.last_weight, RL_SHADER_UNIFORM_FLOAT, 1);
+			rlSetUniform(loc.noise_scale, &noise, RL_SHADER_UNIFORM_FLOAT, 1);
+
+			rlSetUniform(loc.cam_pos, &eye, RL_SHADER_UNIFORM_VEC3, 1);
+			rlSetUniform(loc.cam_fwd, &fwd, RL_SHADER_UNIFORM_VEC3, 1);
+			rlSetUniform(loc.cam_up, &true_up, RL_SHADER_UNIFORM_VEC3, 1);
+			rlSetUniform(loc.cam_right, &right, RL_SHADER_UNIFORM_VEC3, 1);
+			rlSetUniform(loc.cam_fov_scale, &fov_scale, RL_SHADER_UNIFORM_FLOAT, 1);
+			rlSetUniform(loc.frame_count, &m_FrameCount, RL_SHADER_UNIFORM_UINT, 1);
+			rlSetUniform(loc.total_frames, &seed_frame, RL_SHADER_UNIFORM_UINT, 1);
+			rlSetUniform(loc.max_bounces, &max_b, RL_SHADER_UNIFORM_INT, 1);
+
+			rlSetUniform(loc.num_point_lights, &num_point, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.num_dir_lights, &num_dir, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.num_emitters, &num_emit, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.num_primitives, &num_prims, RL_SHADER_UNIFORM_INT, 1); // the builds without the BVH
+
+			// Environment uniforms (sky gradient + ambient fill) — match the CPU path.
+			rlSetUniform(loc.ambient_strength, &ambient_strength, RL_SHADER_UNIFORM_FLOAT, 1);
+			rlSetUniform(loc.sky_horizon, &sky_horizon_color, RL_SHADER_UNIFORM_VEC3, 1);
+			rlSetUniform(loc.sky_zenith, &sky_zenith_color, RL_SHADER_UNIFORM_VEC3, 1);
+			rlSetUniform(loc.sky_intensity, &sky_intensity, RL_SHADER_UNIFORM_FLOAT, 1);
+
+			// Camera / lens uniforms (tonemap exposure + depth of field).
+			rlSetUniform(loc.exposure, &exposure, RL_SHADER_UNIFORM_FLOAT, 1);
+			rlSetUniform(loc.aperture, &aperture, RL_SHADER_UNIFORM_FLOAT, 1);
+			rlSetUniform(loc.focus_distance, &focus_distance, RL_SHADER_UNIFORM_FLOAT, 1);
+			rlSetUniform(loc.firefly_clamp, &firefly_clamp, RL_SHADER_UNIFORM_FLOAT, 1);
+
+			rlSetUniform(loc.soft_shadows, &soft, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.enable_reflections, &refl, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.enable_refraction, &refr, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.enable_indirect, &indir, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.specular_albedo_lut, &lut_unit, RL_SHADER_UNIFORM_INT, 1);
+		};
+
+		// DISPATCH — in horizontal row bands, never one giant dispatch.
 		// A single full-image dispatch at export resolutions (with high bounce
 		// counts) can run longer than the OS GPU watchdog allows (~2s on
 		// Windows/TDR); the driver then resets and the GL context dies, which
@@ -1720,7 +1764,8 @@ namespace raytrail::systems {
 		//
 		// A split screen (Compare) renders each side in dispatches of its own,
 		// over its columns, with its techniques: the kernel reads them as a
-		// uniform (see raytracer.comp). Without one, one side: the whole image.
+		// uniform (see raytracer.comp), and a side without the BVH with that
+		// build. Without one, one side: the whole image.
 		const int budget_px = 2'000'000 / std::max(1, max_bounces);
 		int band_rows = std::max(1, budget_px / std::max(1, m_Width));
 		band_rows = std::max(8, (band_rows / 8) * 8); // align to the 8x8 workgroup
@@ -1728,16 +1773,26 @@ namespace raytrail::systems {
 		const int right_from = compare_column(m_Width);
 		const struct { int from, to; Techniques tech; } sides[2] = {
 			{ 0, right_from, techniques }, { right_from, m_Width, compared_techniques() } };
+		unsigned int enabled = 0;
+		const GpuUniformLocs* loc = nullptr;
 		for (const auto& side : sides) {
 			if (side.to <= side.from) continue;
+			const ProgramRef program = program_for(debug_view, side.tech.bvh);
+			if (program.id == 0) continue; // (on_update checked; never, then)
+			if (program.id != enabled) {
+				rlEnableShader(program.id);
+				enabled = program.id;
+				loc = program.loc;
+				use(*loc);
+			}
 			const int bits = side.tech.bits();
-			rlSetUniform(loc.techniques, &bits, RL_SHADER_UNIFORM_INT, 1);
-			rlSetUniform(loc.column_offset, &side.from, RL_SHADER_UNIFORM_INT, 1);
-			rlSetUniform(loc.column_end, &side.to, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc->techniques, &bits, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc->column_offset, &side.from, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc->column_end, &side.to, RL_SHADER_UNIFORM_INT, 1);
 			const unsigned int group_x = (unsigned int)std::ceil((side.to - side.from) / 8.0f);
 			for (int y = 0; y < m_Height; y += band_rows) {
 				int rows = std::min(band_rows, m_Height - y);
-				rlSetUniform(loc.row_offset, &y, RL_SHADER_UNIFORM_INT, 1);
+				rlSetUniform(loc->row_offset, &y, RL_SHADER_UNIFORM_INT, 1);
 				rlComputeShaderDispatch(group_x, (unsigned int)std::ceil(rows / 8.0f), 1);
 			}
 		}

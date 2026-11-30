@@ -133,6 +133,15 @@ const int TECH_COSINE = 2;
 const int TECH_ROULETTE = 4;
 const int TECH_MIS = 8;
 
+#ifdef NO_BVH
+// The build without the BVH (Techniques::bvh off): every ray tests every
+// primitive in turn, as one leaf holding them all (a model still walks its
+// own BVH of triangles). A build of its own, not a technique bit: the image's
+// kernel carries none of its code. The split screen renders the side without
+// the BVH with it.
+uniform int   num_primitives;
+#endif
+
 // --- Debug views ---
 // Besides the image's kernel (this file as is), the host builds two more from
 // it, each the first time one of its views is shown, so that the image's
@@ -271,6 +280,12 @@ bool intersect_plane(Ray ray, mat4 inv_model, mat4 normal_mat, out float world_t
     if (abs(ld.y) < 1e-8) return false;
     float t = -lo.y / ld.y;
     if (t < 0.001) return false;
+    // A square 1000 units from its centre to each side, as far as its box in
+    // the BVH reaches (bvh.hpp's PLANE_HALF_EXTENT): the BVH must change what a
+    // ray costs, not what it finds. Row i of the inverse model matrix is one
+    // over the scale along axis i long: 1000 world units in local ones.
+    vec3 lh = lo + ld * t;
+    if (abs(lh.x) > 1000.0 * length(inv_model[0].xyz) || abs(lh.z) > 1000.0 * length(inv_model[2].xyz)) return false;
     world_t = t / scale;
     world_n = normalize(rl_transform_dir(normal_mat, vec3(0.0, 1.0, 0.0)));
     return true;
@@ -370,6 +385,14 @@ bool traverse_scene(Ray ray, float max_t, out HitInfo hit) {
     int stack[64]; int top=0; stack[top++]=0;
 
     while (top > 0) {
+#ifdef NO_BVH
+        // Without the BVH: one leaf, every primitive (no box tested, none entered).
+        top--;
+        GPUNode node;
+        node.left_child = 0u;
+        node.count = uint(num_primitives);
+        bool at_leaf = true;
+#else
         GPUNode node = tlas_nodes[stack[--top]];
         if (intersect_aabb(ro, inv_dir, node.bounds_min, node.bounds_max, best_t) >= 1e37) continue;
         COUNT_NODE();
@@ -390,6 +413,7 @@ bool traverse_scene(Ray ray, float max_t, out HitInfo hit) {
             node = tlas_nodes[next];
             COUNT_NODE();
         }
+#endif
         if (!at_leaf) continue;
         {
             for (uint pi=node.left_child; pi<node.left_child+node.count; pi++) {

@@ -20,7 +20,7 @@ Render mode is where the path tracer works in the open:
   ![The demo scene's light, bounce by bounce](docs/images/light_by_bounce.jpg)
   *The direct light (bounce 0); bounce 1 alone, the reflections in the metals and the sky's light on every surface (only bounce rays find the sky); bounce 2 alone, much dimmer, the light through the glass and colour bleeding off the spheres; and all of them added up: the image.*
 
-- **Techniques, side by side** — switch next event estimation, cosine-weighted bounces, the Russian roulette and multiple importance sampling, and split the view to compare one both ways: each converges to the same image, with another noise or speed (but for point and directional lights, which no ray can hit: only next event estimation finds them). The Path Inspector traces with the techniques of its pixel's side, so its paths show the difference too.
+- **Techniques, side by side** — switch next event estimation, cosine-weighted bounces, the Russian roulette, multiple importance sampling and the BVH, and split the view to compare one both ways: each converges to the same image, with another noise or speed (but for point and directional lights, which no ray can hit: only next event estimation finds them). Without the BVH every ray tests every shape: the very same image, pixel for pixel, at another cost. On the demo scene's dozen shapes the GPU is even faster that way; with 400 spheres, ten times slower. The Path Inspector traces with the techniques of its pixel's side, so its paths show the difference too.
 
   ![Next event estimation on the left, off on the right](docs/images/techniques_split.jpg)
   *Next event estimation on the left, off on the right: without shadow rays the sun lights nothing (no ray can hit a directional light), and what light is left, from the sky and the glowing cube, comes only when a bounce happens to find it.*
@@ -250,7 +250,7 @@ This produces `raytrail-<version>-win64.zip` containing the editor, the game run
 
 ## Roadmap / known limitations
 
-- **The lab, next** — the BVH as a technique to switch (every ray testing every shape, to see what the BVH spares it); a denoiser fed by the normals and the albedo; and a light bake for the real-time viewport. Further out: rays that aren't light, such as sound.
+- **The lab, next** — a denoiser fed by the normals and the albedo, and a light bake for the real-time viewport. Further out: rays that aren't light, such as sound.
 - **Animation** — entity keys hold whole-component snapshots (edit them via "Update From Scene"); entity tracks re-bind by entity *name* across scene loads.
 - **No 2D rendering** — the engine is 3D-focused; the early 2D scaffolding was removed and can return later (a component is one registry entry + one inspector row).
 - **Adding a component type is one registration per side** — an entry in `engine/src/ecs/component_registry.cpp` and a row in the editor's `inspector_components()` table.

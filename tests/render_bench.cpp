@@ -38,9 +38,10 @@
 //     --bounce N         Light by bounce: the light of bounces 0 to N (default 1); between
 //                        two whole bounces (2.25) the next one fades in, as the animation does
 //     --only             Light by bounce: of bounce N alone
-//     --no-nee  --uniform  --no-roulette  --no-mis   Techniques: no next event estimation,
-//                        uniform diffuse bounces, no Russian roulette, no multiple importance sampling
-//     --compare nee|cosine|roulette|mis [--split F]   the split screen: from F of the width
+//     --no-nee  --uniform  --no-roulette  --no-mis  --no-bvh   Techniques: no next event estimation,
+//                        uniform diffuse bounces, no Russian roulette, no multiple importance sampling,
+//                        no BVH (every ray tests every shape)
+//     --compare nee|cosine|roulette|mis|bvh [--split F]   the split screen: from F of the width
 //                        (default 0.5) on, that technique the other way
 //
 // The GPU backend needs a GL 4.3 context, so the tool opens a hidden window and
@@ -98,7 +99,7 @@ namespace {
 			"       [--rasterizer [--no-shadows] [--frames N]] [--rebuilds N] [--play N] [--seed N]\n"
 			"       [--view image|normals|albedo|cost|bounces|light|noise] [--cost-max N] [--noise-max X]\n"
 			"       [--bounce N] [--only]\n"
-			"       [--no-nee] [--uniform] [--no-roulette] [--no-mis] [--compare nee|cosine|roulette|mis [--split F]]\n");
+			"       [--no-nee] [--uniform] [--no-roulette] [--no-mis] [--no-bvh] [--compare nee|cosine|roulette|mis|bvh [--split F]]\n");
 	}
 
 	double ms_since(Clock::time_point t0) {
@@ -186,6 +187,7 @@ int main(int argc, char** argv) {
 		else if (!std::strcmp(a, "--uniform")) techniques.cosine = false;
 		else if (!std::strcmp(a, "--no-roulette")) techniques.roulette = false;
 		else if (!std::strcmp(a, "--no-mis")) techniques.mis = false;
+		else if (!std::strcmp(a, "--no-bvh")) techniques.bvh = false;
 		else if (!std::strcmp(a, "--compare")) {
 			using Compare = raytrail::systems::RaytracerSystem::Compare;
 			const char* c = next();
@@ -193,6 +195,7 @@ int main(int argc, char** argv) {
 			else if (!std::strcmp(c, "cosine")) compare = Compare::Cosine;
 			else if (!std::strcmp(c, "roulette")) compare = Compare::Roulette;
 			else if (!std::strcmp(c, "mis")) compare = Compare::Mis;
+			else if (!std::strcmp(c, "bvh")) compare = Compare::Bvh;
 			else { usage(); return 2; }
 		}
 		else if (!std::strcmp(a, "--split")) split = static_cast<float>(std::atof(next()));
@@ -342,9 +345,11 @@ int main(int argc, char** argv) {
 		RL_FREE(px);
 	}
 	double render_ms = ms_since(t0);
-	// Without its debug build the GPU leaves the debug views to the CPU.
-	if (backend == RenderBackend::GPU && !raytrail::systems::RaytracerSystem::shows_light(view) && !rt.gpu_debug_ready(view)) {
-		std::fprintf(stderr, "the GPU debug views are unavailable (raytracer.comp's DEBUG_VIEWS build failed)\n");
+	// Without a build it needs (a debug view's, or one without the BVH), the
+	// GPU leaves the image to the CPU.
+	if (backend == RenderBackend::GPU && !rt.gpu_builds_ready(view, rt.techniques, rt.compare)) {
+		std::fprintf(stderr, "a GPU build of raytracer.comp is unavailable (DEBUG_VIEWS, NOISE_VIEW or NO_BVH failed): "
+			"it rendered on the CPU\n");
 		return 1;
 	}
 	rt.export_to_png(out);

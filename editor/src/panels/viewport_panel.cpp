@@ -214,6 +214,7 @@ namespace editor {
 			case Compare::Cosine: return t.cosine ? "Diffuse bounces by the cosine" : "Uniform diffuse bounces";
 			case Compare::Roulette: return t.roulette ? "Russian roulette" : "No Russian roulette";
 			case Compare::Mis: return t.mis ? "Multiple importance sampling" : "No multiple importance sampling";
+			case Compare::Bvh: return t.bvh ? "BVH" : "No BVH: every shape tested";
 			default: return "";
 			}
 		}

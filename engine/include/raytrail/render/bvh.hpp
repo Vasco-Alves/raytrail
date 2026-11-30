@@ -333,11 +333,18 @@ namespace raytrail::raytracing {
 			};
 		}
 
+		// A plane is a square this many units from its centre to each side,
+		// along its own x and z axes: as far as its box in the BVH reaches, so
+		// that the BVH changes what a ray costs, never what it finds (an endless
+		// plane met past its box was found without the BVH and missed with it).
+		// raytracer.comp's intersect_plane bounds it the same.
+		inline constexpr float PLANE_HALF_EXTENT = 1000.0f;
+
 		// Plane: a large finite slab so SAH cost doesn't blow up. The slab is
 		// thin in the normal direction and huge in the tangent directions, which
 		// are the entity's local x and z axes through its WORLD matrix.
 		inline AABB aabb_from_plane(const Matrix& m) {
-			constexpr float HALF_EXTENT = 1000.0f;
+			constexpr float HALF_EXTENT = PLANE_HALF_EXTENT;
 			constexpr float THICKNESS = 0.01f;
 
 			const Vector3 centre = { m.m12, m.m13, m.m14 };
@@ -492,6 +499,8 @@ namespace raytrail::raytracing {
 						prim.kind = Prim::Kind::Plane;
 						prim.centre = { m.m12, m.m13, m.m14 };
 						prim.plane_normal = Vector3Normalize(Vector3CrossProduct({ m.m8, m.m9, m.m10 }, { m.m0, m.m1, m.m2 }));
+						prim.plane_x = Vector3Normalize({ m.m0, m.m1, m.m2 });
+						prim.plane_z = Vector3Normalize({ m.m8, m.m9, m.m10 });
 						break;
 					case raytrail::components::Shape3DComponent::Cube:
 						prim.kind = Prim::Kind::Cube;
@@ -600,24 +609,50 @@ namespace raytrail::raytracing {
 			}
 
 			if (best_prim == UINT32_MAX) return std::nullopt;
+			return hit_payload(best_prim, best_t, best_n, origin, dir);
+		}
 
-			// The surface is read once, for the hit that won, not for every
-			// closer candidate found on the way.
-			const Prim& prim = m_prims[best_prim];
-			HitPayload p{};
-			p.entity = prim.entity;
-			p.hit_distance = best_t;
-			p.hit_point = Vector3Add(origin, Vector3Scale(dir, best_t));
-			p.front_face = Vector3DotProduct(dir, best_n) < 0.0f;
-			p.normal = p.front_face ? best_n : Vector3Scale(best_n, -1.0f);
-			p.base_color = prim.surface.base_color;
-			p.roughness = prim.surface.roughness;
-			p.metallic = prim.surface.metallic;
-			p.emission = prim.surface.emission;
-			p.transmission = prim.surface.transmission;
-			p.ior = prim.surface.ior;
-			p.tint_strength = prim.surface.tint_strength;
-			return p;
+		// ----------------------------------------------------------
+		// Without the BVH (the BVH technique switched off): the same queries,
+		// testing every primitive in turn, as a ray would with no BVH at all.
+		// A model still walks its own BVH of triangles. They find what the
+		// BVH's queries find (a tie between two surfaces may go the other way):
+		// the BVH only spares the tests. In the order the GPU keeps them (its
+		// leaves'), so that a model's walk starts from the same best hit, and
+		// both backends count the same work.
+		// ----------------------------------------------------------
+		std::optional<HitPayload> traverse_all(const Vector3& origin, const Vector3& dir, float max_dist) const {
+			detail::NoCost none;
+			return traverse_all(origin, dir, max_dist, none);
+		}
+
+		template <class Cost>
+		std::optional<HitPayload> traverse_all(const Vector3& origin, const Vector3& dir, float max_dist, Cost& cost) const {
+			float    best_t = max_dist;
+			Vector3  best_n{};
+			uint32_t best_prim = UINT32_MAX;
+			for (const uint32_t i : m_prim_indices) {
+				float t; Vector3 n;
+				if (test_primitive(i, origin, dir, best_t, t, n, cost)) {
+					best_t = t;
+					best_n = n;
+					best_prim = i;
+				}
+			}
+			if (best_prim == UINT32_MAX) return std::nullopt;
+			return hit_payload(best_prim, best_t, best_n, origin, dir);
+		}
+
+		bool occluded_all(const Vector3& origin, const Vector3& dir, float max_dist, bool& glass) const {
+			glass = false;
+			detail::NoCost none;
+			for (const uint32_t i : m_prim_indices) {
+				float t; Vector3 n;
+				if (!test_primitive(i, origin, dir, max_dist, t, n, none)) continue;
+				if (m_prims[i].surface.transmission <= 0.0f) return true;
+				glass = true;
+			}
+			return false;
 		}
 
 		// ----------------------------------------------------------
@@ -704,6 +739,7 @@ namespace raytrail::raytracing {
 			Vector3               centre{};       // sphere centre / point on the plane
 			float                 radius = 0.0f;  // uniform sphere
 			Vector3               plane_normal{}; // plane
+			Vector3               plane_x{}, plane_z{}; // and its own axes along it, unit (its square's)
 			const TriangleBVH*    blas = nullptr; // model
 			detail::Surface       surface;        // material, in linear space
 		};
@@ -715,6 +751,27 @@ namespace raytrail::raytracing {
 
 
 	private:
+		// The hit on primitive `prim` at distance t along the ray, with its
+		// surface: read once, for the hit that won, not for every closer
+		// candidate found on the way.
+		HitPayload hit_payload(uint32_t prim_idx, float t, const Vector3& n, const Vector3& origin, const Vector3& dir) const {
+			const Prim& prim = m_prims[prim_idx];
+			HitPayload p{};
+			p.entity = prim.entity;
+			p.hit_distance = t;
+			p.hit_point = Vector3Add(origin, Vector3Scale(dir, t));
+			p.front_face = Vector3DotProduct(dir, n) < 0.0f;
+			p.normal = p.front_face ? n : Vector3Scale(n, -1.0f);
+			p.base_color = prim.surface.base_color;
+			p.roughness = prim.surface.roughness;
+			p.metallic = prim.surface.metallic;
+			p.emission = prim.surface.emission;
+			p.transmission = prim.surface.transmission;
+			p.ior = prim.surface.ior;
+			p.tint_strength = prim.surface.tint_strength;
+			return p;
+		}
+
 		// ----------------------------------------------------------
 		// Build helpers
 		// ----------------------------------------------------------
@@ -862,6 +919,10 @@ namespace raytrail::raytracing {
 			case Prim::Kind::Plane: {
 				const Vector3& pn = prim.plane_normal;
 				if (!intersect_plane(origin, dir, prim.centre, pn, t_hit) || t_hit >= max_dist) return false;
+				// Within its square (detail::PLANE_HALF_EXTENT), as its box reaches.
+				const Vector3 d = Vector3Subtract(Vector3Add(origin, Vector3Scale(dir, t_hit)), prim.centre);
+				if (std::abs(Vector3DotProduct(d, prim.plane_x)) > detail::PLANE_HALF_EXTENT ||
+					std::abs(Vector3DotProduct(d, prim.plane_z)) > detail::PLANE_HALF_EXTENT) return false;
 				out_normal = Vector3DotProduct(pn, dir) < 0.0f ? pn : Vector3Scale(pn, -1.0f);
 				break;
 			}

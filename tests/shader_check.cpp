@@ -39,13 +39,17 @@ int main() {
 		printf("SHADER_CHECK raytracer.comp: compiled_id=%u program_id=%u\n", csId, prog);
 		if (prog == 0) ok = false;
 
-		// ...and its builds for the debug views (Noise's too), as RaytracerSystem::ensure_debug_program
-		// makes them: the defines after the #version line.
+		// ...and its builds for the debug views (Noise's too), and of each without the BVH, as
+		// RaytracerSystem::ensure_program makes them: the defines after the #version line.
 		struct Build { const char* name; const char* defines; };
 		const Build builds[] = {
 			{ "DEBUG_VIEWS + DEBUG_CAMERA_RAY", "#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n#line 2\n" },
 			{ "DEBUG_VIEWS", "#define DEBUG_VIEWS\n#line 2\n" },
 			{ "NOISE_VIEW", "#define NOISE_VIEW\n#line 2\n" },
+			{ "NO_BVH", "#define NO_BVH\n#line 2\n" },
+			{ "NO_BVH + DEBUG_VIEWS + DEBUG_CAMERA_RAY", "#define NO_BVH\n#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n#line 2\n" },
+			{ "NO_BVH + DEBUG_VIEWS", "#define NO_BVH\n#define DEBUG_VIEWS\n#line 2\n" },
+			{ "NO_BVH + NOISE_VIEW", "#define NO_BVH\n#define NOISE_VIEW\n#line 2\n" },
 		};
 		for (const Build& b : builds) {
 			std::string debug = comp;

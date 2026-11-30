@@ -305,6 +305,11 @@ namespace editor {
 		// about to freeze while it compiles is on screen first.
 		raytrail::systems::DebugView m_PendingDebugView = raytrail::systems::DebugView::Image;
 		int m_PendingDebugViewFrames = 0;
+		// Techniques that need a build of the GPU kernel without the BVH, waiting
+		// for their compile toast to show, as a debug view does.
+		raytrail::systems::RaytracerSystem::Techniques m_PendingTechniques{};
+		raytrail::systems::RaytracerSystem::Compare m_PendingCompare = raytrail::systems::RaytracerSystem::Compare::None;
+		int m_PendingTechniquesFrames = 0;
 
 		// Play mode renders through the path tracer (toolbar "RT" toggle, set in
 		// Edit mode). The raytracer starts/stops with play, renders one burst of

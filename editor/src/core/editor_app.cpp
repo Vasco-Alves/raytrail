@@ -372,6 +372,11 @@ namespace editor {
 				m_Raytracer.debug_view = m_PendingDebugView;
 				m_Raytracer.reset_accumulation();
 			}
+			if (m_PendingTechniquesFrames > 0 && --m_PendingTechniquesFrames == 0) {
+				m_Raytracer.techniques = m_PendingTechniques;
+				m_Raytracer.compare = m_PendingCompare;
+				m_Raytracer.reset_accumulation();
+			}
 			m_Raytracer.on_update(raytrail::get_registry(), m_EditorCamera, m_EditorCameraTransform);
 		}
 		update_render_pacing();
@@ -1751,6 +1756,7 @@ namespace editor {
 	void EditorApp::exit_render_mode() {
 		m_PathInspectorPanel.clear();
 		m_PendingDebugViewFrames = 0;
+		m_PendingTechniquesFrames = 0;
 		m_Raytracer.on_stop();           // free the VRAM and vectors
 		m_SceneState = SceneState::Edit;
 		apply_frame_pacing();            // re-cap to the monitor refresh
@@ -2070,8 +2076,8 @@ namespace editor {
 					// window freezes meanwhile. So the toast goes first and the view
 					// follows a few frames later, once the toast is on screen.
 					const bool whole_tracer = chosen == DebugView::Bounces || chosen == DebugView::Noise;
-					if (whole_tracer && m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU &&
-						m_Raytracer.gpu_ready() && !m_Raytracer.gpu_debug_ready(chosen)) {
+					if (whole_tracer && m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU && m_Raytracer.gpu_ready() &&
+						!m_Raytracer.gpu_builds_ready(chosen, m_Raytracer.techniques, m_Raytracer.compare)) {
 						ui::toast(ui::ToastKind::Info, chosen == DebugView::Noise
 							? "Compiling the GPU shader for the Noise view: the first time can take a few seconds."
 							: "Compiling the GPU shader for the Bounces view: the first time can take a few seconds.");
@@ -2223,6 +2229,8 @@ namespace editor {
 		if (section_header("##Techniques", ICON_FA_FLASK, "Techniques")) {
 			using Compare = raytrail::systems::RaytracerSystem::Compare;
 			auto& t = m_Raytracer.techniques;
+			const auto techniques_before = t;
+			const Compare compare_before = m_Raytracer.compare;
 			if (begin_properties("##TechniqueProps")) {
 				bool changed = false;
 				property("Next Event Estimation", "At each surface, a shadow ray toward every light: its direct light at once.\n"
@@ -2249,16 +2257,42 @@ namespace editor {
 				ImGui::BeginDisabled(!t.nee);
 				changed |= ImGui::Checkbox("##MIS", &t.mis);
 				ImGui::EndDisabled();
+				property("BVH", "The bounding volume hierarchy: boxes inside boxes around the shapes, so a ray tests\n"
+					"only the shapes in the boxes it crosses (Walk the BVH, in the Path Inspector, shows how).\n"
+					"Off: every ray tests every shape, the same image, as slow as the shapes are many.\n"
+					"A model keeps its own BVH of triangles: without it, the GPU would take seconds a frame.");
+				changed |= ImGui::Checkbox("##BVH", &t.bvh);
 				property("Compare", "Splits the view: from the line on (drag it in the view), the image renders\n"
 					"with this technique the other way. The Path Inspector traces with its pixel's side.");
 				int compare = static_cast<int>(m_Raytracer.compare);
 				const char* compares[] = { "Off", "Next event estimation", "Diffuse bounces", "Russian roulette",
-					"Multiple importance sampling" };
+					"Multiple importance sampling", "BVH" };
 				if (ImGui::Combo("##Compare", &compare, compares, IM_ARRAYSIZE(compares))) {
 					m_Raytracer.compare = static_cast<Compare>(compare);
 					changed = true;
 				}
-				if (changed) m_Raytracer.reset_accumulation();
+				if (changed) {
+					// Without the BVH the GPU renders with a build of the kernel of its
+					// own, compiled the first time it's needed: the whole path tracer
+					// for the image, several seconds before the driver has it cached,
+					// with the window frozen. So the toast goes first, and the change
+					// follows a few frames later, once the toast is on screen.
+					using raytrail::systems::DebugView;
+					const DebugView view = m_Raytracer.debug_view;
+					const bool whole_tracer = view != DebugView::Normals && view != DebugView::Albedo && view != DebugView::BvhCost;
+					if (whole_tracer && m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU && m_Raytracer.gpu_ready() &&
+						!m_Raytracer.gpu_builds_ready(view, t, m_Raytracer.compare)) {
+						ui::toast(ui::ToastKind::Info, "Compiling the GPU shader without the BVH: the first time can take a few seconds.");
+						m_PendingTechniques = t;
+						m_PendingCompare = m_Raytracer.compare;
+						m_PendingTechniquesFrames = 3;
+						t = techniques_before;
+						m_Raytracer.compare = compare_before;
+					} else {
+						m_PendingTechniquesFrames = 0;
+						m_Raytracer.reset_accumulation();
+					}
+				}
 				end_properties();
 			}
 			// What to look for.
@@ -2282,6 +2316,12 @@ namespace editor {
 				about = "Without multiple importance sampling, a glossy surface reflects an emitter through shadow rays aimed "
 					"all over it, few of which fall in its narrow lobe: the same image, with bright specks in those reflections, "
 					"the more the larger the emitter. With it, the bounces take those reflections, and the shadow rays the rest.";
+				break;
+			case Compare::Bvh:
+				about = "Without the BVH every ray tests every shape, and both sides show the very same image: the BVH changes "
+					"what a ray costs, never what it finds. View > BVH Cost shows the work, the same count everywhere on the side "
+					"without it. With a dozen shapes testing them all can even be faster than walking the tree; with hundreds, "
+					"the BVH is many times faster.";
 				break;
 			default:
 				break;

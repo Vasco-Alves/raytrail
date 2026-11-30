@@ -74,6 +74,10 @@ namespace raytrail::systems {
 		bool       gpu_debug_ready(DebugView view) const {
 			return shows_light(view) ? gpu_ready() : m_DebugPrograms[debug_program_index(view)].id != 0;
 		}
+		// The same for the build without the BVH (the BVH technique off).
+		bool       gpu_no_bvh_ready(DebugView view) const {
+			return m_NoBvhPrograms[shows_light(view) ? 0 : 1 + debug_program_index(view)].id != 0;
+		}
 		// Returns false (and logs an error) when the file can't be written.
 		bool       export_to_png(const std::string& filepath);
 
@@ -314,27 +318,37 @@ namespace raytrail::systems {
 		//            way only: a lobe sharper than SHARP_ROUGHNESS by the bounce,
 		//            the others by the shadow ray, so glossy reflections of large
 		//            emitters are noisier.
+		//   bvh      every ray finds what it hits through the BVH. Off, it tests
+		//            every shape in turn (a model still walks its own BVH of
+		//            triangles, or the GPU would take seconds a frame): the same
+		//            image, as slow as the shapes are many. On the GPU, a build
+		//            of the kernel of its own (NO_BVH), so the image's has none
+		//            of its code.
 		struct Techniques {
 			bool nee = true;
 			bool cosine = true;
 			bool roulette = true;
 			bool mis = true;
+			bool bvh = true;
 			bool operator==(const Techniques&) const = default;
-			int bits() const { return (nee ? 1 : 0) | (cosine ? 2 : 0) | (roulette ? 4 : 0) | (mis ? 8 : 0); } // as the kernel reads them
+			int bits() const { // as the kernel reads them (the BVH's is its build, not a bit it reads)
+				return (nee ? 1 : 0) | (cosine ? 2 : 0) | (roulette ? 4 : 0) | (mis ? 8 : 0) | (bvh ? 16 : 0);
+			}
 		};
 		Techniques techniques;
 		// Split screen: from `compare_split` of the width (0..1) on, the image
 		// renders with one technique the other way, to compare the two.
-		enum class Compare { None, Nee, Cosine, Roulette, Mis };
+		enum class Compare { None, Nee, Cosine, Roulette, Mis, Bvh };
 		Compare compare = Compare::None;
 		float compare_split = 0.5f;
 		// The techniques of that side: the others', with the compared one the other way.
-		Techniques compared_techniques() const {
-			Techniques t = techniques;
-			if (compare == Compare::Nee) t.nee = !t.nee;
-			else if (compare == Compare::Cosine) t.cosine = !t.cosine;
-			else if (compare == Compare::Roulette) t.roulette = !t.roulette;
-			else if (compare == Compare::Mis) t.mis = !t.mis;
+		Techniques compared_techniques() const { return flipped(techniques, compare); }
+		static Techniques flipped(Techniques t, Compare c) {
+			if (c == Compare::Nee) t.nee = !t.nee;
+			else if (c == Compare::Cosine) t.cosine = !t.cosine;
+			else if (c == Compare::Roulette) t.roulette = !t.roulette;
+			else if (c == Compare::Mis) t.mis = !t.mis;
+			else if (c == Compare::Bvh) t.bvh = !t.bvh;
 			return t;
 		}
 		// Its first column in a width-wide image (none: the width).
@@ -344,6 +358,13 @@ namespace raytrail::systems {
 		}
 		// The techniques column x of a width-wide image renders with.
 		Techniques techniques_at(int x, int width) const { return x < compare_column(width) ? techniques : compared_techniques(); }
+		// The GPU has every build `view` needs with these techniques and this
+		// comparison (each side's, through the BVH or not): showing it that way
+		// compiles nothing.
+		bool gpu_builds_ready(DebugView view, const Techniques& tech, Compare cmp) const {
+			const auto ready = [&](bool bvh) { return bvh ? gpu_debug_ready(view) : gpu_no_bvh_ready(view); };
+			return ready(tech.bvh) && (cmp == Compare::None || ready(flipped(tech, cmp).bvh));
+		}
 
 		// --- Environment Settings (shared by the CPU and GPU backends) ---
 		// Defaults reproduce the classic outdoor-sky look (white horizon -> blue
@@ -421,13 +442,15 @@ namespace raytrail::systems {
 
 		// Visibility along a shadow ray: colored transmittance reaching the light
 		// (zero if an opaque surface blocks it; tinted by any glass it crosses).
-		Vector3 shadow_transmittance(const Vector3& origin, const Vector3& dir, float max_t);
+		// `bvh`: through the BVH, or testing every shape (Techniques::bvh).
+		Vector3 shadow_transmittance(const Vector3& origin, const Vector3& dir, float max_t, bool bvh = true);
 		// The same toward emitter `index` (of m_GPUEmitters): the ray must reach
 		// the emitter itself before max_t. An opaque surface in front blocks it,
 		// and a ray that passes it by brings no light: shadow rays aim inside
 		// its bounding sphere, which a cube or a model doesn't fill.
 		// `reached`, when given, receives how far it went to reach it.
-		Vector3 emitter_transmittance(const Vector3& origin, const Vector3& dir, float max_t, int index, float* reached = nullptr);
+		Vector3 emitter_transmittance(const Vector3& origin, const Vector3& dir, float max_t, int index, float* reached = nullptr,
+			bool bvh = true);
 		// The density with which a shadow ray from `from` aims along `dir` at
 		// emitter `index`: one over the solid angle of the cone its bounding
 		// sphere fills, inside that cone; 0 outside it.
@@ -437,10 +460,11 @@ namespace raytrail::systems {
 		// point reflects toward the viewer (shadows included, through its BRDF).
 		// `p_spec` and `cosine`: how the bounce draws its direction there, and
 		// `mis` whether the emitters' light is shared with it by multiple
-		// importance sampling (see Techniques::mis).
+		// importance sampling (see Techniques::mis); `bvh`, whether its shadow
+		// rays find what blocks them through the BVH.
 		// `shadows`, when given, receives every light sample that got a shadow ray.
 		Vector3 direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, uint32_t& seed,
-			float p_spec, bool cosine, bool mis, std::vector<raytrail::raytracing::ShadowSample>* shadows = nullptr);
+			float p_spec, bool cosine, bool mis, bool bvh, std::vector<raytrail::raytracing::ShadowSample>* shadows = nullptr);
 
 		// Evaluates the art-directable sky gradient (horizon -> zenith -> intensity).
 		// Used both as the background for escaping rays and as the ambient source.
@@ -569,6 +593,7 @@ namespace raytrail::systems {
 			int techniques = -1, column_offset = -1, column_end = -1;
 			int debug_view = -1, debug_scale = -1; // the debug build only
 			int noise_scale = -1;                  // the Noise build only
+			int num_primitives = -1;               // the builds without the BVH only
 		};
 		GpuUniformLocs m_Loc{};
 		static void cache_gpu_uniform_locations(unsigned int program, GpuUniformLocs& loc);
@@ -591,6 +616,21 @@ namespace raytrail::systems {
 			return view == DebugView::Bounces ? 1 : view == DebugView::Noise ? 2 : 0;
 		}
 		bool ensure_debug_program(DebugView view);
+		// The same builds without the BVH (NO_BVH), for the BVH technique
+		// switched off: [0] the image's, then the debug views' as above. Each
+		// is compiled the first time a side of the image needs it.
+		DebugProgram m_NoBvhPrograms[4];
+		DebugProgram& no_bvh_program(DebugView view) {
+			return m_NoBvhPrograms[shows_light(view) ? 0 : 1 + debug_program_index(view)];
+		}
+		// Compiles the shader's source with `defines` after its #version line
+		// into p; false (and p failed, logged) when it doesn't build.
+		bool build_program(DebugProgram& p, const std::string& defines, const char* what);
+		// The build a view renders with, through the BVH or not: makes sure it
+		// exists (false when it can't be built), and gives its id and uniforms.
+		bool ensure_program(DebugView view, bool bvh);
+		struct ProgramRef { unsigned int id = 0; const GpuUniformLocs* loc = nullptr; };
+		ProgramRef program_for(DebugView view, bool bvh);
 	};
 
 } // namespace raytrail::systems
