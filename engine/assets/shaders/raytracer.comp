@@ -19,7 +19,8 @@ struct GPUNode {
 struct GPUMaterial {
     vec3 base_color; float roughness;
     float metallic; float emission; float transmission; float ior;
-    float tint_strength; float pad0; float pad1; float pad2; // matches C++ GPUMaterial (48 B)
+    float tint_strength; float emitter; float pad1; float pad2; // matches C++ GPUMaterial (48 B)
+    // emitter: 1 + its index in the emitter list (0: not one), for multiple importance sampling
 };
 struct GPUPrimitive {
     int type; int material_index; int blas_root_index; float pad0;
@@ -36,7 +37,8 @@ struct GPUDirLight {
 };
 struct GPUEmitter {
     vec3 position; float radius;   // bounding-sphere center + radius
-    vec3 emission; float pad0;     // linear radiance (base_color * emission_power)
+    vec3 emission; float material; // linear radiance (base_color * emission_power); its primitive's
+                                   // material index: the surface a shadow ray must reach
 };
 
 // ============================================================================
@@ -108,7 +110,9 @@ float bounce_weight(int bounce) {
 
 // Techniques (RaytracerSystem::Techniques, the lab's toggles): bit 1 next
 // event estimation, 2 cosine-weighted diffuse bounces (else uniform over the
-// hemisphere), 4 the Russian roulette. All on for the image as usual. A
+// hemisphere), 4 the Russian roulette, 8 multiple importance sampling of the
+// emitters (with next event estimation, soft shadows and GI). All on for the
+// image as usual. A
 // uniform, not chosen per pixel: holding a per-pixel choice through the loop
 // made the kernel 1.6x slower (measured). So the split screen is two
 // dispatches, each over its columns (column_offset to column_end) with its
@@ -119,6 +123,7 @@ uniform int   column_end;
 const int TECH_NEE = 1;
 const int TECH_COSINE = 2;
 const int TECH_ROULETTE = 4;
+const int TECH_MIS = 8;
 
 // --- Debug views ---
 // Besides the image's kernel (this file as is), the host builds two more from
@@ -428,8 +433,15 @@ bool traverse_scene(Ray ray, float max_t, out HitInfo hit) {
 // away → the rim of a glass shadow darkens, even for clear glass); each interior
 // segment absorbs by Beer–Lambert, exp(-σ·d) == pow(base_color, d), so tinted
 // glass shadows scale with thickness.
+// `target` is -1 toward a light, reached at max_t; toward an emitter, its
+// material index: the ray must reach the emitter itself before max_t. An opaque
+// surface in front hides it (another emitter too, as it would stop a bounce
+// ray), and a ray that passes it by brings no light: shadow rays aim inside
+// its bounding sphere, which a cube or a model doesn't fill. One walk for
+// both: a second traversal in the kernel would cost far more (another one, for
+// any-hit shadows, made it 2.8x slower; measured).
 // ============================================================================
-vec3 shadow_transmittance(vec3 origin, vec3 dir, float max_t) {
+vec3 shadow_transmittance(vec3 origin, vec3 dir, float max_t, int target) {
     vec3 trans = vec3(1.0);
     vec3 o = origin;
     float remaining = max_t;
@@ -439,9 +451,10 @@ vec3 shadow_transmittance(vec3 origin, vec3 dir, float max_t) {
         HitInfo h;
         if (!traverse_scene(r, remaining, h)) break;   // nothing else before the light
         if (h.t >= remaining) break;        // next surface is beyond the light
+        if (h.mat_index == target) return trans; // the emitter, reached
 
         GPUMaterial om = materials[h.mat_index];
-        if (om.transmission <= 0.0) return vec3(0.0); // opaque: fully blocked
+        if (om.transmission <= 0.0 || (target >= 0 && om.emission > 0.0)) return vec3(0.0); // opaque: fully blocked
 
         // Fresnel loss at the interface (Schlick r0 is symmetric in ior vs 1/ior).
         float cos_i = abs(dot(dir, h.normal));
@@ -458,7 +471,7 @@ vec3 shadow_transmittance(vec3 origin, vec3 dir, float max_t) {
         remaining -= (h.t + 0.001);
         if (remaining <= 0.001) break;
     }
-    return trans;
+    return target < 0 ? trans : vec3(0.0); // an emitter not reached: passed by
 }
 
 // ============================================================================
@@ -477,15 +490,25 @@ vec3 shadow_transmittance(vec3 origin, vec3 dir, float max_t) {
 // the kernel 1.4x slower on the RTX 4070 Laptop (register pressure; measured),
 // and recomputing a Fresnel term costs next to nothing.
 
-// Roughness below which the specular lobe counts as sharp. Its reflections of
-// emissive objects then come from the bounce ray rather than from next event
-// estimation, which would seldom land inside so narrow a lobe and spike when
-// it did; point and directional lights, which no ray can hit, are reflected
-// through a lobe at least this wide.
+// Roughness below which the specular lobe counts as sharp. Point and
+// directional lights, which no ray can hit, are reflected through a lobe at
+// least this wide. Without multiple importance sampling, a sharp lobe's
+// reflections of emitters come from the bounce ray rather than from next
+// event estimation, which would seldom land inside so narrow a lobe and spike
+// when it did; with it, each way counts its share of every lobe.
 const float SHARP_ROUGHNESS = 0.2;
 const float SHARP_ALPHA = SHARP_ROUGHNESS * SHARP_ROUGHNESS;
 
 float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// Multiple importance sampling (Veach 1997), the power heuristic: the share of
+// the light that a sample drawn with density `pdf` keeps, when another way
+// could have drawn the same direction with density `other`. The two shares add
+// up to 1, so together they count the light once.
+float mis_weight(float pdf, float other) {
+    float a = pdf * pdf, b = other * other;
+    return a + b > 0.0 ? a / (a + b) : 0.0;
+}
 
 // GGX width: roughness squared, kept off zero.
 float ggx_alpha(float roughness) {
@@ -587,12 +610,11 @@ vec3 diffuse_albedo(vec3 base_color, float metallic, vec3 f0, float n_v, float r
     return base_color * (vec3(1.0) - specular_albedo(f0, n_v, roughness)) * (1.0 - clamp(metallic, 0.0, 1.0));
 }
 
-// The BRDF for light arriving from l (unit; the cosine is not included), with
-// v the unit direction to the viewer. A delta light (point or directional:
-// no ray can hit one) is reflected through a specular lobe at least
-// SHARP_ALPHA wide; for an emitter a sharp lobe is left out, as its
-// reflection comes from the bounce ray.
-vec3 brdf_eval(vec3 n, vec3 v, vec3 base_color, float roughness, float metallic, vec3 l, bool delta_light) {
+// The BRDF for the light of a point or directional light arriving from l
+// (unit; the cosine is not included), with v the unit direction to the viewer.
+// No ray can hit such a light, so it is reflected through a specular lobe at
+// least SHARP_ALPHA wide. (Emitters: brdf_eval_emitter.)
+vec3 brdf_eval(vec3 n, vec3 v, vec3 base_color, float roughness, float metallic, vec3 l) {
     float n_l = dot(n, l);
     if (n_l <= 0.0) return vec3(0.0);
     float n_v = max(dot(n, v), 1e-4);
@@ -601,27 +623,57 @@ vec3 brdf_eval(vec3 n, vec3 v, vec3 base_color, float roughness, float metallic,
     vec3 ms = multiple_scattering(f0, ab);
     vec3 f = base_color * (vec3(1.0) - compensated_albedo(f0, ab, ms)) * ((1.0 - clamp(metallic, 0.0, 1.0)) * INV_PI);
     float alpha = ggx_alpha(roughness);
-    float spec_alpha = delta_light ? max(alpha, SHARP_ALPHA) : (roughness < SHARP_ROUGHNESS ? 0.0 : alpha);
-    if (spec_alpha > 0.0) {
-        vec3  h   = normalize(v + l);
-        float n_h = max(dot(n, h), 0.0);
-        float v_h = max(dot(v, h), 0.0);
-        float spec = ggx_D(n_h, spec_alpha) * smith_G1(n_v, spec_alpha) * smith_G1(n_l, spec_alpha) / (4.0 * n_v * n_l);
-        f += fresnel_schlick(v_h, f0) * ms * spec;
-    }
-    return f;
+    float spec_alpha = max(alpha, SHARP_ALPHA);
+    vec3  h   = normalize(v + l);
+    float n_h = max(dot(n, h), 0.0);
+    float v_h = max(dot(v, h), 0.0);
+    float spec = ggx_D(n_h, spec_alpha) * smith_G1(n_v, spec_alpha) * smith_G1(n_l, spec_alpha) / (4.0 * n_v * n_l);
+    return f + fresnel_schlick(v_h, f0) * ms * spec;
+}
+
+// The BRDF for an emitter's light arriving from l, for the shadow ray aimed at
+// it with density p_light. With multiple importance sampling, each lobe weighed
+// by the share the power heuristic gives that ray over the bounce drawing l (as
+// brdf_sample draws: the lobe's density times the chance of taking it; the
+// bounce counts the rest when it hits the emitter). Without, a sharp lobe left
+// out, its reflection of the emitter coming from the bounce: as brdf_eval.
+vec3 brdf_eval_emitter(vec3 n, vec3 v, vec3 base_color, float roughness, float metallic, vec3 l, float p_light,
+                       bool mis, bool reflections, bool cosine) {
+    float n_l = dot(n, l);
+    if (n_l <= 0.0) return vec3(0.0);
+    float m = clamp(metallic, 0.0, 1.0);
+    float n_v = max(dot(n, v), 1e-4);
+    vec3 f0 = specular_f0(base_color, m);
+    vec2 ab = specular_albedo_terms(n_v, roughness);
+    vec3 ms = multiple_scattering(f0, ab);
+    vec3 E = compensated_albedo(f0, ab, ms);
+    vec3 diffuse = base_color * (vec3(1.0) - E) * (1.0 - m);
+    float alpha = ggx_alpha(roughness);
+    vec3  h   = normalize(v + l);
+    float D   = ggx_D(max(dot(n, h), 0.0), alpha);
+    float g1v = smith_G1(n_v, alpha);
+    vec3 f_spec = fresnel_schlick(max(dot(v, h), 0.0), f0) * ms * (D * g1v * smith_G1(n_l, alpha) / (4.0 * n_v * n_l));
+    vec3 f_diffuse = diffuse * INV_PI;
+    if (!mis) return roughness < SHARP_ROUGHNESS ? f_diffuse : f_diffuse + f_spec;
+    float ws = luminance(E), wd = luminance(diffuse);
+    float p_spec = reflections ? ((ws + wd > 0.0) ? ws / (ws + wd) : 1.0) : 0.0;
+    float pdf_spec = p_spec * g1v * D / (4.0 * n_v);
+    float pdf_diffuse = (1.0 - p_spec) * (cosine ? n_l * INV_PI : 0.5 * INV_PI);
+    return f_diffuse * mis_weight(p_light, pdf_diffuse) + f_spec * mis_weight(p_light, pdf_spec);
 }
 
 // Draws a bounce direction: the specular lobe, through GGX's visible normals,
 // with a chance proportional to the light it reflects (never, with
 // reflections off), else the diffuse lobe by the cosine (or, with `cosine`
 // false, uniformly over the hemisphere). weight is f * cos / pdf of the lobe
-// taken, divided by the chance of taking it. False when the direction falls
-// below the surface: the path ends there.
+// taken, divided by the chance of taking it, and pdf that lobe's density for l
+// times that chance (multiple importance sampling weighs with it). False when
+// the direction falls below the surface: the path ends there.
 bool brdf_sample(vec3 n, vec3 v, vec3 base_color, float roughness, float metallic, bool reflections, bool cosine,
-                 inout uint seed, out vec3 l, out vec3 weight, out bool specular) {
+                 inout uint seed, out vec3 l, out vec3 weight, out bool specular, out float pdf) {
     l = n;
     weight = vec3(0.0);
+    pdf = 0.0;
     float m = clamp(metallic, 0.0, 1.0);
     float n_v = max(dot(n, v), 1e-4);
     vec3 f0 = specular_f0(base_color, m);
@@ -646,6 +698,8 @@ bool brdf_sample(vec3 n, vec3 v, vec3 base_color, float roughness, float metalli
         if (n_l <= 0.0) return false;
         // With visible-normal sampling, f * cos / pdf reduces to F * G1(l).
         weight = fresnel_schlick(v_h, f0) * ms * (smith_G1(n_l, alpha) / p_spec);
+        // That density: D_v(h) / (4 v.h) = G1(v) D(h) / (4 n.v), h being hl in local space.
+        pdf = p_spec * smith_G1(n_v, alpha) * ggx_D(hl.z, alpha) / (4.0 * n_v);
     } else {
         specular = false;
         float p_diffuse = 1.0 - p_spec;
@@ -657,6 +711,7 @@ bool brdf_sample(vec3 n, vec3 v, vec3 base_color, float roughness, float metalli
         vec3 r = random_unit_vector(seed);
         l = cosine ? normalize(n + r) : (dot(r, n) < 0.0 ? -r : r);
         weight = base_color * (vec3(1.0) - E) * ((1.0 - m) * (cosine ? 1.0 : 2.0 * dot(n, l)) / p_diffuse);
+        pdf = p_diffuse * (cosine ? max(dot(n, l), 0.0) * INV_PI : 0.5 * INV_PI);
     }
     return true;
 }
@@ -699,10 +754,10 @@ vec3 compute_direct(vec3 shadow_origin, vec3 normal, vec3 view, vec3 base_color,
         vec3  ldir  = lvec / ldist;
         float ndotl = max(0.0, dot(normal, ldir));
         if (ndotl <= 0.0) continue;
-        vec3 f = brdf_eval(normal, view, base_color, roughness, metallic, ldir, true);
+        vec3 f = brdf_eval(normal, view, base_color, roughness, metallic, ldir);
         if (f.r + f.g + f.b <= 0.0) continue;
 
-        vec3  vis = shadow_transmittance(shadow_origin, ldir, ldist);
+        vec3  vis = shadow_transmittance(shadow_origin, ldir, ldist, -1);
         float falloff = 1.0 / max(ldist * ldist, 1e-4);
         // The intensity is the irradiance at unit distance times pi: a white
         // Lambert surface facing the light at that distance shows it as is.
@@ -715,13 +770,18 @@ vec3 compute_direct(vec3 shadow_origin, vec3 normal, vec3 view, vec3 base_color,
         vec3 ldir = (soft_shadows == 1) ? sample_cone(dl.direction, dl.cos_angular, seed) : dl.direction;
         float ndotl = max(0.0, dot(normal, ldir));
         if (ndotl <= 0.0) continue;
-        vec3 f = brdf_eval(normal, view, base_color, roughness, metallic, ldir, true);
+        vec3 f = brdf_eval(normal, view, base_color, roughness, metallic, ldir);
         if (f.r + f.g + f.b <= 0.0) continue;
-        vec3 vis = shadow_transmittance(shadow_origin, ldir, 1e38);
+        vec3 vis = shadow_transmittance(shadow_origin, ldir, 1e38, -1);
         direct += vis * f * dl.color * (ndotl * dl.intensity * PI);
     }
 
-    // Emissive area lights (NEE): cone-sample the emitter sphere → soft shadows.
+    // Emitters: a shadow ray inside the cone each one's bounding sphere fills
+    // (its density: one over the cone's solid angle; with hard shadows, at the
+    // centre), counting the emitter's radiance if it reaches the emitter itself.
+    // Multiple importance sampling (see brdf_eval_emitter) needs both ways to
+    // sample at random: soft shadows, and GI's bounce drawn from the BRDF.
+    bool mis = (techniques & TECH_MIS) != 0 && soft_shadows == 1 && enable_indirect == 1;
     for (int i = 0; i < num_emitters; i++) {
         GPUEmitter em = emitters[i];
         vec3  lvec = em.position - shadow_origin;
@@ -729,20 +789,21 @@ vec3 compute_direct(vec3 shadow_origin, vec3 normal, vec3 view, vec3 base_color,
         if (dist < 1e-4) continue;
         vec3  ldir_c = lvec / dist;
 
+        // 1 - cos_max as sin2 / (1 + cos_max): the same, but a small distant
+        // emitter keeps its solid angle instead of rounding to none.
         float sin2    = min((em.radius * em.radius) / (dist * dist), 0.9999);
         float cos_max = sqrt(1.0 - sin2);
-        float omega   = 2.0 * PI * (1.0 - cos_max);
+        float omega   = 2.0 * PI * sin2 / (1.0 + cos_max);
 
         vec3 ldir = (soft_shadows == 1) ? sample_cone(ldir_c, cos_max, seed) : ldir_c;
         float ndotl = max(0.0, dot(normal, ldir));
         if (ndotl <= 0.0) continue;
-        vec3 f = brdf_eval(normal, view, base_color, roughness, metallic, ldir, false);
+        vec3 f = brdf_eval_emitter(normal, view, base_color, roughness, metallic, ldir, 1.0 / omega,
+                                   mis, enable_reflections == 1, (techniques & TECH_COSINE) != 0);
         if (f.r + f.g + f.b <= 0.0) continue;
 
-        // Stop the shadow ray before the emitter's near surface so it doesn't shadow itself.
-        float shadow_max = dist - em.radius - 0.001;
-        vec3  vis = vec3(1.0);
-        if (shadow_max > 0.001) vis = shadow_transmittance(shadow_origin, ldir, shadow_max);
+        // The emitter lies inside its bounding sphere: reached before the far side, if at all.
+        vec3 vis = shadow_transmittance(shadow_origin, ldir, dist + em.radius, int(em.material));
 
         // Radiance times the cone's solid angle: the cone sample's 1 / pdf.
         direct += vis * f * em.emission * (ndotl * omega);
@@ -845,10 +906,12 @@ void main() {
     vec3 final_color = vec3(0.0);
     vec3 throughput  = vec3(1.0);
 
-    // Whether the current ray may add an emitter's surface radiance. True for the
-    // camera ray and specular/glass bounces; set false after a diffuse bounce
-    // because Next Event Estimation already counted that emitter directly.
-    bool allow_emissive = true;
+    // How an emitter the current ray hits counts, for the previous vertex's
+    // light sampling may have taken it (as trace_ray's bounce_pdf on the CPU):
+    // 0 in full (the camera ray, a mirror or glass bounce, no light sampling),
+    // below 0 not at all, above 0 with multiple importance sampling, being the
+    // density the bounce drew the ray with.
+    float bounce_pdf = 0.0;
 
     // Declared out of the loop for the Bounces view, which reads it after.
     int bounce = 0;
@@ -868,9 +931,25 @@ void main() {
             mat.roughness = 1.0;
         }
 
-        // Emissive — early out (gated to avoid double-counting NEE)
+        // Emissive — early out. After a bounce drawn from the BRDF, the light
+        // sampling at the previous vertex aimed a shadow ray at this emitter
+        // too: it took all of its light, or, with multiple importance sampling,
+        // a share, and this ray counts the rest (the power heuristic's share for
+        // its density against the shadow ray's: one over the solid angle of the
+        // emitter's cone, if the ray is inside it, seen from the ray's origin).
         if (mat.emission > 0.0) {
-            if (allow_emissive && bounce >= first_bounce) final_color += throughput * mat.base_color * (mat.emission * bounce_weight(bounce));
+            float share = bounce_pdf < 0.0 ? 0.0 : 1.0;
+            if (bounce_pdf > 0.0 && mat.emitter > 0.0) {
+                GPUEmitter em = emitters[int(mat.emitter) - 1];
+                vec3  lvec = em.position - ray.origin;
+                float dist = length(lvec);
+                float sin2 = min((em.radius * em.radius) / max(dist * dist, 1e-8), 0.9999);
+                float cos_max = sqrt(1.0 - sin2);
+                float p_light = (dist >= 1e-4 && dot(ray.direction, lvec) >= cos_max * dist)
+                    ? (1.0 + cos_max) / (2.0 * PI * sin2) : 0.0;
+                share = mis_weight(bounce_pdf, p_light);
+            }
+            if (bounce >= first_bounce) final_color += throughput * mat.base_color * (mat.emission * share * bounce_weight(bounce));
             break;
         }
 
@@ -898,7 +977,7 @@ void main() {
             // thick tinted glass looks denser than thin tinted glass.
             if (!hit.front_face)
                 throughput *= pow(max(mat.base_color, vec3(0.001)), vec3(hit.t * mat.tint_strength));
-            allow_emissive = true; // glass is specular: it may see emitters
+            bounce_pdf = 0.0; // glass is specular: the emitters it shows count in full
         } else {
             // Opaque: GGX metallic-roughness BRDF (mirrors the CPU trace_ray).
             vec3 view = -ray.direction; // rays are unit length
@@ -924,23 +1003,28 @@ void main() {
             if (enable_reflections == 0 && enable_indirect == 0) break;
             vec3 new_dir, weight;
             bool specular;
+            float pdf = 0.0;
             if (enable_indirect == 0) {
                 new_dir  = reflect(ray.direction, hit.normal);
                 weight   = specular_albedo(f0, n_v, mat.roughness) * (1.0 - clamp(mat.roughness, 0.0, 1.0));
                 specular = true;
                 if (max(weight.r, max(weight.g, weight.b)) <= 0.0) break;
             } else if (!brdf_sample(hit.normal, view, mat.base_color, mat.roughness, mat.metallic,
-                                    enable_reflections == 1, (techniques & TECH_COSINE) != 0, seed, new_dir, weight, specular)) {
+                                    enable_reflections == 1, (techniques & TECH_COSINE) != 0, seed, new_dir, weight, specular, pdf)) {
                 break; // drawn below the surface: the path ends
             }
 
             ray.origin    = shadow_origin;
             ray.direction = new_dir;
             throughput   *= weight;
-            // Emitters met by a sharp specular bounce count there; every other lobe
-            // already took them through next event estimation (compute_direct).
-            // Without it, every emitter a bounce ray meets counts.
-            allow_emissive = (techniques & TECH_NEE) == 0 || (specular && mat.roughness < SHARP_ROUGHNESS);
+            // How an emitter the bounce ray meets counts there (see bounce_pdf):
+            // with multiple importance sampling, by the density its lobe drew it
+            // with; without, in full after a sharp specular bounce and not at all
+            // after another lobe, whose light sampling already took it. Without
+            // light sampling, every emitter a bounce ray meets counts.
+            bool mis = (techniques & (TECH_NEE | TECH_MIS)) == (TECH_NEE | TECH_MIS) && soft_shadows == 1 && enable_indirect == 1;
+            bounce_pdf = mis ? max(pdf, 1e-30)
+                : ((techniques & TECH_NEE) == 0 || (specular && mat.roughness < SHARP_ROUGHNESS) ? 0.0 : -1.0);
         }
 
         // Russian roulette (Arvo & Kirk 1990, as in PBRT and Mitsuba): the path

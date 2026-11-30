@@ -2224,10 +2224,20 @@ namespace editor {
 				property("Russian Roulette", "From the fourth hit on, stops weak paths at random and weighs the survivors up:\n"
 					"the same image, faster. Off: every path runs to Max Bounces. Only with Global Illumination on.");
 				changed |= ImGui::Checkbox("##Roulette", &t.roulette);
+				property("MIS", "Multiple importance sampling. An emitter's light can be found two ways: by the shadow ray aimed at it,\nand by a "
+					"bounce that happens to hit it. Each counts a share of it, by how likely its way was to find that\n"
+					"direction (Veach's power heuristic): the shadow ray takes small emitters and matte surfaces, the\n"
+					"bounce sharp reflections. Off: a lobe sharper than roughness 0.2 leaves emitters to the bounce, any\n"
+					"other to the shadow ray, so glossy reflections of large emitters are noisier.\n"
+					"With Next Event Estimation, Soft Shadows and Global Illumination on.");
+				ImGui::BeginDisabled(!t.nee);
+				changed |= ImGui::Checkbox("##MIS", &t.mis);
+				ImGui::EndDisabled();
 				property("Compare", "Splits the view: from the line on (drag it in the view), the image renders\n"
 					"with this technique the other way. The Path Inspector traces with its pixel's side.");
 				int compare = static_cast<int>(m_Raytracer.compare);
-				const char* compares[] = { "Off", "Next event estimation", "Diffuse bounces", "Russian roulette" };
+				const char* compares[] = { "Off", "Next event estimation", "Diffuse bounces", "Russian roulette",
+					"Multiple importance sampling" };
 				if (ImGui::Combo("##Compare", &compare, compares, IM_ARRAYSIZE(compares))) {
 					m_Raytracer.compare = static_cast<Compare>(compare);
 					changed = true;
@@ -2251,6 +2261,11 @@ namespace editor {
 			case Compare::Roulette:
 				about = "Without the roulette every path runs to Max Bounces: the same image, a little less noisy per sample, "
 					"but slower. View > Bounces shows how long the paths are on each side.";
+				break;
+			case Compare::Mis:
+				about = "Without multiple importance sampling, a glossy surface reflects an emitter through shadow rays aimed "
+					"all over it, few of which fall in its narrow lobe: the same image, with bright specks in those reflections, "
+					"the more the larger the emitter. With it, the bounces take those reflections, and the shadow rays the rest.";
 				break;
 			default:
 				break;

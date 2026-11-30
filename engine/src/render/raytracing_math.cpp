@@ -401,14 +401,22 @@ namespace raytrail::raytracing {
 		return f;
 	}
 
-	float brdf_pdf(const Shading& s, const Vector3& l, float p_spec, bool cosine) {
-		const float n_l = Vector3DotProduct(s.n, l);
-		if (n_l <= 0.0f) return 0.0f;
+	float specular_pdf(const Shading& s, const Vector3& l) {
+		if (Vector3DotProduct(s.n, l) <= 0.0f) return 0.0f;
 		const Vector3 h = Vector3Normalize(Vector3Add(s.v, l));
 		const float n_h = std::max(Vector3DotProduct(s.n, h), 0.0f);
 		// Visible-normal sampling: D_v(h) / (4 v.h) = G1(v) D(h) / (4 n.v).
-		const float pdf_spec = smith_G1(s.n_v, s.alpha) * ggx_D(n_h, s.alpha) / (4.0f * s.n_v);
-		return p_spec * pdf_spec + (1.0f - p_spec) * (cosine ? n_l / PI : 0.5f / PI);
+		return smith_G1(s.n_v, s.alpha) * ggx_D(n_h, s.alpha) / (4.0f * s.n_v);
+	}
+
+	float diffuse_pdf(const Shading& s, const Vector3& l, bool cosine) {
+		const float n_l = Vector3DotProduct(s.n, l);
+		if (n_l <= 0.0f) return 0.0f;
+		return cosine ? n_l / PI : 0.5f / PI;
+	}
+
+	float brdf_pdf(const Shading& s, const Vector3& l, float p_spec, bool cosine) {
+		return p_spec * specular_pdf(s, l) + (1.0f - p_spec) * diffuse_pdf(s, l, cosine);
 	}
 
 	bool brdf_sample(const Shading& s, float p_spec, uint32_t& seed, Vector3& l, Vector3& weight, bool& specular, bool cosine) {

@@ -34,7 +34,7 @@ namespace raytrail::render::gpu {
 		float   ior;
 
 		float   tint_strength; // Beer–Lambert density multiplier (0 = always clear)
-		float   pad0;
+		float   emitter;       // 1 + its index in the emitter list (0: not one), for multiple importance sampling
 		float   pad1;
 		float   pad2;
 	};
@@ -67,14 +67,15 @@ namespace raytrail::render::gpu {
 		float   intensity;
 	};
 
-	// 7. Emissive area light (sphere-approximated) used for Next Event Estimation.
-	// Every object with a non-zero emission_power becomes one of these so it can
-	// illuminate the rest of the scene directly instead of only via random bounces.
+	// 7. Emissive object, for next event estimation: shadow rays aim inside the
+	// cone its bounding sphere fills, and count the light only where they reach
+	// the object itself (a cube or a model fills less than its sphere). Every
+	// object with a non-zero emission_power but planes becomes one of these.
 	struct GPUEmitter {
 		Vector3 position;  // world-space center
 		float   radius;    // bounding-sphere radius
 		Vector3 emission;  // linear-space radiance (base_color * emission_power)
-		float   pad0;
+		float   material;  // its primitive's material index: the surface a shadow ray must reach
 	};
 
 } // namespace raytrail::render::gpu

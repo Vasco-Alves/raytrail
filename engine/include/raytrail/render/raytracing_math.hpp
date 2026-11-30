@@ -143,11 +143,12 @@ namespace raytrail::raytracing {
 	// reflect (its directional albedo), weighted by 1 - metallic. Roughness is
 	// perceptual: the GGX width is its square.
 
-	// Roughness below which the specular lobe counts as sharp. Its reflections
-	// of emissive objects then come from the bounce ray rather than from next
+	// Roughness below which the specular lobe counts as sharp. Point and
+	// directional lights, which no ray can hit, are reflected through a lobe
+	// at least this wide. Without multiple importance sampling, a sharp lobe's
+	// reflections of emitters come from the bounce ray rather than from next
 	// event estimation, which would seldom land inside so narrow a lobe and
-	// spike when it did; point and directional lights, which no ray can hit,
-	// are reflected through a lobe at least this wide.
+	// spike when it did; with it, each way counts its share of every lobe.
 	constexpr float SHARP_ROUGHNESS = 0.2f;
 	constexpr float SHARP_ALPHA = SHARP_ROUGHNESS * SHARP_ROUGHNESS;
 
@@ -201,9 +202,23 @@ namespace raytrail::raytracing {
 	// spec_alpha is the specular lobe's width, or 0 to leave that lobe out.
 	Vector3 brdf_eval(const Shading& s, const Vector3& l, float spec_alpha);
 	// The density, per solid angle, with which brdf_sample draws l when it
-	// takes the specular lobe with chance p_spec (for multiple importance
-	// sampling, and checked by the tests); `cosine` as brdf_sample's.
+	// takes the specular lobe with chance p_spec (checked by the tests);
+	// `cosine` as brdf_sample's.
 	float   brdf_pdf(const Shading& s, const Vector3& l, float p_spec, bool cosine = true);
+	// The same for each lobe alone, once brdf_sample has taken it: the
+	// specular lobe through GGX's visible normals, the diffuse one by the
+	// cosine (or uniformly, with `cosine` false). Multiple importance
+	// sampling weighs each lobe's light with them.
+	float   specular_pdf(const Shading& s, const Vector3& l);
+	float   diffuse_pdf(const Shading& s, const Vector3& l, bool cosine = true);
+	// Multiple importance sampling (Veach 1997), the power heuristic: the share
+	// of the light that a sample drawn with density `pdf` keeps, when another
+	// way could have drawn the same direction with density `other`. The two
+	// shares add up to 1, so together they count the light once.
+	inline float mis_weight(float pdf, float other) {
+		const float a = pdf * pdf, b = other * other;
+		return a + b > 0.0f ? a / (a + b) : 0.0f;
+	}
 	// Draws a bounce direction: with chance p_spec the specular lobe, through
 	// GGX's visible normals, else the diffuse lobe by the cosine (or, with
 	// `cosine` false, uniformly over the hemisphere: the same mean, more

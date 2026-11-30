@@ -19,7 +19,7 @@ Render mode is where the path tracer works in the open:
   ![The demo scene's light, bounce by bounce](docs/images/light_by_bounce.jpg)
   *The direct light (bounce 0); bounce 1 alone, the reflections in the metals and the sky's light on every surface (only bounce rays find the sky); bounce 2 alone, much dimmer, the light through the glass and colour bleeding off the spheres; and all of them added up: the image.*
 
-- **Techniques, side by side** — switch next event estimation, cosine-weighted bounces and the Russian roulette, and split the view to compare one both ways: each converges to the same image, with another noise or speed (but for point and directional lights, which no ray can hit: only next event estimation finds them). The Path Inspector traces with the techniques of its pixel's side, so its paths show the difference too.
+- **Techniques, side by side** — switch next event estimation, cosine-weighted bounces, the Russian roulette and multiple importance sampling, and split the view to compare one both ways: each converges to the same image, with another noise or speed (but for point and directional lights, which no ray can hit: only next event estimation finds them). The Path Inspector traces with the techniques of its pixel's side, so its paths show the difference too.
 
   ![Next event estimation on the left, off on the right](docs/images/techniques_split.jpg)
   *Next event estimation on the left, off on the right: without shadow rays the sun lights nothing (no ray can hit a directional light), and what light is left, from the sky and the glowing cube, comes only when a bounce happens to find it.*
@@ -67,7 +67,7 @@ One scene description, many consumers: the ECS is the single source of truth, an
 
 ![The demo scene, path-traced: 1024 samples per pixel](docs/images/render.jpg)
 
-- **Path tracer** (CPU and GPU compute backends with matching features): a GGX microfacet BRDF (metallic-roughness) sampled through its visible normals, next-event estimation, soft shadows from area lights, inverse-square falloff, glass with Fresnel + Beer–Lambert tinting (with per-material tint strength), depth of field with click-to-focus, exposure, firefly clamping, art-directable sky, ACES tonemapping, progressive accumulation.
+- **Path tracer** (CPU and GPU compute backends with matching features): a GGX microfacet BRDF (metallic-roughness) sampled through its visible normals, next-event estimation with multiple importance sampling, soft shadows from area lights, inverse-square falloff, glass with Fresnel + Beer–Lambert tinting (with per-material tint strength), depth of field with click-to-focus, exposure, firefly clamping, art-directable sky, ACES tonemapping, progressive accumulation.
 - **RT Play** — flip the toolbar's "RT" toggle and Play mode renders through the path tracer in real time, built for retro/pixelated games: low internal resolution buys the per-frame samples, and a locked noise pattern turns residual grain into stable dithering. Export Game can ship the same renderer (`Raytraced renderer` checkbox).
 - **Feature toggles + quality presets** (Full / Lite / Flat) — turn off the *stochastic* features (indirect GI, soft shadows) and the image is noise-free at one sample per pixel, mirrors and sharp glass still intact, running at full framerate. The Flat preset (direct light + hard shadows) is a crisp, zero-noise renderer ideal for a simple game; presets and toggles ship with raytraced exports.
 - **Watchdog-safe GPU dispatch** — large frames render in row bands so heavy exports can't trigger an OS driver reset.
@@ -249,7 +249,7 @@ This produces `raytrail-<version>-win64.zip` containing the editor, the game run
 
 ## Roadmap / known limitations
 
-- **The lab, next** — multiple importance sampling (emitters seen in rough and sharp reflections alike, without today's roughness threshold), a noise view (the error shrinking as 1/√N), a denoiser fed by the normals and the albedo, the BVH as a technique to switch, and a light bake for the real-time viewport. Further out: rays that aren't light, such as sound.
+- **The lab, next** — a noise view (the error shrinking as 1/√N), a denoiser fed by the normals and the albedo, the BVH as a technique to switch, and a light bake for the real-time viewport. Further out: rays that aren't light, such as sound.
 - **Animation** — entity keys hold whole-component snapshots (edit them via "Update From Scene"); entity tracks re-bind by entity *name* across scene loads.
 - **No 2D rendering** — the engine is 3D-focused; the early 2D scaffolding was removed and can return later (a component is one registry entry + one inspector row).
 - **Adding a component type is one registration per side** — an entry in `engine/src/ecs/component_registry.cpp` and a row in the editor's `inspector_components()` table.

@@ -405,7 +405,7 @@ namespace raytrail::systems {
 		const uint32_t frame_hash = pcg_mix(k + seed_salt * 1000003u);
 		uint32_t seed = static_cast<uint32_t>(y * width + x) ^ frame_hash;
 		const raytrail::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, k + 1, seed);
-		record.radiance = trace_ray(ray, 0, seed, techniques_at(x, width), true, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
+		record.radiance = trace_ray(ray, 0, seed, techniques_at(x, width), 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
 
 		record.clamped = clamp_firefly(record.radiance);
 		return record;
@@ -421,7 +421,7 @@ namespace raytrail::systems {
 		// seed is its index xor the hash of k).
 		uint32_t seed = pcg_mix(pcg_mix(static_cast<uint32_t>(record.sample) + seed_salt * 1000003u) ^ 0x9E3779B9u);
 		const raytrail::raytracing::Ray unit = { ray.origin, Vector3Scale(ray.direction, 1.0f / length) };
-		record.radiance = trace_ray(unit, 0, seed, compared ? compared_techniques() : techniques, true, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
+		record.radiance = trace_ray(unit, 0, seed, compared ? compared_techniques() : techniques, 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
 		record.clamped = clamp_firefly(record.radiance);
 		return record;
 	}
@@ -467,7 +467,7 @@ namespace raytrail::systems {
 		for (int k = 0; k < probe.paths; ++k) {
 			const raytrail::raytracing::Ray path_ray = camera_ray(k, seed);
 			int rays = 0;
-			trace_ray(path_ray, 0, seed, tech, true, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
+			trace_ray(path_ray, 0, seed, tech, 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
 			bounces += std::max(0, rays - 1);
 		}
 		if (probe.paths > 0) probe.bounces = static_cast<float>(bounces) / static_cast<float>(probe.paths);
@@ -779,17 +779,70 @@ namespace raytrail::systems {
 		return trans;
 	}
 
+	Vector3 RaytracerSystem::emitter_transmittance(const Vector3& origin, const Vector3& dir, float max_t, int index, float* reached) {
+		const uint32_t target = m_EmitterEntities[index];
+		const Vector3 inv = {
+			1.0f / (std::abs(dir.x) > 1e-8f ? dir.x : 1e-8f),
+			1.0f / (std::abs(dir.y) > 1e-8f ? dir.y : 1e-8f),
+			1.0f / (std::abs(dir.z) > 1e-8f ? dir.z : 1e-8f)
+		};
+
+		// Surface by surface to the first one that isn't glass, as
+		// shadow_transmittance walks: the emitter, or what hides it. Another
+		// emitter in front hides it too, as it would stop a bounce ray.
+		Vector3 trans = { 1.0f, 1.0f, 1.0f };
+		Vector3 o = origin;
+		float travelled = 0.0f;
+		for (int k = 0; k < 8; ++k) {
+			auto hit = m_BVH.traverse(o, dir, inv, max_t - travelled);
+			if (!hit) break; // it passed the emitter by
+			if (hit->entity == target) {
+				if (reached) *reached = travelled + hit->hit_distance;
+				return trans;
+			}
+			const bool emissive = hit->emission.x + hit->emission.y + hit->emission.z > 0.0f;
+			if (hit->transmission <= 0.0f || emissive) return { 0.0f, 0.0f, 0.0f };
+
+			float cos_i = std::abs(Vector3DotProduct(dir, hit->normal));
+			float f = 1.0f - raytrail::raytracing::reflectance(cos_i, hit->ior);
+			trans.x *= f; trans.y *= f; trans.z *= f;
+			if (!hit->front_face) {
+				float d = hit->hit_distance * hit->tint_strength;
+				trans.x *= std::pow(std::max(hit->base_color.x, 0.001f), d);
+				trans.y *= std::pow(std::max(hit->base_color.y, 0.001f), d);
+				trans.z *= std::pow(std::max(hit->base_color.z, 0.001f), d);
+			}
+			if (std::max({ trans.x, trans.y, trans.z }) < 0.01f) return { 0.0f, 0.0f, 0.0f };
+
+			travelled += hit->hit_distance + 0.001f;
+			if (travelled >= max_t) break;
+			o = Vector3Add(hit->hit_point, Vector3Scale(dir, 0.001f));
+		}
+		return { 0.0f, 0.0f, 0.0f };
+	}
+
+	float RaytracerSystem::emitter_pdf(int index, const Vector3& from, const Vector3& dir) const {
+		const auto& em = m_GPUEmitters[index];
+		const Vector3 lvec = Vector3Subtract(em.position, from);
+		const float dist = Vector3Length(lvec);
+		if (dist < 1e-4f) return 0.0f; // direct_light leaves it out
+		const float sin2 = std::min((em.radius * em.radius) / (dist * dist), 0.9999f);
+		const float cos_max = std::sqrt(1.0f - sin2);
+		if (Vector3DotProduct(dir, lvec) < cos_max * dist) return 0.0f; // outside the cone
+		return 1.0f / (2.0f * PI * sin2 / (1.0f + cos_max)); // 1 - cos_max, without the cancellation
+	}
+
 	Vector3 RaytracerSystem::direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, uint32_t& seed,
-		std::vector<raytrail::raytracing::ShadowSample>* shadows) {
+		float p_spec, bool cosine, bool mis, std::vector<raytrail::raytracing::ShadowSample>* shadows) {
 		using namespace raytrail::raytracing;
 		Vector3 direct = { 0.0f, 0.0f, 0.0f };
 		// Adds one light sample's contribution (and records it for the inspector).
 		const auto add = [&](ShadowSample::Light light, int index, const Vector3& dir, float length,
-			const Vector3& vis, const Vector3& radiance) {
+			const Vector3& vis, const Vector3& radiance, float share = 1.0f) {
 			direct.x += radiance.x;
 			direct.y += radiance.y;
 			direct.z += radiance.z;
-			if (shadows) shadows->push_back({ light, index, shadow_origin, dir, length, vis, radiance });
+			if (shadows) shadows->push_back({ light, index, shadow_origin, dir, length, vis, radiance, share });
 		};
 
 		// Each light sample is weighted by the BRDF toward the viewer. Point and
@@ -862,12 +915,15 @@ namespace raytrail::systems {
 				{ vis.x * lcolor.x * f.x * w, vis.y * lcolor.y * f.y * w, vis.z * lcolor.z * f.z * w });
 		}
 
-		// ---- Emissive area lights (Next Event Estimation) ----
-		// Each emitter is treated as a sphere light sampled at its center. Because
-		// the sample point is deterministic (no RNG), this adds illumination from
-		// glowing objects WITHOUT adding any noise — it converges instantly like
-		// the point/directional lights do. The solid angle of the emitter's
-		// bounding sphere drives a physically-plausible size/distance falloff.
+		// ---- Emitters: a shadow ray inside the cone each one's bounding sphere fills ----
+		// The ray aims at a random direction of that cone (its density is one over
+		// the cone's solid angle; with hard shadows, at the centre) and finds the
+		// emitter's radiance if it reaches the emitter itself: a cube or a model
+		// fills less than its sphere, and the rest of the cone brings no light.
+		// With multiple importance sampling, each lobe of the BRDF keeps the
+		// share of this light that the power heuristic gives the shadow ray over
+		// the bounce drawing the same direction, which counts the rest when it
+		// hits the emitter; without it, a sharp lobe leaves emitters to the bounce.
 		light_index = -1;
 		for (const auto& em : m_GPUEmitters) {
 			++light_index;
@@ -879,26 +935,42 @@ namespace raytrail::systems {
 			// Solid angle subtended by a sphere of radius R seen from `dist`.
 			float sin2 = std::min((em.radius * em.radius) / (dist * dist), 0.9999f);
 			float cos_max = std::sqrt(1.0f - sin2);
-			float omega = 2.0f * PI * (1.0f - cos_max);
+			// 1 - cos_max as sin2 / (1 + cos_max): the same, but a small distant
+			// emitter keeps its solid angle instead of rounding to none.
+			float omega = 2.0f * PI * sin2 / (1.0f + cos_max);
 
 			// Soft: aim at a random point inside the emitter's cone so the penumbra
 			// softens as samples accumulate. Hard: aim at the center (no noise).
 			Vector3 ldir = enable_soft_shadows ? sample_cone(ldir_c, cos_max, seed) : ldir_c;
 			float   ndotl = std::max(0.0f, Vector3DotProduct(s.n, ldir));
 			if (ndotl <= 0.0f) continue;
-			const Vector3 f = brdf_eval(s, ldir, emitter_alpha);
+			Vector3 f;
+			float share = 1.0f;
+			if (mis) {
+				const float p_light = 1.0f / omega;
+				const Vector3 f_all = brdf_eval(s, ldir, s.alpha);
+				const Vector3 f_diffuse = Vector3Scale(s.diffuse, 1.0f / PI);
+				const float w_diffuse = mis_weight(p_light, (1.0f - p_spec) * diffuse_pdf(s, ldir, cosine));
+				const float w_specular = mis_weight(p_light, p_spec * specular_pdf(s, ldir));
+				f = { f_diffuse.x * w_diffuse + (f_all.x - f_diffuse.x) * w_specular,
+					f_diffuse.y * w_diffuse + (f_all.y - f_diffuse.y) * w_specular,
+					f_diffuse.z * w_diffuse + (f_all.z - f_diffuse.z) * w_specular };
+				const float all = luminance(f_all);
+				share = all > 0.0f ? luminance(f) / all : 1.0f;
+			} else {
+				f = brdf_eval(s, ldir, emitter_alpha);
+			}
 			if (f.x + f.y + f.z <= 0.0f) continue;
 
-			// Stop the shadow ray just before the emitter's near surface so it
-			// doesn't register as an occluder of itself.
-			float   shadow_max = dist - em.radius - 0.001f;
-			Vector3 vis = { 1.0f, 1.0f, 1.0f };
-			if (shadow_max > 0.001f) vis = shadow_transmittance(shadow_origin, ldir, shadow_max);
+			// The emitter lies inside its bounding sphere, so it is reached before
+			// the sphere's far side if at all.
+			float reach = std::max(dist - em.radius, 0.0f);
+			Vector3 vis = emitter_transmittance(shadow_origin, ldir, dist + em.radius, light_index, &reach);
 
 			// Radiance times the cone's solid angle: the cone sample's 1 / pdf.
 			float w = ndotl * omega;
-			add(ShadowSample::Light::Emitter, light_index, ldir, std::max(shadow_max, 0.0f), vis,
-				{ vis.x * em.emission.x * f.x * w, vis.y * em.emission.y * f.y * w, vis.z * em.emission.z * f.z * w });
+			add(ShadowSample::Light::Emitter, light_index, ldir, reach, vis,
+				{ vis.x * em.emission.x * f.x * w, vis.y * em.emission.y * f.y * w, vis.z * em.emission.z * f.z * w }, share);
 		}
 		return direct;
 	}
@@ -907,7 +979,7 @@ namespace raytrail::systems {
 		using namespace raytrail::raytracing;
 		if (view == DebugView::Bounces) {
 			int rays = 0;
-			trace_ray(ray, 0, seed, tech, true, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
+			trace_ray(ray, 0, seed, tech, 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
 			return { static_cast<float>(std::max(0, rays - 1)), 0.0f, 0.0f };
 		}
 
@@ -927,7 +999,7 @@ namespace raytrail::systems {
 	}
 
 	Vector3 RaytracerSystem::trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, const Techniques& tech,
-		bool allow_emissive, Vector3 throughput, raytrail::raytracing::PathRecord* record, int* rays) {
+		float bounce_pdf, Vector3 throughput, raytrail::raytracing::PathRecord* record, int* rays) {
 		using namespace raytrail::raytracing;
 
 		// Hits 0..max_bounces are shaded, as in the GPU loop (bounce <= max_bounces):
@@ -998,16 +1070,26 @@ namespace raytrail::systems {
 		// ==========================================
 		// 2. EMISSION — early out for light sources
 		// ==========================================
-		// Camera rays and specular/glass bounces "see" the emitter and show it
-		// glowing. After a diffuse bounce, allow_emissive is false because Next
-		// Event Estimation already added this emitter's contribution directly at
-		// the previous surface — counting it again here would double the energy.
+		// Camera rays and mirror or glass bounces "see" the emitter and show it
+		// glowing. After a bounce drawn from the BRDF, the light sampling at the
+		// previous surface aimed a shadow ray at this emitter too: that ray took
+		// all of its light (bounce_pdf < 0), or, with multiple importance
+		// sampling, a share; this ray counts the rest, the power heuristic's
+		// share for its own density against the shadow ray's.
 		if ((p.emission.x + p.emission.y + p.emission.z) > 0.0f) {
-			const Vector3 e = allow_emissive ? p.emission : Vector3{ 0.0f, 0.0f, 0.0f };
+			float share = bounce_pdf < 0.0f ? 0.0f : 1.0f;
+			if (bounce_pdf > 0.0f) {
+				const auto it = m_EmitterOfEntity.find(p.entity);
+				const float p_light = it == m_EmitterOfEntity.end() ? 0.0f
+					: emitter_pdf(it->second, ray.origin, Vector3Normalize(ray.direction));
+				share = mis_weight(bounce_pdf, p_light);
+			}
+			const Vector3 e = Vector3Scale(p.emission, share);
 			if (record) {
 				vertex().hit = PathVertex::Hit::Emitter;
 				vertex().emitted = e;
-				vertex().counted = allow_emissive;
+				vertex().counted = share > 0.0f;
+				vertex().mis = share;
 			}
 			return Vector3Scale(e, shown);
 		}
@@ -1085,7 +1167,7 @@ namespace raytrail::systems {
 			if (survival == 0.0f) return { 0.0f, 0.0f, 0.0f };
 
 			// Glass is specular: emitters seen through it or reflected in it count.
-			Vector3 found = trace_ray({ bounce_origin, bounce_dir }, depth + 1, seed, tech, true,
+			Vector3 found = trace_ray({ bounce_origin, bounce_dir }, depth + 1, seed, tech, 0.0f,
 				Vector3Scale(next_throughput, survival), record, rays);
 			return { found.x * weight.x * survival, found.y * weight.y * survival, found.z * weight.z * survival };
 		}
@@ -1098,8 +1180,14 @@ namespace raytrail::systems {
 
 		// Direct light, through the BRDF: a shadow ray toward every light (next
 		// event estimation). Without it, the light comes only from what the
-		// bounce rays hit.
-		Vector3 local = tech.nee ? direct_light(s, shadow_origin, seed, record ? &vertex().shadows : nullptr) : Vector3{ 0.0f, 0.0f, 0.0f };
+		// bounce rays hit. Multiple importance sampling shares an emitter's
+		// light between the shadow ray and the bounce: it needs both to sample
+		// at random, the shadow ray inside a cone (soft shadows: not at the
+		// centre) and the bounce from the BRDF (GI: not the Lite mirror).
+		const float p_spec = enable_reflections ? s.p_spec : 0.0f;
+		const bool mis = tech.nee && tech.mis && enable_indirect && enable_soft_shadows;
+		Vector3 local = tech.nee ? direct_light(s, shadow_origin, seed, p_spec, tech.cosine, mis, record ? &vertex().shadows : nullptr)
+			: Vector3{ 0.0f, 0.0f, 0.0f };
 
 		// Ambient fill (sky-derived, art-directable) on the diffuse part.
 		Vector3 sky_amb = sky_color(p.normal);
@@ -1125,7 +1213,6 @@ namespace raytrail::systems {
 
 		Vector3 bounce_dir, weight;
 		bool specular;
-		const float p_spec = enable_reflections ? s.p_spec : 0.0f;
 		if (!enable_indirect) {
 			bounce_dir = Vector3Normalize(Vector3Reflect(ray.direction, p.normal));
 			weight = Vector3Scale(s.spec_albedo, 1.0f - std::clamp(p.roughness, 0.0f, 1.0f));
@@ -1152,11 +1239,19 @@ namespace raytrail::systems {
 		}
 		if (survival == 0.0f) return local;
 
-		// Emitters met by a sharp specular bounce count there; every other lobe
-		// already took them through next event estimation (see direct_light).
-		// Without it, every emitter a bounce ray meets counts.
-		const bool next_allow_emissive = !tech.nee || (specular && s.sharp);
-		Vector3 found = trace_ray({ shadow_origin, bounce_dir }, depth + 1, seed, tech, next_allow_emissive,
+		// How an emitter the bounce ray meets counts there (trace_ray's
+		// bounce_pdf): with multiple importance sampling, by the density its lobe
+		// drew it with; without, in full after a sharp specular bounce, and not
+		// at all after any other lobe, whose light sampling already took it.
+		// Without light sampling, every emitter a bounce ray meets counts.
+		float next_pdf = 0.0f;
+		if (mis) {
+			next_pdf = std::max(specular ? p_spec * specular_pdf(s, bounce_dir)
+				: (1.0f - p_spec) * diffuse_pdf(s, bounce_dir, tech.cosine), FLT_MIN);
+		} else if (tech.nee && !(specular && s.sharp)) {
+			next_pdf = -1.0f;
+		}
+		Vector3 found = trace_ray({ shadow_origin, bounce_dir }, depth + 1, seed, tech, next_pdf,
 			Vector3Scale(next_throughput, survival), record, rays);
 
 		// ==========================================
@@ -1258,6 +1353,8 @@ namespace raytrail::systems {
 		m_GPUMaterials.clear();
 		m_GPUPrimitives.clear();
 		m_GPUEmitters.clear();
+		m_EmitterEntities.clear();
+		m_EmitterOfEntity.clear();
 
 		// Model geometry stays as it is unless the set of models changed.
 		rebuild_model_geometry(registry);
@@ -1354,6 +1451,14 @@ namespace raytrail::systems {
 						gpu_mat.base_color.y * gpu_mat.emission,
 						gpu_mat.base_color.z * gpu_mat.emission
 					};
+					// Linked both ways: the shadow ray must reach the emitter's own
+					// surface, and a bounce ray that hits it finds its cone for the
+					// multiple importance sampling weight (floats: exact to 2^24).
+					const int index = static_cast<int>(m_GPUEmitters.size());
+					em.material = static_cast<float>(gpu_prim.material_index);
+					m_GPUMaterials[gpu_prim.material_index].emitter = static_cast<float>(index + 1);
+					m_EmitterEntities.push_back(e);
+					m_EmitterOfEntity[e] = index;
 					m_GPUEmitters.push_back(em);
 				}
 			}

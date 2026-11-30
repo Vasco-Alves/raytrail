@@ -283,17 +283,28 @@ namespace raytrail::systems {
 		//            the same mean, more noise.
 		//   roulette the Russian roulette stops weak paths at random (with GI on).
 		//            Off, every path runs to Max Bounces: slower, hardly less noisy.
+		//   mis      multiple importance sampling (with next event estimation, soft
+		//            shadows and GI on): an emitter's light is found both by the
+		//            shadow ray aimed at it and by a bounce ray that happens to hit
+		//            it, and each counts with a share by how likely its way was to
+		//            find that direction (the power heuristic): the shadow ray
+		//            wins for small emitters and wide lobes, the bounce for large
+		//            emitters and sharp lobes. Off, each lobe takes emitters one
+		//            way only: a lobe sharper than SHARP_ROUGHNESS by the bounce,
+		//            the others by the shadow ray, so glossy reflections of large
+		//            emitters are noisier.
 		struct Techniques {
 			bool nee = true;
 			bool cosine = true;
 			bool roulette = true;
+			bool mis = true;
 			bool operator==(const Techniques&) const = default;
-			int bits() const { return (nee ? 1 : 0) | (cosine ? 2 : 0) | (roulette ? 4 : 0); } // as the kernel reads them
+			int bits() const { return (nee ? 1 : 0) | (cosine ? 2 : 0) | (roulette ? 4 : 0) | (mis ? 8 : 0); } // as the kernel reads them
 		};
 		Techniques techniques;
 		// Split screen: from `compare_split` of the width (0..1) on, the image
 		// renders with one technique the other way, to compare the two.
-		enum class Compare { None, Nee, Cosine, Roulette };
+		enum class Compare { None, Nee, Cosine, Roulette, Mis };
 		Compare compare = Compare::None;
 		float compare_split = 0.5f;
 		// The techniques of that side: the others', with the compared one the other way.
@@ -302,6 +313,7 @@ namespace raytrail::systems {
 			if (compare == Compare::Nee) t.nee = !t.nee;
 			else if (compare == Compare::Cosine) t.cosine = !t.cosine;
 			else if (compare == Compare::Roulette) t.roulette = !t.roulette;
+			else if (compare == Compare::Mis) t.mis = !t.mis;
 			return t;
 		}
 		// Its first column in a width-wide image (none: the width).
@@ -358,16 +370,18 @@ namespace raytrail::systems {
 		uint32_t m_TotalFramesRendered = 0;
 
 	private:
-		// allow_emissive lets the integrator suppress an emitter's surface
-		// contribution after a diffuse bounce (it was already counted by Next
-		// Event Estimation at the previous shading point), avoiding double-counting.
+		// `bounce_pdf` says how an emitter this ray hits counts, for the light
+		// sampling at the previous vertex may have counted it already: 0 in full
+		// (the camera ray, a mirror or glass bounce, no light sampling), below 0
+		// not at all (light sampling took it), above 0 with multiple importance
+		// sampling, being the density the bounce drew the ray with.
 		// `throughput` is the path weight up to this ray (the product of the
 		// earlier bounce weights): the Russian roulette decides from it.
 		// `tech`: the techniques it's traced with (those of its side of the image).
 		// `record`, when given, receives a vertex for every ray (the path inspector);
 		// `rays`, when given, counts the rays the path traces (the Bounces view).
 		Vector3 trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, const Techniques& tech,
-			bool allow_emissive = true, Vector3 throughput = Vector3{ 1.0f, 1.0f, 1.0f },
+			float bounce_pdf = 0.0f, Vector3 throughput = Vector3{ 1.0f, 1.0f, 1.0f },
 			raytrail::raytracing::PathRecord* record = nullptr, int* rays = nullptr);
 		// The bounces whose light trace_ray adds, and how much of each: it
 		// traces no deeper than the last, and leaves out the light found before
@@ -387,12 +401,25 @@ namespace raytrail::systems {
 		// Visibility along a shadow ray: colored transmittance reaching the light
 		// (zero if an opaque surface blocks it; tinted by any glass it crosses).
 		Vector3 shadow_transmittance(const Vector3& origin, const Vector3& dir, float max_t);
+		// The same toward emitter `index` (of m_GPUEmitters): the ray must reach
+		// the emitter itself before max_t. An opaque surface in front blocks it,
+		// and a ray that passes it by brings no light: shadow rays aim inside
+		// its bounding sphere, which a cube or a model doesn't fill.
+		// `reached`, when given, receives how far it went to reach it.
+		Vector3 emitter_transmittance(const Vector3& origin, const Vector3& dir, float max_t, int index, float* reached = nullptr);
+		// The density with which a shadow ray from `from` aims along `dir` at
+		// emitter `index`: one over the solid angle of the cone its bounding
+		// sphere fills, inside that cone; 0 outside it.
+		float emitter_pdf(int index, const Vector3& from, const Vector3& dir) const;
 
 		// Light from the point, directional and emissive lights that a surface
 		// point reflects toward the viewer (shadows included, through its BRDF).
+		// `p_spec` and `cosine`: how the bounce draws its direction there, and
+		// `mis` whether the emitters' light is shared with it by multiple
+		// importance sampling (see Techniques::mis).
 		// `shadows`, when given, receives every light sample that got a shadow ray.
 		Vector3 direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, uint32_t& seed,
-			std::vector<raytrail::raytracing::ShadowSample>* shadows = nullptr);
+			float p_spec, bool cosine, bool mis, std::vector<raytrail::raytracing::ShadowSample>* shadows = nullptr);
 
 		// Evaluates the art-directable sky gradient (horizon -> zenith -> intensity).
 		// Used both as the background for escaping rays and as the ambient source.
@@ -474,6 +501,8 @@ namespace raytrail::systems {
 		std::vector<raytrail::render::gpu::GPUPointLight> m_GPUPointLights;
 		std::vector<raytrail::render::gpu::GPUDirLight>   m_GPUDirLights;
 		std::vector<raytrail::render::gpu::GPUEmitter>    m_GPUEmitters;
+		std::vector<uint32_t>             m_EmitterEntities;  // the entity of each emitter (the CPU's shadow rays aim at it)
+		std::unordered_map<uint32_t, int> m_EmitterOfEntity;  // and back: an emissive entity's index in the list
 
 		// --- SSBO IDs (VRAM Pointers) ---
 		unsigned int m_ssboNodes = 0;

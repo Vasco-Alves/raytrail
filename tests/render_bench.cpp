@@ -37,9 +37,9 @@
 //     --bounce N         Light by bounce: the light of bounces 0 to N (default 1); between
 //                        two whole bounces (2.25) the next one fades in, as the animation does
 //     --only             Light by bounce: of bounce N alone
-//     --no-nee  --uniform  --no-roulette             Techniques: no next event estimation,
-//                        uniform diffuse bounces, no Russian roulette
-//     --compare nee|cosine|roulette [--split F]       the split screen: from F of the width
+//     --no-nee  --uniform  --no-roulette  --no-mis   Techniques: no next event estimation,
+//                        uniform diffuse bounces, no Russian roulette, no multiple importance sampling
+//     --compare nee|cosine|roulette|mis [--split F]   the split screen: from F of the width
 //                        (default 0.5) on, that technique the other way
 //
 // The GPU backend needs a GL 4.3 context, so the tool opens a hidden window and
@@ -96,7 +96,7 @@ namespace {
 			"       [--aperture X] [--focus D] [--camera X Y Z TX TY TZ [FOV]]\n"
 			"       [--rasterizer [--no-shadows] [--frames N]] [--rebuilds N] [--play N] [--seed N]\n"
 			"       [--view image|normals|albedo|cost|bounces|light] [--cost-max N] [--bounce N] [--only]\n"
-			"       [--no-nee] [--uniform] [--no-roulette] [--compare nee|cosine|roulette [--split F]]\n");
+			"       [--no-nee] [--uniform] [--no-roulette] [--no-mis] [--compare nee|cosine|roulette|mis [--split F]]\n");
 	}
 
 	double ms_since(Clock::time_point t0) {
@@ -180,12 +180,14 @@ int main(int argc, char** argv) {
 		else if (!std::strcmp(a, "--no-nee")) techniques.nee = false;
 		else if (!std::strcmp(a, "--uniform")) techniques.cosine = false;
 		else if (!std::strcmp(a, "--no-roulette")) techniques.roulette = false;
+		else if (!std::strcmp(a, "--no-mis")) techniques.mis = false;
 		else if (!std::strcmp(a, "--compare")) {
 			using Compare = raytrail::systems::RaytracerSystem::Compare;
 			const char* c = next();
 			if (!std::strcmp(c, "nee")) compare = Compare::Nee;
 			else if (!std::strcmp(c, "cosine")) compare = Compare::Cosine;
 			else if (!std::strcmp(c, "roulette")) compare = Compare::Roulette;
+			else if (!std::strcmp(c, "mis")) compare = Compare::Mis;
 			else { usage(); return 2; }
 		}
 		else if (!std::strcmp(a, "--split")) split = static_cast<float>(std::atof(next()));

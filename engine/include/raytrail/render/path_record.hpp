@@ -23,7 +23,9 @@ namespace raytrail::raytracing {
 		Vector3 direction{};      // unit, toward the sampled point of the light
 		float   length = 0.0f;    // to that point (directional lights: none, FLT_MAX)
 		Vector3 visibility{};     // what got through: 0 when blocked, tinted by glass
-		Vector3 radiance{};       // what it adds here: light x BRDF x cosine x visibility
+		Vector3 radiance{};       // what it adds here: light x BRDF x cosine x visibility, times `mis`
+		float   mis = 1.0f;       // the share of that light it counts, with multiple importance sampling
+		                          // (the bounce ray counts the rest); 1 without it
 	};
 
 	// One vertex of the path: where a ray ended and what happened there.
@@ -44,8 +46,10 @@ namespace raytrail::raytracing {
 		float    transmission = 0.0f;
 		Vector3  throughput{};    // the path's weight on arrival
 		Vector3  emitted{};       // light added here, before that weight: direct + ambient,
-		                          // or the sky's or an emitter's radiance
+		                          // or the sky's or an emitter's radiance (times `mis`)
 		bool     counted = true;  // false for an emitter the previous vertex's light sampling already counted
+		float    mis = 1.0f;      // for an emitter: the share of its radiance this ray counts, with multiple
+		                          // importance sampling (the previous vertex's shadow ray counted the rest)
 		Vector3  weight{};        // f x cos / pdf the next ray carries (when Next isn't None)
 		float    pdf = 0.0f;      // density of the chosen direction under its lobe (0: a mirror's single direction)
 		float    p_spec = 0.0f;   // chance the bounce took the specular lobe

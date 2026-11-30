@@ -865,6 +865,70 @@ int main() {
 			"a point's, the side asked for");
 		lab.compare = Compare::None;
 		check(lab.compare_column(w) == w && lab.techniques_at(w - 1, w).nee, "no comparison, no split");
+
+		// Multiple importance sampling (Techniques::mis): an emitter's light is
+		// found both by the shadow ray aimed at it and by a bounce ray that hits
+		// it, each counting a share. A glossy metal floor reflects a large
+		// emitter close by: shadow rays aimed anywhere in the emitter's wide
+		// cone seldom fall in the floor's narrow lobe, where the bounces go. With
+		// it, without it (light sampling alone for a lobe this rough) and
+		// without light sampling, the same light; with it, far less noise.
+		raytrail::Registry mis_reg;
+		add_shape(mis_reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 20.0f, 1.0f, 20.0f }, raytrail::Color{ 210, 210, 210 }, 0.35f, 1.0f);
+		add_shape(mis_reg, Shape3DComponent::Sphere, { 0.0f, 2.2f, -2.5f }, { 3.0f, 3.0f, 3.0f }, raytrail::Color{ 255, 240, 220 }, 1.0f, 0.0f, 2.0f);
+		raytrail::systems::transform_update(mis_reg);
+		lab.prepare_cpu_scene(mis_reg);
+		Techniques no_mis;
+		no_mis.mis = false;
+		const Estimate e_mis = estimate(Techniques{}, 256, 0.0f), e_split = estimate(no_mis, 256, 0.0f), e_bounce = estimate(no_nee, 256, 0.0f);
+		std::printf("[path_record] a glossy floor reflecting a large emitter (mean +- error, noise): %.4f +- %.4f, %.3f with multiple "
+			"importance sampling, %.4f +- %.4f, %.3f without, %.4f +- %.4f, %.3f by the bounces alone\n", e_mis.mean, e_mis.error, e_mis.noise,
+			e_split.mean, e_split.error, e_split.noise, e_bounce.mean, e_bounce.error, e_bounce.noise);
+		check(e_mis.mean > 0.0 && agree(e_mis, e_split) && agree(e_mis, e_bounce), "multiple importance sampling: the same light");
+		check(e_split.noise > 1.5 * e_mis.noise, "and less noise than light sampling alone");
+
+		// What the paths show: shadow rays at the emitter keep a share of its
+		// light, and the bounces that hit it count the rest; without it, a
+		// bounce through a lobe this rough leaves the emitter to the shadow
+		// rays. Every path still adds up to its sample.
+		bool shared_shadow = false, shared_hit = false, split_hit = true, split_seen = false, sums = true;
+		for (int k = 0; k < 64; ++k) {
+			lab.techniques = Techniques{};
+			const PathRecord a = lab.inspect_pixel(camera, eye, w / 2 + (k % 5) - 2, 27, w, h, k);
+			sums = sums && near(recombined(a), a.radiance);
+			for (size_t i = 0; i < a.vertices.size(); ++i) {
+				for (const ShadowSample& sh : a.vertices[i].shadows)
+					shared_shadow = shared_shadow || (sh.light == ShadowSample::Light::Emitter && sh.mis > 0.0f && sh.mis < 1.0f);
+				if (i > 0 && a.vertices[i].hit == PathVertex::Hit::Emitter)
+					shared_hit = shared_hit || (a.vertices[i].counted && a.vertices[i].mis > 0.0f && a.vertices[i].mis < 1.0f);
+			}
+			lab.techniques = no_mis;
+			const PathRecord b = lab.inspect_pixel(camera, eye, w / 2 + (k % 5) - 2, 27, w, h, k);
+			sums = sums && near(recombined(b), b.radiance);
+			for (size_t i = 1; i < b.vertices.size(); ++i) {
+				if (b.vertices[i].hit != PathVertex::Hit::Emitter || b.vertices[i - 1].next != PathVertex::Next::Specular) continue;
+				split_seen = true;
+				split_hit = split_hit && !b.vertices[i].counted && b.vertices[i].mis == 0.0f;
+			}
+		}
+		check(shared_shadow && shared_hit, "with it, shadow rays and bounces each count a share of the emitter's light");
+		check(split_seen && split_hit, "without it, an emitter a glossy bounce hits is left to the shadow rays");
+		check(sums, "every path adds up to its sample, shares included");
+
+		// An emitter that isn't a sphere: shadow rays aim inside its bounding
+		// sphere but count the light only where they reach it, so light
+		// sampling finds the light the bounces do (counting the whole sphere
+		// would make a cube's light brighter by what its corners leave empty).
+		raytrail::Registry cube_reg;
+		add_shape(cube_reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 20.0f, 1.0f, 20.0f }, raytrail::Color{ 200, 200, 200 }, 1.0f, 0.0f);
+		add_shape(cube_reg, Shape3DComponent::Cube, { -0.8f, 0.6f, -1.0f }, { 1.2f, 1.2f, 1.2f }, raytrail::Color{ 255, 230, 200 }, 1.0f, 0.0f, 3.0f);
+		raytrail::systems::transform_update(cube_reg);
+		lab.prepare_cpu_scene(cube_reg);
+		const Estimate cube_nee = estimate(Techniques{}, 256, 0.0f), cube_bounce = estimate(no_nee, 256, 0.0f);
+		std::printf("[path_record] a cube emitter's light (mean +- error): %.4f +- %.4f by light sampling, %.4f +- %.4f by the bounces alone\n",
+			cube_nee.mean, cube_nee.error, cube_bounce.mean, cube_bounce.error);
+		check(cube_nee.mean > 0.0 && agree(cube_nee, cube_bounce), "a cube emitter: light sampling finds the light the bounces do");
+		lab.techniques = Techniques{};
 	}
 
 	// What the inspector traces to show a pixel's samples, timed for information.

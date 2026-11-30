@@ -202,6 +202,7 @@ namespace editor {
 			case Compare::Nee: return t.nee ? "Next event estimation" : "No next event estimation";
 			case Compare::Cosine: return t.cosine ? "Diffuse bounces by the cosine" : "Uniform diffuse bounces";
 			case Compare::Roulette: return t.roulette ? "Russian roulette" : "No Russian roulette";
+			case Compare::Mis: return t.mis ? "Multiple importance sampling" : "No multiple importance sampling";
 			default: return "";
 			}
 		}

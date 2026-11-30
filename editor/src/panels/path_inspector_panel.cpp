@@ -64,6 +64,16 @@ namespace editor {
 				ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoAlpha, ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight()));
 		}
 
+		// A share of some light (multiple importance sampling) as a percentage,
+		// never 0% or 100% for one strictly between.
+		std::string share_text(float share) {
+			if (share > 0.0f && share < 0.01f) return "<1%";
+			if (share < 1.0f && share > 0.99f) return ">99%";
+			char buf[16];
+			std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(std::lround(share * 100.0f)));
+			return buf;
+		}
+
 		const char* light_name(ShadowSample::Light light) {
 			switch (light) {
 			case ShadowSample::Light::Point: return "Point light";
@@ -601,9 +611,12 @@ namespace editor {
 				else std::snprintf(buf, sizeof(buf), "%s: it leaves the scene, and the sky adds its light.", ray);
 				break;
 			case PathVertex::Hit::Emitter:
-				if (v.counted) std::snprintf(buf, sizeof(buf), "%s: lands on the light %s, which adds its glow.", ray, name.c_str());
-				else std::snprintf(buf, sizeof(buf), "%s: lands on the light %s, already counted: the vertex before "
+				if (!v.counted) std::snprintf(buf, sizeof(buf), "%s: lands on the light %s, already counted: the vertex before "
 					"took its light by sampling it.", ray, name.c_str());
+				else if (v.mis < 1.0f) std::snprintf(buf, sizeof(buf), "%s: lands on the light %s, which adds %s of its glow: the "
+					"vertex before sampled it too and counted the rest (multiple importance sampling).", ray, name.c_str(),
+					share_text(v.mis).c_str());
+				else std::snprintf(buf, sizeof(buf), "%s: lands on the light %s, which adds its glow.", ray, name.c_str());
 				break;
 			case PathVertex::Hit::Glass:
 				std::snprintf(buf, sizeof(buf), "%s: lands on %s (glass), %.2f away.", ray, name.c_str(), v.distance);
@@ -754,8 +767,11 @@ namespace editor {
 				ui::property("Sky light", "The sky's radiance in the ray's direction.");
 				break;
 			case PathVertex::Hit::Emitter:
-				ui::property("Emitted", v.counted ? "The emitter's radiance, seen directly or in a reflection."
-					: "Not counted: the vertex before already took this emitter's light by sampling it.");
+				ui::property("Emitted", !v.counted ? "Not counted: the vertex before already took this emitter's light by sampling it."
+					: v.mis < 1.0f ? "A share of the emitter's radiance (multiple importance sampling): the vertex before sampled "
+					"this emitter too, and its shadow ray counted the rest. Each way keeps the share the power heuristic gives it, "
+					"by how likely it was to find this direction."
+					: "The emitter's radiance, seen directly or in a reflection.");
 				break;
 			case PathVertex::Hit::Glass:
 				ui::property("Light here", "Glass adds no light of its own: it only passes the path on.");
@@ -764,7 +780,9 @@ namespace editor {
 				ui::property("Light here", "Direct light from the lights it sampled, plus the ambient fill.");
 				break;
 			}
-			ImGui::TextUnformatted(v.hit == PathVertex::Hit::Emitter && !v.counted ? "already counted" : rgb(v.emitted).c_str());
+			if (v.hit == PathVertex::Hit::Emitter && !v.counted) ImGui::TextUnformatted("already counted");
+			else if (v.hit == PathVertex::Hit::Emitter && v.mis < 1.0f) ImGui::Text("%s  (%s of it)", rgb(v.emitted).c_str(), share_text(v.mis).c_str());
+			else ImGui::TextUnformatted(rgb(v.emitted).c_str());
 			ui::property("Adds to pixel", "Path weight x light here.");
 			ImGui::TextUnformatted(rgb(added).c_str());
 
@@ -816,6 +834,8 @@ namespace editor {
 					ui::property(name);
 					const float vis = std::max({ s.visibility.x, s.visibility.y, s.visibility.z });
 					if (vis <= 0.0f) ImGui::TextColored(ui::col::danger, "blocked");
+					else if (s.mis < 1.0f) ImGui::Text("%s  +%s  (%s share)", vis < 0.999f ? "through glass" : "reaches it",
+						rgb(s.radiance).c_str(), share_text(s.mis).c_str());
 					else ImGui::Text("%s  +%s", vis < 0.999f ? "through glass" : "reaches it", rgb(s.radiance).c_str());
 				}
 				ui::end_properties();
@@ -989,7 +1009,15 @@ namespace editor {
 			} else {
 				ImGui::TextUnformatted("reaches it");
 			}
-			ui::property("Adds here", "The light it brings to the surface: the light x the BRDF x the cosine x the visibility.");
+			if (sh.mis < 1.0f) {
+				ui::property("Share", "Multiple importance sampling: a bounce from the surface could find this emitter too. The "
+					"shadow ray keeps this share of its light, the bounce counts the rest when it hits it: each way the share the "
+					"power heuristic gives it, by how likely it was to find this direction. A small emitter goes to the shadow "
+					"ray, a sharp reflection to the bounce.");
+				ImGui::TextUnformatted(share_text(sh.mis).c_str());
+			}
+			ui::property("Adds here", "The light it brings to the surface: the light x the BRDF x the cosine x the visibility "
+				"(x its share, with multiple importance sampling).");
 			value("##shadow_here", sh.radiance, false);
 			ui::property("To the pixel", "What it adds to the pixel: the light it brings, times the path's weight at the surface.");
 			value("##shadow_pixel", Vector3Multiply(v.throughput, sh.radiance), true);
@@ -1044,10 +1072,18 @@ namespace editor {
 		ui::property("Where");
 		ImGui::TextUnformatted(xyz(v.position).c_str());
 		if (v.hit == PathVertex::Hit::Emitter) {
-			ui::property("Its light", v.counted ? "The emitter's radiance, seen directly or in a reflection."
-				: "Not counted: the vertex before already took this emitter's light by sampling it.");
-			if (v.counted) value("##own", a.own, false);
-			else ImGui::TextUnformatted("already counted");
+			ui::property("Its light", !v.counted ? "Not counted: the vertex before already took this emitter's light by sampling it."
+				: v.mis < 1.0f ? "A share of the emitter's radiance (multiple importance sampling): the vertex before sampled "
+				"this emitter too, and its shadow ray counted the rest."
+				: "The emitter's radiance, seen directly or in a reflection.");
+			if (!v.counted) ImGui::TextUnformatted("already counted");
+			else {
+				value("##own", a.own, false);
+				if (v.mis < 1.0f) {
+					ImGui::SameLine();
+					ImGui::TextColored(ui::col::text_dim, "%s of it", share_text(v.mis).c_str());
+				}
+			}
 		} else {
 			ui::property("Surface");
 			swatch("##base", v.base_color, 1.0f);
@@ -1065,7 +1101,8 @@ namespace editor {
 				char name[64];
 				std::snprintf(name, sizeof(name), "%s %d", light_name(s.light), s.index + 1);
 				ui::property(name, "A light sampled here (next event estimation): whether its shadow ray reaches it, the angle its "
-					"light arrives at, and what that light sends back toward the camera (light x BRDF x cosine).");
+					"light arrives at, and what that light sends back toward the camera (light x BRDF x cosine; for an emitter, "
+					"with multiple importance sampling, the shadow ray's share of it: the bounce counts the rest).");
 				const float vis = std::max({ s.visibility.x, s.visibility.y, s.visibility.z });
 				if (vis <= 0.0f) {
 					ImGui::TextColored(ui::col::danger, "blocked: none of its light arrives");
@@ -1073,6 +1110,7 @@ namespace editor {
 					ImGui::TextUnformatted(vis < 0.999f ? "arrives through glass, tinted" : "arrives");
 					angle(Vector3DotProduct(v.normal, s.direction));
 					value("##light", s.radiance, true);
+					if (s.mis < 1.0f) ImGui::TextColored(ui::col::text_dim, "the shadow ray's share: %s", share_text(s.mis).c_str());
 				}
 				ImGui::PopID();
 			}
