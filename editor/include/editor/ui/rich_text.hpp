@@ -1,0 +1,34 @@
+#pragma once
+
+// Rich text for lesson pages, drawn straight into the window: paragraphs of
+// words in their styles, wrapped to a width, and formulas typeset from a small
+// part of LaTeX, inline or on a line of their own. Bold and italic are made
+// from the one face the editor has (drawn twice a hair apart, and slanted).
+//
+// The markup of a paragraph:
+//   **bold**   *italic*   `code`   $formula$ (inline)   $$formula$$ (on its own line, centred)
+// A formula: letters in italic, digits and operators upright, spaced as TeX
+// spaces them; a^{b} a_{b} \frac{a}{b} \sqrt{x} \mathbf{x} (bold, upright: a
+// vector) \text{words} \cdot \pm \times \leq \geq \neq \approx \to \infty
+// \lVert x \rVert (a norm) \, \; \quad (spaces), and the Greek letters
+// (\alpha ... \omega, \Delta ...).
+
+#include <imgui.h>
+
+namespace editor::ui {
+
+	struct RichStyle {
+		float size = 0.0f;  // 0: the window's font size
+		ImU32 color = 0;    // 0: the text colour
+		float alpha = 1.0f; // over every colour, for a page fading in or out
+	};
+
+	// A paragraph at the cursor, wrapped to `width` (0: what the window has
+	// left); the cursor moves below it. Returns its height.
+	float rich_text(const char* text, float width = 0.0f, const RichStyle& style = {});
+
+	// A formula, its baseline's left end at `pos` (a figure's label). Returns its size.
+	ImVec2 formula_at(ImDrawList* draw_list, ImVec2 pos, const char* latex, float size, ImU32 color);
+	ImVec2 formula_size(const char* latex, float size);
+
+} // namespace editor::ui

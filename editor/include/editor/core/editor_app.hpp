@@ -23,6 +23,7 @@
 #include "editor/panels/project_hub_panel.hpp"
 #include "editor/panels/animation_panel.hpp"
 #include "editor/panels/learn_panel.hpp"
+#include "editor/panels/lesson_page_prototype.hpp"
 
 #include "editor/core/scene_animation.hpp"
 
@@ -243,6 +244,9 @@ namespace editor {
 
 		// --- Help windows ---
 		bool m_ShowAboutModal = false;
+		// A prototype of a richer lesson page (Help > Lesson Page Prototype).
+		LessonPagePrototype m_LessonPrototype;
+		bool m_ShowLessonPrototype = false;
 		bool m_ShowControlsWindow = false;
 
 		// --- Overlays ---

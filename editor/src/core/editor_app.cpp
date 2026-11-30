@@ -602,6 +602,8 @@ namespace editor {
 			}
 		}
 
+		if (m_ShowLessonPrototype) m_LessonPrototype.on_imgui_render(m_ShowLessonPrototype);
+
 		// The Camera Preview (its image was drawn before the UI).
 		if (panels.camera_preview && !m_IsExporting) {
 			bool open = true;
@@ -1773,6 +1775,8 @@ namespace editor {
 					m_FocusWindow = "Learn";
 					save_engine_config();
 				}
+				if (ImGui::MenuItemEx("Lesson Page Prototype", ICON_FA_FLASK, nullptr, m_ShowLessonPrototype))
+					m_ShowLessonPrototype = !m_ShowLessonPrototype;
 				if (ImGui::MenuItemEx("Controls", ICON_FA_KEYBOARD, nullptr, m_ShowControlsWindow)) m_ShowControlsWindow = !m_ShowControlsWindow;
 				ImGui::Separator();
 				if (ImGui::MenuItemEx("About Raytrail", ICON_FA_CIRCLE_INFO)) m_ShowAboutModal = true;
