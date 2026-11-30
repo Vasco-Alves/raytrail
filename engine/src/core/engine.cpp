@@ -36,7 +36,8 @@ namespace raytrail {
 	// A 1920x1080 game on a 1080p screen is one. raylib fixed it after the copy in
 	// vendor/ (raysan5/raylib#6119), but even then such a window opens with its title
 	// bar above the screen. So if the window isn't wholly on one monitor, shrink it to
-	// fit the primary monitor and centre it there.
+	// fit the primary monitor and centre it there. That also brings back a window
+	// placed where a monitor no longer is (AppConfig::position, from a past session).
 	static void keep_window_on_screen() {
 		const int monitors = GetMonitorCount();
 		if (monitors == 0) return;
@@ -66,8 +67,8 @@ namespace raytrail {
 		SetWindowPosition(x, y);
 		SetWindowSize(w, h);
 		SetWindowPosition(x, y);
-		TraceLog(LOG_WARNING, "WINDOW: %ix%i did not fit on screen, now %ix%i on the primary monitor",
-			(int)width, (int)height, w, h);
+		TraceLog(LOG_WARNING, "WINDOW: %ix%i at %.0f,%.0f was not wholly on a monitor, now %ix%i on the primary one",
+			(int)width, (int)height, at.x, at.y, w, h);
 	}
 
 	bool init(const AppConfig& config) {
@@ -77,9 +78,16 @@ namespace raytrail {
 			SetConfigFlags(FLAG_VSYNC_HINT);
 
 		SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+		// Hidden until it is in its place: it doesn't show first where raylib puts it.
+		SetConfigFlags(FLAG_WINDOW_HIDDEN);
 
 		InitWindow(config.width, config.height, config.title.c_str());
+		if (config.position) SetWindowPosition(config.position->x, config.position->y);
 		keep_window_on_screen();
+		ClearWindowState(FLAG_WINDOW_HIDDEN);
+		// Once shown: maximized while hidden, Windows would un-maximize it to where it
+		// was created, not to where it was then put.
+		if (config.maximized) MaximizeWindow();
 		SetExitKey(0);
 
 		if (!config.vsync) {

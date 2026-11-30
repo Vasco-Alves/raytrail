@@ -174,6 +174,7 @@ namespace editor {
 	}
 
 	void EditorApp::on_shutdown() {
+		save_engine_config(); // the window as it is left
 		raytrail::physics::shutdown();
 		raytrail::render::shutdown();
 		m_ViewportPanel.on_shutdown();
@@ -250,6 +251,8 @@ namespace editor {
 	void EditorApp::on_resize(int width, int height) {}
 
 	void EditorApp::on_update(float dt) {
+		track_window();
+
 		if (raytrail::input::action_pressed("Quit") && !ImGui::GetIO().WantCaptureKeyboard) {
 			request_exit(); // prompts about unsaved changes instead of dropping them
 		}
@@ -1395,6 +1398,35 @@ namespace editor {
 		editor::utils::open_folder_dialog(out.string());
 	}
 
+	void EditorApp::restore_window(raytrail::AppConfig& config) {
+		std::ifstream ifs("engine_config.json");
+		if (ifs.is_open()) {
+			try {
+				nlohmann::json j;
+				ifs >> j;
+				if (j.contains("window")) {
+					const auto& w = j["window"];
+					config.width = std::max(640, w.value("width", config.width));
+					config.height = std::max(360, w.value("height", config.height));
+					config.maximized = w.value("maximized", config.maximized);
+					if (w.contains("x") && w.contains("y"))
+						config.position = raytrail::AppConfig::Position{ w["x"].get<int>(), w["y"].get<int>() };
+				}
+			} catch (...) {}
+		}
+		m_Window = { config.position, config.width, config.height, config.maximized };
+	}
+
+	void EditorApp::track_window() {
+		if (IsWindowMinimized()) return;
+		m_Window.maximized = IsWindowMaximized();
+		if (m_Window.maximized) return; // keeps the size and place it un-maximizes to
+		const Vector2 at = GetWindowPosition();
+		m_Window.position = raytrail::AppConfig::Position{ (int)at.x, (int)at.y };
+		m_Window.width = GetScreenWidth();
+		m_Window.height = GetScreenHeight();
+	}
+
 	void EditorApp::load_engine_config() {
 		// First run (no per-user config yet): adopt the shipped panel-visibility
 		// defaults so a fresh install matches the author's setup.
@@ -1478,6 +1510,14 @@ namespace editor {
 			};
 		j["panels_edit"] = write_panels(m_PanelsEdit);
 		j["panels_render"] = write_panels(m_PanelsRender);
+		if (m_Window.width > 0) {
+			nlohmann::json window = { {"width", m_Window.width}, {"height", m_Window.height}, {"maximized", m_Window.maximized} };
+			if (m_Window.position) {
+				window["x"] = m_Window.position->x;
+				window["y"] = m_Window.position->y;
+			}
+			j["window"] = window;
+		}
 		std::ofstream ofs("engine_config.json");
 		ofs << j.dump(4);
 	}

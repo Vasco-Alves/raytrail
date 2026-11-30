@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <optional>
 #include <filesystem>
 
 #include <raytrail/core/application.hpp>
@@ -41,6 +42,10 @@ namespace editor {
 		void on_render() override;
 		void on_shutdown() override;
 		void on_resize(int width, int height) override;
+
+		// The window as it was left (engine_config.json's "window"), for
+		// raytrail::run to open it so; with none saved, `config` is left as it is.
+		void restore_window(raytrail::AppConfig& config);
 
 	private:
 		// --- Events ---
@@ -94,6 +99,7 @@ namespace editor {
 		void load_project(const std::filesystem::path& path);
 		void load_engine_config();
 		void save_engine_config();
+		void track_window(); // keeps m_Window up to date, every frame
 		void add_recent_project(const std::string& path);
 
 		// Picks which scene to open when a project loads: the one last edited in
@@ -159,6 +165,15 @@ namespace editor {
 		// Per-project last-edited scene (project folder -> vfs scene path), so a
 		// project reopens where you left off instead of a fixed "main.json".
 		std::map<std::string, std::string> m_LastScenes;
+		// The window as save_engine_config writes it: whether it is maximized, and
+		// the size and place it has when it isn't (kept while it is).
+		struct SavedWindow {
+			std::optional<raytrail::AppConfig::Position> position;
+			int width = 0;
+			int height = 0;
+			bool maximized = false;
+		};
+		SavedWindow m_Window;
 
 		char m_NewSceneInput[256] = "my_new_scene";
 		int m_GizmoType = 7; // ImGuizmo::TRANSLATE

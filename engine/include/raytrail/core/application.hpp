@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
 namespace raytrail {
@@ -8,6 +9,14 @@ namespace raytrail {
 		std::string title = "Raytrail";
 		int width = 1280;
 		int height = 720;
+		// Where the window opens: centred on its monitor, or with the top-left of its
+		// contents at `position` (screen coordinates), as when an application brings
+		// back its last window. If it isn't wholly on a monitor there, it is moved
+		// onto the primary one, shrunk if it doesn't fit.
+		struct Position { int x = 0; int y = 0; };
+		std::optional<Position> position;
+		// Opens maximized; un-maximized, it has the size and place above.
+		bool maximized = false;
 		bool vsync = false;
 		int target_fps = 0;
 		// Appends " | FPS: N" to the window title every frame. Applications that

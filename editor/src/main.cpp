@@ -4,14 +4,18 @@
 int main() {
 	raytrail::AppConfig config;
 	config.title = "Raytrail";
+	// The first time, maximized, and this size when un-maximized (shrunk on a
+	// screen too small for it); after that, as the window was left.
 	config.width = 2000;
 	config.height = 1200;
+	config.maximized = true;
 	config.vsync = false;
 	// The editor's title shows the open scene and its unsaved marker instead
 	// (EditorApp::update_window_title); FPS lives in the status bar.
 	config.fps_in_title = false;
 
 	editor::EditorApp app;
+	app.restore_window(config);
 	raytrail::run(app, config);
 
 	return 0;
