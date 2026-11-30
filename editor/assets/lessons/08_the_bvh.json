@@ -1,0 +1,69 @@
+{
+    "title": "The BVH",
+    "summary": "How a ray finds the one shape it hits among a hundred, without testing them all.",
+    "scene": "scenes/many_shapes.json",
+    "steps": [
+        {
+            "title": "Which shape does a ray hit?",
+            "text": [
+                "Every ray has to find the nearest surface it meets. The plain way is to test it against every shape in the scene: here a hundred, for every ray of every sample, a hundred tests where one hits.",
+                "A bounding volume hierarchy, the BVH, cuts that down. Built once, before any ray, it puts the shapes in boxes: a box around the whole scene, split into two boxes, each of those split in two again, down to small boxes of a few shapes each. A ray that misses a box skips everything inside it."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.0, 5.2, 8.6 ], "target": [ 0.0, 0.0, -0.4 ], "fov": 45 }
+            }
+        },
+        {
+            "title": "Box by box",
+            "text": [
+                "The Path Inspector walks the BVH for the marked pixel's camera ray, a step at a time, in the view and the Trail View. The ray enters the root box; of its two halves, it crosses one or both, and the nearer goes first while the other waits on a stack; a box it misses is left out with everything in it. At a leaf, the few shapes inside are tested.",
+                "Follow the walk's sentences in the Path Inspector. At the end, count the work: a few boxes entered and a handful of shapes tested, not a hundred."
+            ],
+            "try": [
+                "Pause the walk and step through it with the arrows, under BVH Walk in the Path Inspector.",
+                "Turn on Follow in the Trail View to go down into the boxes with the walk."
+            ],
+            "setup": {
+                "inspect": { "at": [ 0.4, 0.28, 0.4 ] },
+                "path_steps": 1,
+                "walk_bvh": true,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "What each ray costs",
+            "text": [
+                "The BVH Cost view shows, for each pixel, how much work its camera ray did: the boxes it entered and the shapes it tested. Rays that pass close to many shapes cost the most; rays that fall on open ground, far from them, cost a handful."
+            ],
+            "try": [
+                "Hover over the image: the tooltip counts the boxes entered and the shapes tested."
+            ],
+            "setup": {
+                "inspect": false,
+                "walk_bvh": false,
+                "trail_view": false,
+                "view": "bvh_cost",
+                "cost_scale": 60
+            }
+        },
+        {
+            "title": "Without the BVH",
+            "text": [
+                "The view is split: with the BVH on the left, without it on the right. Without it every ray tests every shape, 101 of them counting the ground, wherever it goes: the same brightness all over."
+            ],
+            "setup": {
+                "compare": "bvh"
+            }
+        },
+        {
+            "title": "The same picture, at a different cost",
+            "text": [
+                "Back to the image, still split: the two sides are the very same, pixel for pixel. The BVH changes what a ray costs, never what it finds.",
+                "What it saves grows with the scene. With a dozen shapes, testing them all can even be faster than walking the tree; with a hundred the BVH is already well ahead; with the thousands of triangles of a model, there would be no image at all without one."
+            ],
+            "setup": {
+                "view": "image"
+            }
+        }
+    ]
+}

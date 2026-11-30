@@ -196,6 +196,7 @@ namespace editor {
 		u = std::clamp(u, 0.0f, 1.0f);
 		v = std::clamp(v, 0.0f, 1.0f);
 		m_Follow = false;
+		release_steps();
 		if (m_Picking == Pick::Point) {
 			// The point's ray needs the camera: on_imgui_render makes it next frame.
 			m_PendingU = u;
@@ -214,6 +215,7 @@ namespace editor {
 	}
 
 	void PathInspectorPanel::inspect_world(Vector3 at) {
+		m_PointAtPending = false;
 		m_Follow = true;
 		m_FollowAt = at;
 		m_HasPick = true;
@@ -261,6 +263,7 @@ namespace editor {
 		m_PointPending = false;
 		m_Mode = Mode::Point;
 		m_Follow = false;
+		release_steps();
 		++m_PointId;
 		++m_PickId;
 		m_Hovered = -1;
@@ -273,7 +276,9 @@ namespace editor {
 		m_HasPoint = false;
 		m_PointPending = false;
 		m_Follow = false;
+		m_PointAtPending = false;
 		m_StepsRequest = -1;
+		release_steps();
 		m_PlayRequest = false;
 		m_Mode = Mode::Pixel;
 		m_Picking = Pick::None;
@@ -301,6 +306,20 @@ namespace editor {
 		if (m_PointPending && w > 0 && h > 0) {
 			const PathProjector proj(camera, cam_transform, { 0.0f, 0.0f }, { static_cast<float>(w), static_cast<float>(h) });
 			inspect_point({ proj.eye, proj.direction({ m_PendingU * static_cast<float>(w), m_PendingV * static_cast<float>(h) }) }, m_PendingU);
+		}
+		// A point of the world given (a lesson's): the camera's ray to it.
+		if (m_PointAtPending && w > 0 && h > 0) {
+			const PathProjector proj(camera, cam_transform, { 0.0f, 0.0f }, { static_cast<float>(w), static_cast<float>(h) });
+			const Vector3 to = Vector3Subtract(m_PointAt, proj.eye);
+			if (Vector3Length(to) > 1e-4f) {
+				const float u = std::clamp(proj.screen(m_PointAt).x / static_cast<float>(w), 0.0f, 1.0f);
+				// A walk asked for with the point goes on with it.
+				const bool walk = m_WalkOn;
+				const RayId walk_ray = m_WalkRay;
+				inspect_point({ proj.eye, Vector3Normalize(to) }, u);
+				if (walk) start_walk(walk_ray);
+			}
+			m_PointAtPending = false;
 		}
 		// A point of the world followed: the pixel that sees it, as the camera
 		// and the image are now.
@@ -373,6 +392,7 @@ namespace editor {
 		m_Steps = path_steps(m_Record);
 		// Playing on, another pixel, point or sample plays from its start.
 		if (new_path && m_Playback.playing()) m_Playback.restart();
+		if (m_StepsHeld > 0) hold_steps();
 		if (m_WalkOn) m_WalkDirty = true;
 	}
 
@@ -413,11 +433,26 @@ namespace editor {
 		return steps > 0 ? m_Playback.position(steps) / static_cast<float>(steps) : 1.0f;
 	}
 
+	void PathInspectorPanel::hold_steps() {
+		const int steps = static_cast<int>(m_Steps.size());
+		if (m_StepsHeld <= 0 || steps == 0) return;
+		m_Playback.seek(static_cast<float>(m_StepsHeld), steps);
+		// The samples as deep as the last step shown: the path may have ended
+		// before the step asked for, and its end would show them whole.
+		m_SampleDepth = m_Steps[static_cast<size_t>(std::min(m_StepsHeld, steps) - 1)].vertex;
+		m_HeldPosition = m_Playback.position(steps);
+	}
+
 	void PathInspectorPanel::apply_progress_request() {
 		// What a lesson asked of the path, once there is one to show.
 		if (const int steps = static_cast<int>(m_Steps.size()); steps > 0) {
-			if (m_StepsRequest == 0) m_Playback.last();
-			else if (m_StepsRequest > 0) m_Playback.seek(static_cast<float>(m_StepsRequest), steps);
+			if (m_StepsRequest == 0) {
+				m_Playback.last();
+				release_steps();
+			} else if (m_StepsRequest > 0) {
+				m_StepsHeld = m_StepsRequest;
+				hold_steps();
+			}
 			m_StepsRequest = -1;
 			if (m_PlayRequest) {
 				m_Playback.restart();
@@ -513,6 +548,11 @@ namespace editor {
 		in.hovered_ray = m_RayHover;
 		in.selected_ray = selected_ray();
 		in.eye = eye;
+		// A lesson's depth for the samples, while the playback stays where it put
+		// it: played or stepped through, the playback is the user's again.
+		const int steps = static_cast<int>(m_Steps.size());
+		if (m_StepsHeld > 0 && (m_Playback.playing() || m_Playback.position(steps) != m_HeldPosition)) release_steps();
+		in.sample_depth = m_SampleDepth;
 		m_Overlay = build_path_overlay(in);
 		m_Overlay.pixel = m_Mode == Mode::Pixel && !m_Record.empty();
 		m_Overlay.uv = { m_U, m_V };

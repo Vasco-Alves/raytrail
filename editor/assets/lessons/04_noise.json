@@ -1,0 +1,65 @@
+{
+    "title": "Noise",
+    "summary": "Each pixel is an average of random paths: why the image starts out grainy, and how fast the grain clears.",
+    "scene": "scenes/room.json",
+    "steps": [
+        {
+            "title": "One path per pixel",
+            "text": [
+                "With one sample, each pixel's colour comes from a single path, and a path is a matter of chance: where it crosses the pixel, which way each bounce goes, which spot of the light each shadow ray aims at. One path finds the light and its neighbour misses it, so the image is grainy.",
+                "Each path is a guess at the pixel's true colour: right on average, wrong one by one. The true colour is the average over every path the pixel could take, far more than could ever be traced."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.0, 2.0, 7.6 ], "target": [ 0.0, 1.95, 0.0 ], "fov": 42 },
+                "sky": 0,
+                "ambient": 0,
+                "samples": 1
+            }
+        },
+        {
+            "title": "The average of many",
+            "text": [
+                "Averaging guesses makes a better guess. With 16 samples each pixel is the mean of 16 paths, and the grain is a quarter of what it was. Working out an average from random samples like this is the Monte Carlo method, named after the casino.",
+                "The noise falls with the square root of the samples: four times the samples, half the noise. That is why the image clears fast at first and slowly after. Going from 100 samples to 400 takes three times as long as the first 100 did, for half the noise again."
+            ],
+            "try": [
+                "Raise Preview Samples (Raytracer Settings, Sampling) to 64, then to 256, and compare the grain."
+            ],
+            "setup": {
+                "samples": 16
+            }
+        },
+        {
+            "title": "Where the noise is",
+            "text": [
+                "The Noise view shows how uncertain each pixel still is: the spread of its samples over the square root of how many there are, against its brightness. Bright means still uncertain.",
+                "The noise isn't the same everywhere. Where the panel lights a surface directly, the paths agree and the pixel settles fast. Where the light only arrives by bouncing, in the corners and the shadows, a few paths find a lot and most find little, and the pixel takes much longer."
+            ],
+            "try": [
+                "Hover over the image: the tooltip gives a pixel's error after the samples so far, and after four times as many."
+            ],
+            "setup": {
+                "view": "noise",
+                "noise_scale": 40,
+                "samples": 256
+            }
+        },
+        {
+            "title": "One point, many paths",
+            "text": [
+                "The Path Inspector shows a point on the floor and 128 of its samples, each leaving in a direction of its own: the faint rays. What each brings back differs. Those that bounce toward the bright floor and walls bring a little; the rare ones that find the panel's light from a bounce bring a lot.",
+                "Under Samples, the Path Inspector gives their mean, give or take its standard error, and a graph of the mean as the samples come in: it swings at first, each new path moving it, then settles inside a band that narrows as one over the square root of the samples."
+            ],
+            "try": [
+                "Hover over the graph: it reads out the mean after each number of samples."
+            ],
+            "setup": {
+                "view": "image",
+                "inspect": { "point": [ -1.45, 0.0, 0.9 ] },
+                "path_samples": 128,
+                "path_steps": 3,
+                "trail_view": true
+            }
+        }
+    ]
+}

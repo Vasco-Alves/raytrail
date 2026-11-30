@@ -30,19 +30,27 @@
 //   "view":           "image", "normals", "albedo", "bvh_cost", "bounces", "light_by_bounce" or "noise"
 //   "light_bounce":   the bounce Light by bounce shows (0: the light the camera ray finds)
 //   "light_bounce_only": true for that bounce alone, false for every bounce up to it
+//   "cost_scale":     the BVH Cost shown brightest, in tests (1-100000)
+//   "noise_scale":    the relative error the Noise view shows brightest, in percent (0.1-1000)
 //   "samples":        how many samples the preview accumulates (1-500)
 //   "max_bounces":    bounces per path (1-16)
 //   "features":       { "gi", "soft_shadows", "reflections", "refraction": true or false }
 //   "techniques":     { "nee", "cosine", "roulette", "mis", "bvh": true or false }
 //   "compare":        "off", "nee", "cosine", "roulette", "mis" or "bvh": splits the view
 //   "compare_split":  where the split is, across the image (0-1)
+//   "sky":            the sky's intensity (0-2; 0: black, and no light from it)
+//   "ambient":        the ambient fill, the floor of light where none reaches (0-1)
 //   "inspect":        { "at": [x, y, z] }: the Path Inspector shows the pixel that sees this
 //                     point of the world, wherever the camera and the image's size put it;
-//                     false: no pixel
+//                     { "point": [x, y, z] }: it shows that point itself, its samples' paths
+//                     fanning out from it (the camera's ray to it must reach it);
+//                     false: neither
 //   "path_steps":     how many steps of the path show (1: the camera ray alone); 0: all of it
 //   "path_samples":   how many samples' paths show faint around it (4-128); 0: none
 //   "play":           true plays the path back from its start (this step only)
 //   "trail_view":     true shows the Trail View, false hides it
+//   "walk_bvh":       true walks the BVH for the path's camera ray (the Path Inspector's
+//                     Walk the BVH), from its start; false stops
 //
 // A key the format doesn't know, or a value of the wrong kind or out of range, is an
 // error that names it and where it is: the editor logs it, and the lessons test fails.
@@ -64,9 +72,11 @@ namespace editor::lessons {
 		float fov = 45.0f;
 	};
 
-	// The pixel the Path Inspector shows: the one that sees `at`, or none.
+	// What the Path Inspector shows: the pixel that sees `at`, the point `at`
+	// itself, or nothing.
 	struct Inspect {
-		bool on = false;
+		enum class Kind { None, Pixel, Point };
+		Kind kind = Kind::None;
 		Vector3 at{};
 	};
 
@@ -79,17 +89,22 @@ namespace editor::lessons {
 		std::optional<raytrail::systems::DebugView> view;
 		std::optional<float> light_bounce;
 		std::optional<bool> light_bounce_only;
+		std::optional<int> cost_scale;
+		std::optional<float> noise_scale;   // a fraction (the file says it in percent)
 		std::optional<int> samples;
 		std::optional<int> max_bounces;
 		std::optional<bool> gi, soft_shadows, reflections, refraction;
 		std::optional<bool> nee, cosine, roulette, mis, bvh;
 		std::optional<Compare> compare;
 		std::optional<float> compare_split;
+		std::optional<float> sky;
+		std::optional<float> ambient;
 		std::optional<Inspect> inspect;
 		std::optional<int> path_steps;
 		std::optional<int> path_samples;
 		bool play = false;
 		std::optional<bool> trail_view;
+		std::optional<bool> walk_bvh;
 	};
 
 	struct Step {
@@ -117,8 +132,9 @@ namespace editor::lessons {
 	std::vector<Lesson> load_dir(const std::filesystem::path& dir, std::vector<std::string>& errors);
 
 	// How the lab starts every lesson, before its first step: the image in Render
-	// mode, every feature and technique on, no split, no pixel inspected. (Not the
-	// camera: a lesson's first step sets it.)
+	// mode, every feature and technique on, no split, the sky and the ambient fill
+	// as the tracer starts them, nothing inspected. (Not the camera: a lesson's
+	// first step sets it.)
 	Setup lesson_defaults();
 
 	// Overlays `over` on `base`: whatever `over` sets.

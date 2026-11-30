@@ -1,0 +1,49 @@
+{
+    "title": "Russian roulette",
+    "summary": "Stopping paths at random without changing the image: fewer bounces for the same answer.",
+    "scene": "scenes/room.json",
+    "steps": [
+        {
+            "title": "How long is a path?",
+            "text": [
+                "A path could bounce on and on; Max Bounces stops it, here at 8. The Bounces view shows how many times the paths of each pixel bounce before they end, on average. With the roulette off, a path ends only when it escapes through the open front of the room, or at the limit: in the corners, where little escapes, most run all the way to 8.",
+                "Yet a path that has bounced five or six times carries little light: every surface it met kept a share. Those last bounces cost as much as the first ones and add next to nothing."
+            ],
+            "try": [
+                "Hover over the image: the tooltip gives the average bounces of the pixel under the mouse."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.0, 2.0, 7.6 ], "target": [ 0.0, 1.95, 0.0 ], "fov": 42 },
+                "sky": 0,
+                "ambient": 0,
+                "max_bounces": 8,
+                "view": "bounces",
+                "techniques": { "roulette": false }
+            }
+        },
+        {
+            "title": "Stop at random",
+            "text": [
+                "The Russian roulette stops weak paths at random. From the fourth hit on, a path goes on with a chance as large as the light it still carries, and stops otherwise; one that goes on carries its light divided by that chance. On average it brings back exactly as much as without the roulette: the image doesn't change, only how long it takes.",
+                "In the view the paths are shorter now: most end well before 8."
+            ],
+            "setup": {
+                "techniques": { "roulette": true }
+            }
+        },
+        {
+            "title": "The same image, sooner",
+            "text": [
+                "The view is split, the image again: with the roulette on the left, without it on the right. They converge to the same picture. Sample for sample, the right side is a touch less noisy, since every path runs its full course; but each of its samples takes longer, and for the same time the roulette wins."
+            ],
+            "try": [
+                "Set Compare to Off and turn the roulette off and on (Raytracer Settings, Techniques), watching how fast the samples come in."
+            ],
+            "setup": {
+                "view": "image",
+                "compare": "roulette",
+                "samples": 100
+            }
+        }
+    ]
+}

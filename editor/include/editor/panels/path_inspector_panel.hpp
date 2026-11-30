@@ -53,6 +53,16 @@ namespace editor {
 		// the image's size put it from frame to frame, until another pixel or a
 		// point is picked (a lesson's step shows a pixel so).
 		void inspect_world(Vector3 at);
+		// The point `at` itself, as Pick a point takes one: the camera's ray to
+		// it, kept fixed in the world (it must reach `at`, nothing in the way).
+		void inspect_world_point(Vector3 at) {
+			m_PointAt = at;
+			m_PointAtPending = true;
+			m_Follow = false;
+		}
+		// Walks the BVH for the camera ray of the path shown, from its start.
+		void walk_camera_ray() { start_walk({ RayId::Kind::Path, -1, 0, 0 }); }
+		void stop_walking() { stop_walk(); }
 		// How the path shows once it is traced: its first `steps` steps (0: all
 		// of it), or played back from its start.
 		void request_steps(int steps) { m_StepsRequest = std::max(0, steps); }
@@ -190,7 +200,23 @@ namespace editor {
 		// where it shows, worked out before each trace.
 		bool m_Follow = false;
 		Vector3 m_FollowAt{};
+		// A point of the world to inspect, made the camera's ray to it on the next update.
+		bool m_PointAtPending = false;
+		Vector3 m_PointAt{};
 		int m_StepsRequest = -1;       // steps to show once the paths are traced (-1: none asked)
+		// The steps a lesson asked for, held while the playback stays where they
+		// put it, through the paths traced again (the image resized, the pixel
+		// moved): where that is, and how deep the samples show meanwhile (see
+		// PathOverlayInput::sample_depth). -1: nothing held.
+		int m_StepsHeld = -1;
+		float m_HeldPosition = -1.0f;
+		int m_SampleDepth = -1;
+		// Shows the held steps of the paths as now traced.
+		void hold_steps();
+		void release_steps() {
+			m_StepsHeld = -1;
+			m_SampleDepth = -1;
+		}
 		bool m_PlayRequest = false;    // play the path from its start once it is traced
 
 		int m_Sample = 0;

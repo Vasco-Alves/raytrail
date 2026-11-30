@@ -349,6 +349,10 @@ namespace editor {
 			raytrail::systems::RaytracerSystem::Techniques techniques{};
 			raytrail::systems::RaytracerSystem::Compare compare = raytrail::systems::RaytracerSystem::Compare::None;
 			float compare_split = 0.5f;
+			int cost_scale = 50;
+			float noise_scale = 0.1f;
+			float sky = 1.0f;
+			float ambient = 0.03f;
 			raytrail::components::TransformComponent camera_transform{};
 			raytrail::components::CameraComponent camera{};
 			Vector3 orbit_target{};

@@ -1,0 +1,82 @@
+{
+    "title": "Light that bounces",
+    "summary": "Global illumination: the light that reaches a surface after bouncing off others, one bounce at a time.",
+    "scene": "scenes/room.json",
+    "steps": [
+        {
+            "title": "One light, and only its light",
+            "text": [
+                "This room is lit by a single light, the panel in its ceiling, and nothing else: the sky is off. The view shows Light by bounce, here bounce 0 alone: the light that comes straight from the panel, as the last lesson found it.",
+                "Everything the panel can't see is black: the shadows of the box and the balls, and the ceiling around the panel, which faces the same way as it does. In a real room they wouldn't be: light bounces off the walls and the floor, and lights everything else."
+            ],
+            "try": [
+                "Hover over the image: the tooltip splits the light of the pixel under the mouse by bounce."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.0, 2.0, 7.6 ], "target": [ 0.0, 1.95, 0.0 ], "fov": 42 },
+                "sky": 0,
+                "ambient": 0,
+                "samples": 200,
+                "view": "light_by_bounce",
+                "light_bounce": 0,
+                "light_bounce_only": true
+            }
+        },
+        {
+            "title": "The first bounce",
+            "text": [
+                "Bounce 1 alone: the light that reaches each point after bouncing once off another surface. The ceiling glows now, lit by the floor beneath it, and the shadows fill with the light of the walls.",
+                "The marked pixel is on the ceiling, which the panel hardly lights: it hangs from it. The pixel's path goes on. Its bounce ray leaves the ceiling and lands below, and from there a shadow ray finds the panel. That light, carried back up the path, is what the ceiling shows."
+            ],
+            "try": [
+                "Press play in the Path Inspector to follow the path again, a sentence for each step."
+            ],
+            "setup": {
+                "light_bounce": 1,
+                "inspect": { "at": [ 1.1, 4.0, 1.0 ] },
+                "play": true,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "Colour from the walls",
+            "text": [
+                "A bounce takes on the colour of what it bounces off. The white ball's side toward the red wall turns pink, its other side green: light from the panel, bounced off a wall, then off the ball. Painters call it colour bleeding. A path tracer gets it for nothing: a path carries the colour of every surface it meets.",
+                "The faint rays are 32 samples of the marked pixel. Many bounce off the ball toward the red wall, and what they bring back is red."
+            ],
+            "setup": {
+                "inspect": { "at": [ 0.339, 0.69, 0.751 ] },
+                "path_samples": 32,
+                "path_steps": 3
+            }
+        },
+        {
+            "title": "Bounce after bounce",
+            "text": [
+                "Bounce 2 alone: the light that bounced twice before arriving. It is dimmer again. Every surface keeps part of the light it receives, so each bounce brings back less than the one before.",
+                "A path could go on bouncing for ever; Max Bounces (Raytracer Settings, Sampling) stops it, here at 4. Past that, so little light is left that it hardly changes the image."
+            ],
+            "setup": {
+                "light_bounce": 2,
+                "path_steps": 0,
+                "inspect": false,
+                "trail_view": false
+            }
+        },
+        {
+            "title": "All of it added up",
+            "text": [
+                "Every bounce added up, the direct light with them, is the image itself. That sum is global illumination: light arriving from every surface in the scene, not only from the lights. It is what softens the shadows and makes the room look like a room.",
+                "Turn Global Illumination off, in the Raytracer Settings, and the image goes back to the direct light alone."
+            ],
+            "try": [
+                "Drag the Bounce slider (Raytracer Settings, View) from 0 up to 4 and watch the image build up.",
+                "Turn Global Illumination off and on (Raytracer Settings, Features)."
+            ],
+            "setup": {
+                "light_bounce": 4,
+                "light_bounce_only": false
+            }
+        }
+    ]
+}

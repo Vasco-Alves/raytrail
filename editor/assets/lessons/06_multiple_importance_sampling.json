@@ -1,0 +1,68 @@
+{
+    "title": "Multiple importance sampling",
+    "summary": "Two ways to find a glowing surface, each good where the other is poor, and how a path tracer weighs the two.",
+    "scene": "scenes/glossy_lights.json",
+    "steps": [
+        {
+            "title": "Two ways to find a light",
+            "text": [
+                "A glowing surface can be found two ways. A shadow ray can aim at it, as next event estimation does; or a bounce ray, sent off in a direction drawn from the surface's lobe, can happen to hit it. Either way gives the right image on average, with a different noise.",
+                "Here a polished metal floor reflects two big lights and two small ones, the same on both sides. For a small light the shadow ray is the better way: aimed at the light, it can't miss it. For a big light seen in a narrow lobe the bounce is better: most spots a shadow ray could aim at lie outside the lobe, where the floor reflects next to nothing."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.0, 1.0, 6.0 ], "target": [ 0.0, 0.2, -1.5 ], "fov": 40 },
+                "sky": 0,
+                "ambient": 0,
+                "samples": 64
+            }
+        },
+        {
+            "title": "Shadow rays alone",
+            "text": [
+                "With multiple importance sampling off, the tracer picks one way for each light by the floor's roughness, here 0.3, not very sharp: the shadow rays. The big lights' reflections turn speckled.",
+                "The marked pixel is in the big left light's reflection. Its path sends a shadow ray to each light (yellow); the one to the big light lands on a spot drawn at random all over it. Most such spots lie outside the floor's lobe, where it reflects next to nothing; now and then one falls inside and brings back a lot. A few samples counting for a lot is what speckles are."
+            ],
+            "try": [
+                "Click the shadow ray to the big left light: the Path Inspector shows what it brought back."
+            ],
+            "setup": {
+                "techniques": { "mis": false },
+                "inspect": { "at": [ -0.917, 0.0, 2.458 ] },
+                "path_steps": 2,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "Both, weighed",
+            "text": [
+                "Multiple importance sampling uses both ways and weighs them. For each direction, it asks how likely each way was to send a ray there, and gives each a share of the light in proportion (Veach's power heuristic). The shadow rays keep the small lights, the bounces the big lights' reflections, and no light is counted twice.",
+                "The view is split: with it on the left, without it on the right. The big lights' reflections are smooth on the left and speckled on the right; the small ones look alike on both."
+            ],
+            "try": [
+                "Drag the line in the view across a reflection."
+            ],
+            "setup": {
+                "techniques": { "mis": true },
+                "compare": "mis",
+                "inspect": false,
+                "trail_view": false
+            }
+        },
+        {
+            "title": "Each way's share",
+            "text": [
+                "The marked pixel's path, played back. Where its bounce ray lands on the big light, the caption says what share of the light's glow it adds; the shadow ray aimed at the same light counted the rest.",
+                "Click the shadow ray toward the big light: the Path Inspector gives its share too. For any direction, the two shares add up to all of the light."
+            ],
+            "try": [
+                "Click the bounce ray where it lands on the light, and compare its share with the shadow ray's."
+            ],
+            "setup": {
+                "compare": "off",
+                "inspect": { "at": [ -0.917, 0.0, 2.458 ] },
+                "play": true,
+                "trail_view": true
+            }
+        }
+    ]
+}

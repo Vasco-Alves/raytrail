@@ -1,0 +1,50 @@
+{
+    "version": 1,
+    "entities": [
+        {
+            "id": 1,
+            "components": {
+                "Transform": {"x": 0.0, "y": 0.0, "z": 0.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 12.0, "sy": 1.0, "sz": 12.0, "parent": 0, "children": []},
+                "Tag": {"name": "Ground"},
+                "MeshRenderer": {"type": 2, "color_r": 190, "color_g": 190, "color_b": 195, "wireframe": false},
+                "Material": {"color_r": 190, "color_g": 190, "color_b": 195, "color_a": 255, "roughness": 0.3, "metallic": 1.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 2,
+            "components": {
+                "Transform": {"x": -2.2, "y": 1.4, "z": -2.5, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.9, "sy": 0.9, "sz": 0.9, "parent": 0, "children": []},
+                "Tag": {"name": "Big Light Left"},
+                "MeshRenderer": {"type": 1, "color_r": 255, "color_g": 225, "color_b": 190, "wireframe": false},
+                "Material": {"color_r": 255, "color_g": 225, "color_b": 190, "color_a": 255, "roughness": 1.0, "metallic": 0.0, "emission_power": 4.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 3,
+            "components": {
+                "Transform": {"x": 2.2, "y": 1.4, "z": -2.5, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.9, "sy": 0.9, "sz": 0.9, "parent": 0, "children": []},
+                "Tag": {"name": "Big Light Right"},
+                "MeshRenderer": {"type": 1, "color_r": 255, "color_g": 225, "color_b": 190, "wireframe": false},
+                "Material": {"color_r": 255, "color_g": 225, "color_b": 190, "color_a": 255, "roughness": 1.0, "metallic": 0.0, "emission_power": 4.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 4,
+            "components": {
+                "Transform": {"x": -0.9, "y": 0.7, "z": -1.2, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.12, "sy": 0.12, "sz": 0.12, "parent": 0, "children": []},
+                "Tag": {"name": "Small Light Left"},
+                "MeshRenderer": {"type": 1, "color_r": 200, "color_g": 225, "color_b": 255, "wireframe": false},
+                "Material": {"color_r": 200, "color_g": 225, "color_b": 255, "color_a": 255, "roughness": 1.0, "metallic": 0.0, "emission_power": 60.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 5,
+            "components": {
+                "Transform": {"x": 0.9, "y": 0.7, "z": -1.2, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.12, "sy": 0.12, "sz": 0.12, "parent": 0, "children": []},
+                "Tag": {"name": "Small Light Right"},
+                "MeshRenderer": {"type": 1, "color_r": 200, "color_g": 225, "color_b": 255, "wireframe": false},
+                "Material": {"color_r": 200, "color_g": 225, "color_b": 255, "color_a": 255, "roughness": 1.0, "metallic": 0.0, "emission_power": 60.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        }
+    ]
+}

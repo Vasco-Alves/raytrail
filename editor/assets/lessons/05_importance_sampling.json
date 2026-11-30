@@ -1,0 +1,73 @@
+{
+    "title": "Importance sampling",
+    "summary": "Sending more rays where more of the light comes from: the same image, with less noise.",
+    "scene": "scenes/room.json",
+    "steps": [
+        {
+            "title": "Where a bounce goes",
+            "text": [
+                "When a path bounces off a matte surface, the tracer picks its new direction at random. Any direction above the surface would do, but they don't count alike: light falling straight onto the floor counts fully, light arriving at a grazing angle hardly at all (the cosine, from the lesson on direct light).",
+                "So the tracer picks directions by the cosine: more of them near the normal, fewer toward the horizon. The faint rays are 128 bounces from the marked point on the floor, with a dot on each, all as far from the point, showing where they go: crowded overhead, sparse low down."
+            ],
+            "try": [
+                "Drag in the Trail View to see the dots from the side."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.0, 2.0, 7.6 ], "target": [ 0.0, 1.95, 0.0 ], "fov": 42 },
+                "sky": 0,
+                "ambient": 0,
+                "inspect": { "point": [ 0.45, 0.0, 1.0 ] },
+                "path_samples": 128,
+                "path_steps": 3,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "Every direction alike",
+            "text": [
+                "Uniform sampling picks every direction above the surface alike, and the dots spread evenly, as many near the horizon as overhead. It is just as right on average, since each sample is weighed by how likely its direction was. But the grazing rays, as many as any others, bring back little light, so the estimate swings more from sample to sample.",
+                "Choosing directions in proportion to what they are likely to bring back is importance sampling: the same answer, with less noise for the same number of samples."
+            ],
+            "setup": {
+                "techniques": { "cosine": false }
+            }
+        },
+        {
+            "title": "Side by side",
+            "text": [
+                "The view is split, after 128 samples: bounces by the cosine on the left, uniform on the right, shown as the Noise view. Under the noise it is the same image. The right side is noisier where the light arrives by bouncing, on the back wall and in the shadows; the direct light, which the shadow rays find, doesn't depend on where the bounces go."
+            ],
+            "try": [
+                "Switch the view back to Image (Raytracer Settings, View) to see the noise itself."
+            ],
+            "setup": {
+                "techniques": { "cosine": true },
+                "compare": "cosine",
+                "view": "noise",
+                "noise_scale": 40,
+                "samples": 128,
+                "inspect": false,
+                "trail_view": false
+            }
+        },
+        {
+            "title": "A narrow lobe",
+            "text": [
+                "A glossy surface reflects most of its light close to the mirror direction, in a narrow lobe. Picking its bounces uniformly would waste nearly all of them. The tracer draws them from the lobe itself (through GGX's visible normals), and the dots on the gold ball crowd around its reflection.",
+                "The rougher the surface, the wider the lobe; at roughness 0, a mirror, it narrows to a single direction."
+            ],
+            "try": [
+                "Select the Gold Ball and change its Roughness in the Inspector: the lobe widens and narrows."
+            ],
+            "setup": {
+                "compare": "off",
+                "view": "image",
+                "samples": 64,
+                "inspect": { "point": [ -0.333, 0.663, 1.651 ] },
+                "path_samples": 128,
+                "path_steps": 3,
+                "trail_view": true
+            }
+        }
+    ]
+}

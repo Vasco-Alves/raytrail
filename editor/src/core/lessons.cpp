@@ -127,20 +127,19 @@ namespace editor::lessons {
 
 		Inspect get_inspect(const json& j) {
 			if (j.is_boolean()) {
-				if (j.get<bool>()) fail("\"inspect\" is true: give the point, { \"at\": [x, y, z] }");
+				if (j.get<bool>()) fail("\"inspect\" is true: give the pixel, { \"at\": [x, y, z] }, or the point, { \"point\": [x, y, z] }");
 				return {};
 			}
-			if (!j.is_object()) fail("\"inspect\" is not { \"at\": [x, y, z] } or false");
+			if (!j.is_object()) fail("\"inspect\" is not { \"at\": [x, y, z] }, { \"point\": [x, y, z] } or false");
 			Inspect in;
 			for (const auto& [key, value] : j.items()) {
-				if (key == "at") {
-					in.at = get_vec3(value, key);
-					in.on = true;
-				} else {
-					fail("\"inspect\" has an unknown key " + in_quotes(key));
-				}
+				const bool pixel = key == "at";
+				if (!pixel && key != "point") fail("\"inspect\" has an unknown key " + in_quotes(key));
+				if (in.kind != Inspect::Kind::None) fail("\"inspect\" has both \"at\" and \"point\": one or the other");
+				in.at = get_vec3(value, key);
+				in.kind = pixel ? Inspect::Kind::Pixel : Inspect::Kind::Point;
 			}
-			if (!in.on) fail("\"inspect\" needs \"at\"");
+			if (in.kind == Inspect::Kind::None) fail("\"inspect\" needs \"at\" or \"point\"");
 			return in;
 		}
 
@@ -153,6 +152,8 @@ namespace editor::lessons {
 				else if (key == "view") s.view = get_name(value, key, kViews);
 				else if (key == "light_bounce") s.light_bounce = get_number(value, key, 0.0f, 16.0f);
 				else if (key == "light_bounce_only") s.light_bounce_only = get_bool(value, key);
+				else if (key == "cost_scale") s.cost_scale = get_int(value, key, 1, 100000);
+				else if (key == "noise_scale") s.noise_scale = get_number(value, key, 0.1f, 1000.0f) / 100.0f;
 				else if (key == "samples") s.samples = get_int(value, key, 1, 500);
 				else if (key == "max_bounces") s.max_bounces = get_int(value, key, 1, 16);
 				else if (key == "features")
@@ -163,6 +164,8 @@ namespace editor::lessons {
 						{ "mis", &s.mis }, { "bvh", &s.bvh } });
 				else if (key == "compare") s.compare = get_name(value, key, kCompares);
 				else if (key == "compare_split") s.compare_split = get_number(value, key, 0.0f, 1.0f);
+				else if (key == "sky") s.sky = get_number(value, key, 0.0f, 2.0f);
+				else if (key == "ambient") s.ambient = get_number(value, key, 0.0f, 1.0f);
 				else if (key == "inspect") s.inspect = get_inspect(value);
 				else if (key == "path_steps") s.path_steps = get_int(value, key, 0, 1000);
 				else if (key == "path_samples") {
@@ -172,6 +175,7 @@ namespace editor::lessons {
 				}
 				else if (key == "play") s.play = get_bool(value, key);
 				else if (key == "trail_view") s.trail_view = get_bool(value, key);
+				else if (key == "walk_bvh") s.walk_bvh = get_bool(value, key);
 				else fail("unknown key " + in_quotes(key));
 			}
 			return s;
@@ -277,16 +281,21 @@ namespace editor::lessons {
 		s.view = DebugView::Image;
 		s.light_bounce = 0.0f;
 		s.light_bounce_only = false;
+		s.cost_scale = 50;
+		s.noise_scale = 0.1f;
 		s.samples = 100;
 		s.max_bounces = 4;
 		s.gi = s.soft_shadows = s.reflections = s.refraction = true;
 		s.nee = s.cosine = s.roulette = s.mis = s.bvh = true;
 		s.compare = Compare::None;
 		s.compare_split = 0.5f;
+		s.sky = raytrail::systems::RaytracerSystem::DEFAULT_SKY_INTENSITY;
+		s.ambient = raytrail::systems::RaytracerSystem::DEFAULT_AMBIENT_STRENGTH;
 		s.inspect = Inspect{};
 		s.path_steps = 0;
 		s.path_samples = 0;
 		s.trail_view = false;
+		s.walk_bvh = false;
 		return s;
 	}
 
@@ -299,6 +308,8 @@ namespace editor::lessons {
 		take(base.view, over.view);
 		take(base.light_bounce, over.light_bounce);
 		take(base.light_bounce_only, over.light_bounce_only);
+		take(base.cost_scale, over.cost_scale);
+		take(base.noise_scale, over.noise_scale);
 		take(base.samples, over.samples);
 		take(base.max_bounces, over.max_bounces);
 		take(base.gi, over.gi);
@@ -312,10 +323,13 @@ namespace editor::lessons {
 		take(base.bvh, over.bvh);
 		take(base.compare, over.compare);
 		take(base.compare_split, over.compare_split);
+		take(base.sky, over.sky);
+		take(base.ambient, over.ambient);
 		take(base.inspect, over.inspect);
 		take(base.path_steps, over.path_steps);
 		take(base.path_samples, over.path_samples);
 		take(base.trail_view, over.trail_view);
+		take(base.walk_bvh, over.walk_bvh);
 	}
 
 	Setup setup_at(const Lesson& lesson, int index) {

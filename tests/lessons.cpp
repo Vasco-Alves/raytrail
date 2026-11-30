@@ -1,9 +1,10 @@
 // Headless tests for the lessons (editor/core/lessons.hpp). Every lesson shipped in
 // editor/assets/lessons reads without an error, its scene opens, its first step sets
-// the camera, and the pixel each step inspects is on the image (at three shapes of
-// it), in front of the camera, and its camera ray lands on something. The steps'
-// setups add up, so a step is the same however it is reached. And the format's
-// mistakes are caught, each named with where it is.
+// the camera, the pixel each step inspects is on the image (at three shapes of it),
+// in front of the camera, and its camera ray lands on something, and the camera's
+// ray to each point a step inspects reaches that point. The steps' setups add up,
+// so a step is the same however it is reached. And the format's mistakes are
+// caught, each named with where it is.
 
 #include "editor/core/lessons.hpp"
 #include "editor/panels/path_view.hpp" // PathProjector
@@ -14,6 +15,8 @@
 #include <raytrail/scene/scene_manager.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
 #include <raytrail/systems/transform_system.hpp>
+
+#include <raymath.h>
 
 #include <cstdio>
 #include <string>
@@ -61,7 +64,14 @@ namespace {
 			{ R"({ "samples": 0 })", { "\"samples\"", "from 1 to 500" } },
 			{ R"({ "samples": 2.5 })", { "\"samples\"", "whole number" } },
 			{ R"({ "trail_view": "yes" })", { "\"trail_view\"", "true or false" } },
-			{ R"({ "inspect": true })", { "\"inspect\"", "\"at\"" } },
+			{ R"({ "inspect": true })", { "\"inspect\"", "\"at\"", "\"point\"" } },
+			{ R"({ "inspect": { "at": [ 0, 0, 0 ], "point": [ 0, 0, 0 ] } })", { "\"inspect\"", "one or the other" } },
+			{ R"({ "inspect": { "pixel": [ 0, 0, 0 ] } })", { "\"inspect\"", "\"pixel\"" } },
+			{ R"({ "cost_scale": 0 })", { "\"cost_scale\"", "from 1 to 100000" } },
+			{ R"({ "noise_scale": 0.01 })", { "\"noise_scale\"", "from 0.1 to 1000" } },
+			{ R"({ "sky": 3 })", { "\"sky\"", "from 0 to 2" } },
+			{ R"({ "ambient": -1 })", { "\"ambient\"", "from 0 to 1" } },
+			{ R"({ "walk_bvh": "yes" })", { "\"walk_bvh\"", "true or false" } },
 			{ R"({ "inspect": { "at": [ 1, 2 ] } })", { "\"at\"", "[x, y, z]" } },
 			{ R"({ "path_samples": 2 })", { "\"path_samples\"" } },
 			{ R"({ "camera": { "position": [ 0, 1, 2 ] } })", { "\"camera\"", "\"target\"" } },
@@ -91,18 +101,24 @@ namespace {
 		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "scene": "s.json", "steps": [
 			{ "title": "A", "text": "x", "setup": { "view": "normals", "samples": 10, "play": true } },
 			{ "title": "B", "text": "y", "setup": { "samples": 20, "techniques": { "nee": false } } },
-			{ "title": "C", "text": "z", "setup": { "view": "image", "inspect": { "at": [ 1, 2, 3 ] }, "compare": "nee" } }
+			{ "title": "C", "text": "z", "setup": { "view": "image", "inspect": { "at": [ 1, 2, 3 ] }, "compare": "nee", "noise_scale": 25, "sky": 0 } },
+			{ "title": "D", "text": "w", "setup": { "inspect": { "point": [ 4, 5, 6 ] }, "walk_bvh": true } }
 		] })"), error);
 		check(lesson.has_value(), "a lesson of three steps parses " + error);
 		if (!lesson) return;
-		const Setup s0 = setup_at(*lesson, 0), s1 = setup_at(*lesson, 1), s2 = setup_at(*lesson, 2);
+		const Setup s0 = setup_at(*lesson, 0), s1 = setup_at(*lesson, 1), s2 = setup_at(*lesson, 2), s3 = setup_at(*lesson, 3);
 		check(s0.view == DebugView::Normals && s0.samples == 10 && s0.play, "a step sets up what it says");
 		check(s1.view == DebugView::Normals && s1.samples == 20 && s1.nee == false && !s1.play,
 			"the next step keeps what it doesn't change, but not play, which is the step's own");
 		check(s2.view == DebugView::Image && s2.samples == 20 && s2.nee == false && s2.compare == Compare::Nee &&
-			s2.inspect && s2.inspect->on && s2.inspect->at.y == 2.0f, "a later step adds up every step before it");
-		check(s0.compare == Compare::None && s0.nee == true && s0.gi == true && s0.inspect && !s0.inspect->on &&
-			s0.render == true, "what no step sets comes from the lesson's defaults");
+			s2.inspect && s2.inspect->kind == Inspect::Kind::Pixel && s2.inspect->at.y == 2.0f &&
+			s2.noise_scale && *s2.noise_scale == 0.25f && s2.sky == 0.0f, "a later step adds up every step before it");
+		check(s3.inspect && s3.inspect->kind == Inspect::Kind::Point && s3.inspect->at.z == 6.0f && s3.walk_bvh == true &&
+			s3.sky == 0.0f, "a point inspected, and the BVH walked, over what the steps before set");
+		check(s0.compare == Compare::None && s0.nee == true && s0.gi == true && s0.inspect &&
+			s0.inspect->kind == Inspect::Kind::None && s0.walk_bvh == false && s0.render == true &&
+			s0.sky == raytrail::systems::RaytracerSystem::DEFAULT_SKY_INTENSITY,
+			"what no step sets comes from the lesson's defaults");
 		check(setup_at(*lesson, 0).view == DebugView::Normals && setup_at(*lesson, 0).nee == true,
 			"a step is the same however it is reached: back to the first, nothing of the later ones");
 	}
@@ -131,16 +147,28 @@ namespace {
 			check(lesson.steps.front().setup.camera.has_value(), lesson.file + ": the first step sets the camera");
 
 			int inspected = 0;
-			bool on_image = true, lands = true;
+			bool on_image = true, lands = true, reaches = true;
 			for (int i = 0; i < static_cast<int>(lesson.steps.size()); ++i) {
 				const Setup s = setup_at(lesson, i);
-				if (!s.inspect || !s.inspect->on || !s.camera) continue;
+				if (!s.inspect || s.inspect->kind == Inspect::Kind::None || !s.camera) continue;
 				++inspected;
 				CameraComponent camera;
 				camera.target = s.camera->target;
 				camera.fov = s.camera->fov;
 				TransformComponent eye;
 				eye.position = s.camera->position;
+				if (s.inspect->kind == Inspect::Kind::Point) {
+					// The camera's ray to the point: the first surface it meets is the point.
+					const Vector3 to = Vector3Subtract(s.inspect->at, eye.position);
+					const auto record = rt.inspect_ray({ eye.position, Vector3Normalize(to) }, 0);
+					const bool hit = !record.vertices.empty() &&
+						record.vertices[0].hit != raytrail::raytracing::PathVertex::Hit::Sky;
+					const float off = hit ? Vector3Distance(record.vertices[0].position, s.inspect->at) : -1.0f;
+					if (!hit || off > 0.01f * Vector3Length(to)) {
+						reaches = false;
+						std::printf("       step %d: the camera's ray to the point lands %.3f away from it\n", i + 1, off);
+					}
+				}
 				for (const Size& size : sizes) {
 					const editor::PathProjector proj(camera, eye, { 0.0f, 0.0f }, { static_cast<float>(size.w), static_cast<float>(size.h) });
 					const Vector2 p = proj.screen(s.inspect->at);
@@ -160,6 +188,7 @@ namespace {
 			check(on_image, lesson.file + ": every point inspected is on the image, in front of the camera (" +
 				std::to_string(inspected) + " steps inspect one)");
 			check(lands, lesson.file + ": every pixel inspected sees a surface");
+			check(reaches, lesson.file + ": the camera's ray reaches every point inspected");
 		}
 	}
 

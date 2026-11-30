@@ -513,6 +513,26 @@ int main() {
 				check(hover.id.sample == 2 && hover.id.vertex == 0 && hover.colour.a == 255, "a faint ray under the mouse shows opaque");
 			}
 
+			// A lesson's depth for the faint samples holds even at the playback's
+			// end, which would otherwise show them whole.
+			const auto faint_rays = [](const PathOverlay& o, int& deepest) {
+				size_t count = 0;
+				deepest = -1;
+				for (const PathOverlay::Line& l : o.lines) {
+					if (l.id.kind != editor::RayId::Kind::Path || l.id.sample < 0) continue;
+					++count;
+					deepest = std::max(deepest, l.id.vertex);
+				}
+				return count;
+			};
+			int deepest_all = -1, deepest_capped = -1;
+			const size_t all_rays = faint_rays(plain, deepest_all);
+			sel.sample_depth = 0;
+			const size_t capped_rays = faint_rays(editor::build_path_overlay(sel), deepest_capped);
+			sel.sample_depth = -1;
+			check(deepest_all >= 1 && deepest_capped == 0 && capped_rays == faint.size() && capped_rays < all_rays,
+				"a depth for the samples shows their camera rays alone, at the playback's end too");
+
 			// A vertex selected: the rays that bring it light (its shadow rays and
 			// its bounce ray) drawn again on top, and its dot with a glow ring.
 			sel.selected_ray = { editor::RayId::Kind::Vertex, -1, 0 };

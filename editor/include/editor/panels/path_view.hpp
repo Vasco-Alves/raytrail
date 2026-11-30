@@ -365,6 +365,10 @@ namespace editor {
 		int hovered = -1;
 		RayId hovered_ray{}, selected_ray{};
 		Vector3 eye{};
+		// The deepest vertex the faint samples show (-1: as deep as the playback
+		// has gone, all of them at its end). The path shown up to a step, its
+		// samples go no deeper, even when the path ended before that step.
+		int sample_depth = -1;
 	};
 
 	inline PathOverlay build_path_overlay(const PathOverlayInput& in) {
@@ -389,6 +393,7 @@ namespace editor {
 		// How much of the ray reaching depth `vertex` shows: the faint paths
 		// follow the playback one depth at a time, all shown at its end.
 		const auto depth_reveal = [&](int vertex) {
+			if (in.sample_depth >= 0 && vertex > in.sample_depth) return 0.0f;
 			if (playback.at_end(n)) return 1.0f;
 			return vertex < static_cast<int>(ray_step.size()) ? playback.reveal(ray_step[vertex], n) : 0.0f;
 		};

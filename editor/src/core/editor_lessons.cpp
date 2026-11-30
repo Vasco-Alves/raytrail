@@ -40,6 +40,10 @@ namespace editor {
 		lab.techniques = rt.techniques;
 		lab.compare = rt.compare;
 		lab.compare_split = rt.compare_split;
+		lab.cost_scale = rt.bvh_cost_max;
+		lab.noise_scale = rt.noise_max;
+		lab.sky = rt.sky_intensity;
+		lab.ambient = rt.ambient_strength;
 		lab.camera_transform = m_EditorCameraTransform;
 		lab.camera = m_EditorCamera;
 		lab.orbit_target = m_OrbitTarget;
@@ -61,6 +65,10 @@ namespace editor {
 		rt.enable_reflections = lab.reflections;
 		rt.enable_refraction = lab.refraction;
 		rt.compare_split = lab.compare_split;
+		rt.bvh_cost_max = lab.cost_scale;
+		rt.noise_max = lab.noise_scale;
+		rt.sky_intensity = lab.sky;
+		rt.ambient_strength = lab.ambient;
 		m_EditorCameraTransform = lab.camera_transform;
 		m_EditorCamera = lab.camera;
 		m_OrbitTarget = lab.orbit_target;
@@ -128,6 +136,10 @@ namespace editor {
 		auto& rt = m_Raytracer;
 		if (s.light_bounce) rt.light_bounce = *s.light_bounce;
 		if (s.light_bounce_only) rt.light_bounce_only = *s.light_bounce_only;
+		if (s.cost_scale) rt.bvh_cost_max = *s.cost_scale;
+		if (s.noise_scale) rt.noise_max = *s.noise_scale;
+		if (s.sky) rt.sky_intensity = *s.sky;
+		if (s.ambient) rt.ambient_strength = *s.ambient;
 		if (s.samples) rt.preview_samples = *s.samples;
 		if (s.max_bounces) rt.max_bounces = *s.max_bounces;
 		if (s.gi) rt.enable_indirect = *s.gi;
@@ -150,13 +162,20 @@ namespace editor {
 			if (*s.path_samples > 0) m_PathInspectorPanel.set_sample_count(*s.path_samples);
 		}
 		if (s.inspect) {
-			if (s.inspect->on) {
+			using Kind = lessons::Inspect::Kind;
+			if (s.inspect->kind == Kind::None) {
+				m_PathInspectorPanel.clear();
+			} else {
 				m_PanelsRender.path_inspector = true;
-				m_PathInspectorPanel.inspect_world(s.inspect->at);
+				// In front of the tabs docked with it: the step talks about what it shows.
+				m_FocusWindow = "Path Inspector";
+				if (s.inspect->kind == Kind::Pixel) m_PathInspectorPanel.inspect_world(s.inspect->at);
+				else m_PathInspectorPanel.inspect_world_point(s.inspect->at);
 				m_PathInspectorPanel.request_steps(s.path_steps.value_or(0));
 				if (s.play) m_PathInspectorPanel.request_play();
-			} else {
-				m_PathInspectorPanel.clear();
+				// The camera ray's walk through the BVH, once its path is traced.
+				if (s.walk_bvh.value_or(false)) m_PathInspectorPanel.walk_camera_ray();
+				else m_PathInspectorPanel.stop_walking();
 			}
 		}
 		if (m_SceneState == SceneState::Render) rt.reset_accumulation();

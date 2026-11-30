@@ -59,3 +59,14 @@ add_custom_command(TARGET editor POST_BUILD
     "$<TARGET_FILE_DIR:editor>"
     COMMENT "Copying engine + editor assets to build directory..."
 )
+
+# The lessons are edited by hand, the editor untouched: copy them on every build,
+# not only when the editor relinks, or an edited lesson would leave the old one in
+# its place.
+add_custom_target(editor_lessons ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/lessons"
+    "$<TARGET_FILE_DIR:editor>/assets/lessons"
+    COMMENT "Copying the lessons to the build directory..."
+)
+add_dependencies(editor_lessons editor)
