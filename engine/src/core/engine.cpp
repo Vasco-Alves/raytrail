@@ -1,4 +1,5 @@
 #include "raytrail/core/engine.hpp"
+#include <algorithm>
 #include <memory>
 #include <raylib.h>
 #include "raytrail/input/input.hpp" 
@@ -29,6 +30,46 @@ namespace raytrail {
 
 	static EngineState s_State;
 
+	// InitWindow centres the window on its monitor's work area (the screen less the
+	// taskbar) in unsigned arithmetic: a window wider or taller than that area wraps
+	// around and lands far off screen, at 32767,32767 on Windows, where nobody sees it.
+	// A 1920x1080 game on a 1080p screen is one. raylib fixed it after the copy in
+	// vendor/ (raysan5/raylib#6119), but even then such a window opens with its title
+	// bar above the screen. So if the window isn't wholly on one monitor, shrink it to
+	// fit the primary monitor and centre it there.
+	static void keep_window_on_screen() {
+		const int monitors = GetMonitorCount();
+		if (monitors == 0) return;
+
+		// The position raylib asked for, the wrapped one included. In floats: no
+		// overflow, and exact for any real screen coordinate.
+		const Vector2 at = GetWindowPosition();
+		const float width = (float)GetScreenWidth();
+		const float height = (float)GetScreenHeight();
+		for (int m = 0; m < monitors; ++m) {
+			const Vector2 origin = GetMonitorPosition(m);
+			if (at.x >= origin.x && at.y >= origin.y
+				&& at.x + width <= origin.x + GetMonitorWidth(m)
+				&& at.y + height <= origin.y + GetMonitorHeight(m))
+				return;
+		}
+
+		// Monitor 0 is the primary one. raylib gives a monitor's whole screen, not its
+		// work area, so leave room for a taskbar and the title bar.
+		const Vector2 origin = GetMonitorPosition(0);
+		const int screen_w = GetMonitorWidth(0), screen_h = GetMonitorHeight(0);
+		const int w = std::min(GetScreenWidth(), screen_w * 9 / 10);
+		const int h = std::min(GetScreenHeight(), screen_h * 85 / 100);
+		const int x = (int)origin.x + (screen_w - w) / 2;
+		const int y = (int)origin.y + (screen_h - h) / 2;
+		// Onto the monitor first: on one with another DPI scale, Windows resizes it.
+		SetWindowPosition(x, y);
+		SetWindowSize(w, h);
+		SetWindowPosition(x, y);
+		TraceLog(LOG_WARNING, "WINDOW: %ix%i did not fit on screen, now %ix%i on the primary monitor",
+			(int)width, (int)height, w, h);
+	}
+
 	bool init(const AppConfig& config) {
 		s_State.config = config;
 
@@ -38,6 +79,7 @@ namespace raytrail {
 		SetConfigFlags(FLAG_WINDOW_RESIZABLE);
 
 		InitWindow(config.width, config.height, config.title.c_str());
+		keep_window_on_screen();
 		SetExitKey(0);
 
 		if (!config.vsync) {
