@@ -1,0 +1,176 @@
+// The lessons (the Learn panel, core/lessons.hpp): starting one, setting the lab
+// up as each of its steps begins, and putting things back when it ends.
+
+#include "editor/core/editor_app.hpp"
+
+#include <raymath.h>
+#include <raytrail/core/engine.hpp>
+#include <raytrail/core/logger.hpp>
+#include <raytrail/scene/scene_manager.hpp>
+#include <raytrail/systems/transform_system.hpp>
+
+#include <cmath>
+#include <utility>
+
+namespace editor {
+
+	void EditorApp::aim_editor_camera(Vector3 position, Vector3 target, float fov) {
+		m_EditorCameraTransform.position = position;
+		// As raytrail::camera turns it: the yaw about y from +z, the pitch up from level.
+		const Vector3 d = Vector3Subtract(target, position);
+		m_EditorCameraTransform.rotation.y = std::atan2(d.x, d.z) * RAD2DEG;
+		m_EditorCameraTransform.rotation.x = std::atan2(d.y, std::sqrt(d.x * d.x + d.z * d.z)) * RAD2DEG;
+		m_EditorCamera.target = target;
+		m_EditorCamera.fov = fov;
+		m_OrbitTarget = target;
+	}
+
+	EditorApp::LabState EditorApp::capture_lab() const {
+		const auto& rt = m_Raytracer;
+		LabState lab;
+		lab.view = rt.debug_view;
+		lab.light_bounce = rt.light_bounce;
+		lab.light_bounce_only = rt.light_bounce_only;
+		lab.preview_samples = rt.preview_samples;
+		lab.max_bounces = rt.max_bounces;
+		lab.gi = rt.enable_indirect;
+		lab.soft_shadows = rt.enable_soft_shadows;
+		lab.reflections = rt.enable_reflections;
+		lab.refraction = rt.enable_refraction;
+		lab.techniques = rt.techniques;
+		lab.compare = rt.compare;
+		lab.compare_split = rt.compare_split;
+		lab.camera_transform = m_EditorCameraTransform;
+		lab.camera = m_EditorCamera;
+		lab.orbit_target = m_OrbitTarget;
+		lab.path_inspector = m_PanelsRender.path_inspector;
+		lab.trail_view = m_PanelsRender.trail_view;
+		lab.path_samples_shown = m_PathInspectorPanel.show_samples();
+		lab.path_sample_count = m_PathInspectorPanel.sample_count();
+		return lab;
+	}
+
+	void EditorApp::restore_lab(const LabState& lab) {
+		auto& rt = m_Raytracer;
+		rt.light_bounce = lab.light_bounce;
+		rt.light_bounce_only = lab.light_bounce_only;
+		rt.preview_samples = lab.preview_samples;
+		rt.max_bounces = lab.max_bounces;
+		rt.enable_indirect = lab.gi;
+		rt.enable_soft_shadows = lab.soft_shadows;
+		rt.enable_reflections = lab.reflections;
+		rt.enable_refraction = lab.refraction;
+		rt.compare_split = lab.compare_split;
+		m_EditorCameraTransform = lab.camera_transform;
+		m_EditorCamera = lab.camera;
+		m_OrbitTarget = lab.orbit_target;
+		m_PanelsRender.path_inspector = lab.path_inspector;
+		m_PanelsRender.trail_view = lab.trail_view;
+		m_PathInspectorPanel.set_show_samples(lab.path_samples_shown);
+		m_PathInspectorPanel.set_sample_count(lab.path_sample_count);
+		set_tracer(lab.view, lab.techniques, lab.compare);
+		if (m_SceneState == SceneState::Render) rt.reset_accumulation();
+	}
+
+	void EditorApp::start_lesson(int lesson) {
+		if (lesson < 0 || lesson >= static_cast<int>(m_LearnPanel.lessons().size())) return;
+		// Play runs on a copy of the scene that Stop puts back: stop first, as any
+		// change of scene does.
+		if (m_SceneState == SceneState::Play) on_stop();
+		if (m_SceneDirty) {
+			m_PendingAction = PendingAction::StartLesson;
+			m_PendingLesson = lesson;
+			m_ShowUnsavedModal = true;
+			return;
+		}
+		begin_lesson(lesson);
+	}
+
+	void EditorApp::begin_lesson(int lesson) {
+		if (lesson < 0 || lesson >= static_cast<int>(m_LearnPanel.lessons().size())) return;
+		const lessons::Lesson& l = m_LearnPanel.lessons()[lesson];
+		// What the lesson changes, to put back when it ends.
+		if (!m_LearnPanel.taking()) {
+			m_LessonRun.lab = capture_lab();
+			m_LessonRun.return_scene = m_CurrentScenePath;
+		}
+		if (m_SceneState == SceneState::Play) on_stop();
+		if (m_SceneState == SceneState::Render) exit_render_mode();
+
+		// Its scene, untitled (see the SceneLoadedEvent handler).
+		m_LoadingLessonScene = true;
+		const bool loaded = raytrail::scene_manager::load(l.scene_path.generic_string());
+		m_LoadingLessonScene = false;
+		if (!loaded) {
+			raytrail::logger::error("Could not open the lesson's scene, " + l.scene_path.generic_string());
+			return;
+		}
+		// Its shapes where they belong now, not on the next frame: the first step
+		// may start the path tracer at once, which builds its scene from them.
+		raytrail::systems::transform_update(raytrail::get_registry());
+		m_LearnPanel.begin(lesson);
+		apply_lesson_setup(lessons::setup_at(l, 0));
+	}
+
+	void EditorApp::go_to_lesson_step(int step) {
+		if (!m_LearnPanel.taking()) return;
+		apply_lesson_setup(lessons::setup_at(m_LearnPanel.lessons()[m_LearnPanel.lesson()], step));
+	}
+
+	void EditorApp::apply_lesson_setup(const lessons::Setup& s) {
+		if (m_SceneState == SceneState::Play) on_stop();
+		const bool render = s.render.value_or(true);
+		if (render && m_SceneState != SceneState::Render) enter_render_mode();
+		else if (!render && m_SceneState == SceneState::Render) exit_render_mode();
+
+		if (s.camera) aim_editor_camera(s.camera->position, s.camera->target, s.camera->fov);
+
+		auto& rt = m_Raytracer;
+		if (s.light_bounce) rt.light_bounce = *s.light_bounce;
+		if (s.light_bounce_only) rt.light_bounce_only = *s.light_bounce_only;
+		if (s.samples) rt.preview_samples = *s.samples;
+		if (s.max_bounces) rt.max_bounces = *s.max_bounces;
+		if (s.gi) rt.enable_indirect = *s.gi;
+		if (s.soft_shadows) rt.enable_soft_shadows = *s.soft_shadows;
+		if (s.reflections) rt.enable_reflections = *s.reflections;
+		if (s.refraction) rt.enable_refraction = *s.refraction;
+		if (s.compare_split) rt.compare_split = *s.compare_split;
+		auto techniques = rt.techniques;
+		if (s.nee) techniques.nee = *s.nee;
+		if (s.cosine) techniques.cosine = *s.cosine;
+		if (s.roulette) techniques.roulette = *s.roulette;
+		if (s.mis) techniques.mis = *s.mis;
+		if (s.bvh) techniques.bvh = *s.bvh;
+		set_tracer(s.view.value_or(rt.debug_view), techniques, s.compare.value_or(rt.compare));
+
+		// The Path Inspector's pixel, and the Trail View (Render mode).
+		if (s.trail_view) m_PanelsRender.trail_view = *s.trail_view;
+		if (s.path_samples) {
+			m_PathInspectorPanel.set_show_samples(*s.path_samples > 0);
+			if (*s.path_samples > 0) m_PathInspectorPanel.set_sample_count(*s.path_samples);
+		}
+		if (s.inspect) {
+			if (s.inspect->on) {
+				m_PanelsRender.path_inspector = true;
+				m_PathInspectorPanel.inspect_world(s.inspect->at);
+				m_PathInspectorPanel.request_steps(s.path_steps.value_or(0));
+				if (s.play) m_PathInspectorPanel.request_play();
+			} else {
+				m_PathInspectorPanel.clear();
+			}
+		}
+		if (m_SceneState == SceneState::Render) rt.reset_accumulation();
+	}
+
+	void EditorApp::end_lesson(bool reopen) {
+		if (!m_LearnPanel.taking()) return;
+		m_LearnPanel.end();
+		const LessonRun run = std::move(m_LessonRun);
+		m_LessonRun = {};
+		m_PathInspectorPanel.clear();
+		restore_lab(run.lab);
+		// The scene open before it (asking first if the lesson's scene was changed).
+		if (reopen && !run.return_scene.empty()) request_open_scene(run.return_scene);
+	}
+
+} // namespace editor

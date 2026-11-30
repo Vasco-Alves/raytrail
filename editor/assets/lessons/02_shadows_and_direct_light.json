@@ -1,0 +1,85 @@
+{
+    "title": "Shadows and direct light",
+    "summary": "How a surface finds the light that comes straight from the lights: a shadow ray toward each one.",
+    "scene": "scenes/shadows_and_direct_light.json",
+    "steps": [
+        {
+            "title": "Straight from the lights",
+            "text": [
+                "A surface is lit in two ways: by the lights it can see, straight from them, and by light that reaches it after bouncing off other surfaces. This lesson is about the first, the direct light. The bounces are off for now (Global Illumination, in the Raytracer Settings), so the image shows nothing else.",
+                "The scene has a light of each kind the tracer knows. The sun is so far away that its light comes from the same direction everywhere. The bulb, up on the left, is a point: it can't be seen, only its light, which dims with distance. The glowing ball is a surface that gives off light of its own, an emitter."
+            ],
+            "try": [
+                "Select the Sun, the Bulb and the Glow Ball in the Scene Hierarchy, and change their colour or intensity in the Inspector: the image follows."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.6, 3.4, 7.8 ], "target": [ 0.0, 0.6, 0.0 ], "fov": 45 },
+                "features": { "gi": false, "soft_shadows": false }
+            }
+        },
+        {
+            "title": "Is the light in sight?",
+            "text": [
+                "The marked pixel sees the ground just in front of the ball. From that point, the tracer sends a shadow ray toward each light. One that reaches its light (yellow) brings that light's share; one that meets a surface on the way (red) brings nothing: for that light, the point is in shadow.",
+                "Here the ball hides the sun, but the bulb and the glowing ball are in sight. That is why the shadow isn't black: it is the sun's shadow, lit by the other two."
+            ],
+            "try": [
+                "Click a shadow ray, in the view or in the Trail View: the Path Inspector shows which light it went to and what it brought back."
+            ],
+            "setup": {
+                "inspect": { "at": [ 0.367, 0.0, 0.69 ] },
+                "path_steps": 2,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "How much light: the angle and the distance",
+            "text": [
+                "A light in sight still lights a surface more or less. Facing it squarely, the surface takes all it can; tilted, the same light spreads over more of it and each point gets less, by the cosine of the angle (Lambert's law). Facing away, it gets none, and the tracer doesn't even send the shadow ray: from this point on the front of the ball, none goes to the sun.",
+                "The bulb also dims with distance, with its square: twice as far, a quarter of the light. The sun doesn't: it is so far away that a few metres change nothing."
+            ],
+            "try": [
+                "Click the point where the camera ray lands (the 1 in the view): Light Arriving, in the Path Inspector, lists what each light adds there."
+            ],
+            "setup": {
+                "inspect": { "at": [ 0.0, 1.287, 0.958 ] },
+                "path_steps": 2
+            }
+        },
+        {
+            "title": "Lights have a size",
+            "text": [
+                "Real lights aren't points: the sun is a disc in the sky, a bulb a small ball. From the edge of a shadow part of the light is hidden and part is in sight, so the shadow fades out instead of stopping sharp. That fade is the penumbra.",
+                "The tracer finds it by aiming each sample's shadow ray at a random spot of the light. The faint rays are 32 samples' rays: some reach the sun, some are stopped by the ball. Each is all or nothing; their average is the share of the sun this point sees. It takes many samples to settle, which is why soft shadows start out grainy."
+            ],
+            "try": [
+                "Turn Soft Shadows off and on (Raytracer Settings, Features) and watch the edges of the shadows."
+            ],
+            "setup": {
+                "features": { "soft_shadows": true },
+                "samples": 200,
+                "inspect": { "at": [ 0.97, 0.0, 1.83 ] },
+                "path_steps": 2,
+                "path_samples": 32
+            }
+        },
+        {
+            "title": "Aiming at the lights",
+            "text": [
+                "Sending a ray toward the lights from every point is called next event estimation (NEE): the tracer goes looking for the light instead of waiting to stumble on it. With the bounces back on, the view is split: the left side renders with NEE, the right side without it, its light coming only from bounce rays that happen to hit something bright.",
+                "Without NEE the sun and the bulb light nothing at all, since no ray can hit a direction or a point. The glowing ball and the sky still light the scene, but only when a bounce happens to find them: the same light, far noisier. That is why every practical path tracer samples its lights."
+            ],
+            "try": [
+                "Drag the line in the view to move the split.",
+                "Turn Global Illumination off: without NEE and without bounces, the right side has no way left to find the light."
+            ],
+            "setup": {
+                "features": { "gi": true },
+                "samples": 32,
+                "inspect": false,
+                "trail_view": false,
+                "compare": "nee"
+            }
+        }
+    ]
+}

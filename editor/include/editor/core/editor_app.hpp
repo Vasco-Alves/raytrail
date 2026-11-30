@@ -22,6 +22,7 @@
 #include "editor/panels/camera_preview_panel.hpp"
 #include "editor/panels/project_hub_panel.hpp"
 #include "editor/panels/animation_panel.hpp"
+#include "editor/panels/learn_panel.hpp"
 
 #include "editor/core/scene_animation.hpp"
 
@@ -67,6 +68,31 @@ namespace editor {
 		void draw_offline_render_modals();
 		void draw_overlays();
 		void update_window_title();
+
+		// What the tracer shows and how it estimates it (the Raytracer Settings,
+		// a lesson). On the GPU a build of the kernel it hasn't compiled yet (the
+		// whole path tracer: the Bounces and Noise views, the image without the
+		// BVH) freezes the window for seconds while the driver compiles it, so a
+		// toast says so first and the change follows a few frames later, once the
+		// toast is on screen.
+		void set_tracer(raytrail::systems::DebugView view, raytrail::systems::RaytracerSystem::Techniques techniques,
+			raytrail::systems::RaytracerSystem::Compare compare);
+
+		// Points the editor camera from `position` at `target` (its yaw and pitch
+		// too, so flying goes on from there).
+		void aim_editor_camera(Vector3 position, Vector3 target, float fov);
+
+		// --- Lessons (the Learn panel) ---
+		// Starts lesson `lesson` (asking first about unsaved changes): its scene,
+		// untitled, and its first step's setup.
+		void start_lesson(int lesson);
+		void begin_lesson(int lesson);
+		// Sets the lab up as step `step` of the lesson being taken begins.
+		void go_to_lesson_step(int step);
+		void apply_lesson_setup(const lessons::Setup& setup);
+		// Ends the lesson: the settings and the camera it changed come back, and,
+		// with `reopen`, the scene open before it.
+		void end_lesson(bool reopen);
 
 		// Edit -> Render: starts the path tracer at the viewport's size.
 		void enter_render_mode();
@@ -149,7 +175,7 @@ namespace editor {
 		// --- Unsaved-changes guard ---
 		// request_* check m_SceneDirty first; if dirty they park the action and
 		// show the "Unsaved Changes" modal, which then calls perform_pending_action.
-		enum class PendingAction { None, NewScene, OpenScene, Exit };
+		enum class PendingAction { None, NewScene, OpenScene, Exit, StartLesson };
 		void request_exit();
 		void request_new_scene();
 		void request_open_scene(const std::string& vfs_path);
@@ -238,6 +264,7 @@ namespace editor {
 			bool path_inspector = true;     // Render mode only
 			bool trail_view = false;        // the path inspector's Trail View (Render mode)
 			bool camera_preview = true;     // what a scene camera sees (CameraPreviewPanel)
+			bool learn = true;              // the lessons (LearnPanel)
 		};
 		PanelSet m_PanelsEdit{ .hierarchy = true, .inspector = true, .browser = true,
 							   .console = true, .animation = false, .raytracer_settings = true };
@@ -300,16 +327,48 @@ namespace editor {
 		// --- Sub-Systems ---
 		raytrail::systems::RaytracerSystem m_Raytracer;
 
-		// A debug view chosen while its GPU shader still has to be compiled: it
-		// takes over a few frames later, so that the toast saying the window is
-		// about to freeze while it compiles is on screen first.
-		raytrail::systems::DebugView m_PendingDebugView = raytrail::systems::DebugView::Image;
-		int m_PendingDebugViewFrames = 0;
-		// Techniques that need a build of the GPU kernel without the BVH, waiting
-		// for their compile toast to show, as a debug view does.
+		// A view and techniques whose GPU build still has to be compiled: they
+		// take over a few frames later, so that the toast saying the window is
+		// about to freeze while it compiles is on screen first (set_tracer).
+		raytrail::systems::DebugView m_PendingView = raytrail::systems::DebugView::Image;
 		raytrail::systems::RaytracerSystem::Techniques m_PendingTechniques{};
 		raytrail::systems::RaytracerSystem::Compare m_PendingCompare = raytrail::systems::RaytracerSystem::Compare::None;
-		int m_PendingTechniquesFrames = 0;
+		int m_PendingTracerFrames = 0;
+
+		// --- Lessons ---
+		LearnPanel m_LearnPanel;
+		// What a lesson changes, to put back when it ends: the tracer's settings,
+		// the editor camera, the panels it opens.
+		struct LabState {
+			raytrail::systems::DebugView view = raytrail::systems::DebugView::Image;
+			float light_bounce = 1.0f;
+			bool light_bounce_only = false;
+			int preview_samples = 50;
+			int max_bounces = 3;
+			bool gi = true, soft_shadows = true, reflections = true, refraction = true;
+			raytrail::systems::RaytracerSystem::Techniques techniques{};
+			raytrail::systems::RaytracerSystem::Compare compare = raytrail::systems::RaytracerSystem::Compare::None;
+			float compare_split = 0.5f;
+			raytrail::components::TransformComponent camera_transform{};
+			raytrail::components::CameraComponent camera{};
+			Vector3 orbit_target{};
+			bool path_inspector = true, trail_view = false;
+			bool path_samples_shown = true;
+			int path_sample_count = 32;
+		};
+		LabState capture_lab() const;
+		void restore_lab(const LabState& lab);
+		struct LessonRun {
+			LabState lab;
+			std::string return_scene; // the scene open before it ("": untitled)
+		};
+		LessonRun m_LessonRun;
+		bool m_LoadingLessonScene = false; // the scene loading is a lesson's: it stays untitled
+		// What the Learn panel asked this frame, run at the start of the next: it
+		// may leave or enter Render mode, which frees or remakes the image the
+		// Scene View has already drawn this frame.
+		std::function<void()> m_LessonCall;
+		int m_PendingLesson = -1;          // the lesson PendingAction::StartLesson starts
 
 		// Play mode renders through the path tracer (toolbar "RT" toggle, set in
 		// Edit mode). The raytracer starts/stops with play, renders one burst of

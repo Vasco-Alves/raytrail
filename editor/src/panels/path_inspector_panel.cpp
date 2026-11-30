@@ -195,6 +195,7 @@ namespace editor {
 	void PathInspectorPanel::pick(float u, float v) {
 		u = std::clamp(u, 0.0f, 1.0f);
 		v = std::clamp(v, 0.0f, 1.0f);
+		m_Follow = false;
 		if (m_Picking == Pick::Point) {
 			// The point's ray needs the camera: on_imgui_render makes it next frame.
 			m_PendingU = u;
@@ -209,6 +210,18 @@ namespace editor {
 			m_Selected = {};
 			stop_walk();
 		}
+		m_Hovered = -1;
+	}
+
+	void PathInspectorPanel::inspect_world(Vector3 at) {
+		m_Follow = true;
+		m_FollowAt = at;
+		m_HasPick = true;
+		m_Mode = Mode::Pixel;
+		m_PointPending = false;
+		++m_PickId;
+		m_Selected = {};
+		stop_walk();
 		m_Hovered = -1;
 	}
 
@@ -247,6 +260,7 @@ namespace editor {
 		m_HasPoint = true;
 		m_PointPending = false;
 		m_Mode = Mode::Point;
+		m_Follow = false;
 		++m_PointId;
 		++m_PickId;
 		m_Hovered = -1;
@@ -258,6 +272,9 @@ namespace editor {
 		m_HasPick = false;
 		m_HasPoint = false;
 		m_PointPending = false;
+		m_Follow = false;
+		m_StepsRequest = -1;
+		m_PlayRequest = false;
 		m_Mode = Mode::Pixel;
 		m_Picking = Pick::None;
 		m_Record = PathRecord{};
@@ -284,6 +301,16 @@ namespace editor {
 		if (m_PointPending && w > 0 && h > 0) {
 			const PathProjector proj(camera, cam_transform, { 0.0f, 0.0f }, { static_cast<float>(w), static_cast<float>(h) });
 			inspect_point({ proj.eye, proj.direction({ m_PendingU * static_cast<float>(w), m_PendingV * static_cast<float>(h) }) }, m_PendingU);
+		}
+		// A point of the world followed: the pixel that sees it, as the camera
+		// and the image are now.
+		if (m_Follow && m_Mode == Mode::Pixel && w > 0 && h > 0) {
+			const PathProjector proj(camera, cam_transform, { 0.0f, 0.0f }, { static_cast<float>(w), static_cast<float>(h) });
+			if (proj.depth(m_FollowAt) > PathProjector::kNear) {
+				const Vector2 s = proj.screen(m_FollowAt);
+				m_U = std::clamp(s.x / static_cast<float>(w), 0.0f, 1.0f);
+				m_V = std::clamp(s.y / static_cast<float>(h), 0.0f, 1.0f);
+			}
 		}
 
 		TraceKey key;
@@ -387,6 +414,18 @@ namespace editor {
 	}
 
 	void PathInspectorPanel::apply_progress_request() {
+		// What a lesson asked of the path, once there is one to show.
+		if (const int steps = static_cast<int>(m_Steps.size()); steps > 0) {
+			if (m_StepsRequest == 0) m_Playback.last();
+			else if (m_StepsRequest > 0) m_Playback.seek(static_cast<float>(m_StepsRequest), steps);
+			m_StepsRequest = -1;
+			if (m_PlayRequest) {
+				m_Playback.restart();
+				m_Playback.play(steps);
+				m_Played = true;
+				m_PlayRequest = false;
+			}
+		}
 		if (m_ProgressRequest >= 0.0f) {
 			const int steps = static_cast<int>(m_Steps.size());
 			m_Playback.seek(m_ProgressRequest * static_cast<float>(steps), steps);

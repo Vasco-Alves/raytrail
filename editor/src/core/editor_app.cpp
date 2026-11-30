@@ -158,6 +158,12 @@ namespace editor {
 
 		load_engine_config();
 		m_ViewportPanel.on_start();
+
+		// The lessons, shipped in assets/lessons; the Learn panel asks, the editor runs them.
+		m_LearnPanel.load("assets/lessons");
+		m_LearnPanel.on_start = [this](int lesson) { m_LessonCall = [this, lesson] { start_lesson(lesson); }; };
+		m_LearnPanel.on_step = [this](int step) { m_LessonCall = [this, step] { go_to_lesson_step(step); }; };
+		m_LearnPanel.on_end = [this]() { m_LessonCall = [this] { end_lesson(true); }; };
 		apply_frame_pacing();
 
 		raytrail::render::init();
@@ -217,7 +223,17 @@ namespace editor {
 			// and the animation sidecar alone — otherwise Ctrl+S after stopping
 			// would write the restored edit scene over the script-loaded file.
 			if (raytrail::is_playing()) return;
+			// A lesson's scene stays untitled: Save asks where in the project to
+			// keep it, never over the lesson's own file.
+			if (m_LoadingLessonScene) {
+				m_CurrentScenePath.clear();
+				m_SceneDirty = false;
+				m_Animation = SceneAnimation{};
+				return;
+			}
 			if (e->filepath.find(".temp_play.json") == std::string::npos) {
+				// Another scene, opened during a lesson, ends it.
+				if (m_LearnPanel.taking()) end_lesson(false);
 				m_CurrentScenePath = e->filepath;
 				m_SceneDirty = false; // freshly loaded == on-disk state
 				load_animation_sidecar();
@@ -260,6 +276,13 @@ namespace editor {
 		}
 
 		if (!m_IsProjectLoaded) return;
+
+		// What the Learn panel asked last frame (see m_LessonCall).
+		if (m_LessonCall) {
+			const auto call = std::move(m_LessonCall);
+			m_LessonCall = nullptr;
+			call();
+		}
 
 		// Before anything this frame can create an entity (and reuse the id of
 		// one destroyed last frame), forget the destroyed ones.
@@ -367,12 +390,9 @@ namespace editor {
 		// While exporting, the progress modal drives the renders at the export
 		// resolution — pause the viewport pass so all time goes to the export.
 		if (m_SceneState == SceneState::Render && !m_IsExporting) {
-			// A debug view waiting for its compile toast to show (draw_raytracer_settings).
-			if (m_PendingDebugViewFrames > 0 && --m_PendingDebugViewFrames == 0) {
-				m_Raytracer.debug_view = m_PendingDebugView;
-				m_Raytracer.reset_accumulation();
-			}
-			if (m_PendingTechniquesFrames > 0 && --m_PendingTechniquesFrames == 0) {
+			// A view and techniques waiting for their compile toast to show (set_tracer).
+			if (m_PendingTracerFrames > 0 && --m_PendingTracerFrames == 0) {
+				m_Raytracer.debug_view = m_PendingView;
 				m_Raytracer.techniques = m_PendingTechniques;
 				m_Raytracer.compare = m_PendingCompare;
 				m_Raytracer.reset_accumulation();
@@ -490,7 +510,19 @@ namespace editor {
 			m_PendingLayoutLoadMem.clear();
 		}
 
-		ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
+		const ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
+		// The Trail View's first time on screen (no layout has it yet): beside the
+		// Scene View, taking part of its place, so neither covers the other or the
+		// panels around them, as a floating window would.
+		if (trail_view_shown() && !ImGui::FindWindowByName("Trail View") &&
+			!ImGui::FindWindowSettingsByID(ImHashStr("Trail View"))) {
+			if (ImGuiWindow* scene_view = ImGui::FindWindowByName("Scene View"); scene_view && scene_view->DockId) {
+				ImGuiID trail_node = 0, scene_node = 0;
+				ImGui::DockBuilderSplitNode(scene_view->DockId, ImGuiDir_Right, 0.42f, &trail_node, &scene_node);
+				ImGui::DockBuilderDockWindow("Trail View", trail_node);
+				ImGui::DockBuilderFinish(dockspace);
+			}
+		}
 
 		draw_menu_bar();
 		draw_toolbar();
@@ -556,6 +588,16 @@ namespace editor {
 				!m_Animation.trail_keys.empty(), open);
 			if (!open) {
 				panels.trail_view = false;
+				save_engine_config();
+			}
+		}
+
+		// The lessons.
+		if (panels.learn) {
+			bool open = true;
+			m_LearnPanel.on_imgui_render(open);
+			if (!open) {
+				panels.learn = false;
 				save_engine_config();
 			}
 		}
@@ -1082,7 +1124,7 @@ namespace editor {
 				{"browser", p.browser}, {"console", p.console},
 				{"animation", p.animation}, {"raytracer_settings", p.raytracer_settings},
 				{"path_inspector", p.path_inspector}, {"trail_view", p.trail_view},
-				{"camera_preview", p.camera_preview}
+				{"camera_preview", p.camera_preview}, {"learn", p.learn}
 			};
 			};
 		pj["panels_edit"] = write_panels(m_PanelsEdit);
@@ -1182,6 +1224,9 @@ namespace editor {
 		case PendingAction::OpenScene:
 			open_scene(m_PendingScenePath);
 			break;
+		case PendingAction::StartLesson:
+			begin_lesson(m_PendingLesson);
+			break;
 		default:
 			break;
 		}
@@ -1192,7 +1237,8 @@ namespace editor {
 	void EditorApp::update_window_title() {
 		std::string title = "Raytrail";
 		if (m_IsProjectLoaded) {
-			std::string scene = m_CurrentScenePath.empty() ? "Untitled" : m_CurrentScenePath;
+			std::string scene = !m_CurrentScenePath.empty() ? m_CurrentScenePath
+				: m_LearnPanel.taking() ? "Lesson: " + m_LearnPanel.lessons()[m_LearnPanel.lesson()].title : "Untitled";
 			if (auto pos = scene.find_last_of('/'); pos != std::string::npos) scene = scene.substr(pos + 1);
 			if (m_SceneDirty) scene += " *";
 			title = scene + "  -  " + m_ProjectPath.filename().string() + "  -  Raytrail";
@@ -1485,6 +1531,7 @@ namespace editor {
 						p.path_inspector = pj.value("path_inspector", p.path_inspector);
 						p.trail_view = pj.value("trail_view", p.trail_view);
 						p.camera_preview = pj.value("camera_preview", p.camera_preview);
+						p.learn = pj.value("learn", p.learn);
 						};
 					if (dj.contains("panels_edit"))   read_defaults(m_PanelsEdit, dj["panels_edit"]);
 					if (dj.contains("panels_render")) read_defaults(m_PanelsRender, dj["panels_render"]);
@@ -1519,6 +1566,7 @@ namespace editor {
 					p.path_inspector = pj.value("path_inspector", p.path_inspector);
 					p.trail_view = pj.value("trail_view", p.trail_view);
 					p.camera_preview = pj.value("camera_preview", p.camera_preview);
+					p.learn = pj.value("learn", p.learn);
 					};
 				if (j.contains("panels_edit"))   read_panels(m_PanelsEdit, j["panels_edit"]);
 				if (j.contains("panels_render")) read_panels(m_PanelsRender, j["panels_render"]);
@@ -1547,7 +1595,7 @@ namespace editor {
 				{"browser", p.browser}, {"console", p.console},
 				{"animation", p.animation}, {"raytracer_settings", p.raytracer_settings},
 				{"path_inspector", p.path_inspector}, {"trail_view", p.trail_view},
-				{"camera_preview", p.camera_preview}
+				{"camera_preview", p.camera_preview}, {"learn", p.learn}
 			};
 			};
 		j["panels_edit"] = write_panels(m_PanelsEdit);
@@ -1707,6 +1755,7 @@ namespace editor {
 				changed |= ImGui::MenuItem("Console", nullptr, &p.console);
 				changed |= ImGui::MenuItem("Animation", nullptr, &p.animation);
 				changed |= ImGui::MenuItem("Camera Preview", nullptr, &p.camera_preview);
+				changed |= ImGui::MenuItem("Learn", nullptr, &p.learn);
 				if (m_SceneState == SceneState::Render) {
 					changed |= ImGui::MenuItem("Raytracer Settings", nullptr, &p.raytracer_settings);
 					changed |= ImGui::MenuItem("Path Inspector", nullptr, &p.path_inspector);
@@ -1719,6 +1768,11 @@ namespace editor {
 
 			// --- Help Menu ---
 			if (ImGui::BeginMenu("Help")) {
+				if (ImGui::MenuItemEx("Lessons", ICON_FA_GRADUATION_CAP)) {
+					active_panels().learn = true;
+					m_FocusWindow = "Learn";
+					save_engine_config();
+				}
 				if (ImGui::MenuItemEx("Controls", ICON_FA_KEYBOARD, nullptr, m_ShowControlsWindow)) m_ShowControlsWindow = !m_ShowControlsWindow;
 				ImGui::Separator();
 				if (ImGui::MenuItemEx("About Raytrail", ICON_FA_CIRCLE_INFO)) m_ShowAboutModal = true;
@@ -1755,8 +1809,7 @@ namespace editor {
 
 	void EditorApp::exit_render_mode() {
 		m_PathInspectorPanel.clear();
-		m_PendingDebugViewFrames = 0;
-		m_PendingTechniquesFrames = 0;
+		m_PendingTracerFrames = 0;
 		m_Raytracer.on_stop();           // free the VRAM and vectors
 		m_SceneState = SceneState::Edit;
 		apply_frame_pacing();            // re-cap to the monitor refresh
@@ -2013,6 +2066,32 @@ namespace editor {
 	// RAYTRACER SETTINGS (Render mode and path-traced Play)
 	// ====================================================================
 
+	void EditorApp::set_tracer(raytrail::systems::DebugView view, raytrail::systems::RaytracerSystem::Techniques techniques,
+		raytrail::systems::RaytracerSystem::Compare compare) {
+		using raytrail::systems::DebugView;
+		// On the GPU every view but these is the whole path tracer: a build of it
+		// the driver hasn't compiled yet takes seconds, with the window frozen.
+		const bool whole_tracer = view != DebugView::Normals && view != DebugView::Albedo && view != DebugView::BvhCost;
+		if (whole_tracer && m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU && m_Raytracer.gpu_ready() &&
+			!m_Raytracer.gpu_builds_ready(view, techniques, compare)) {
+			ui::toast(ui::ToastKind::Info,
+				view == DebugView::Noise ? "Compiling the GPU shader for the Noise view: the first time can take a few seconds."
+				: view == DebugView::Bounces ? "Compiling the GPU shader for the Bounces view: the first time can take a few seconds."
+				: "Compiling the GPU shader without the BVH: the first time can take a few seconds.");
+			m_PendingView = view;
+			m_PendingTechniques = techniques;
+			m_PendingCompare = compare;
+			m_PendingTracerFrames = 3;
+			return;
+		}
+		m_PendingTracerFrames = 0;
+		if (view == m_Raytracer.debug_view && techniques == m_Raytracer.techniques && compare == m_Raytracer.compare) return;
+		m_Raytracer.debug_view = view;
+		m_Raytracer.techniques = techniques;
+		m_Raytracer.compare = compare;
+		m_Raytracer.reset_accumulation();
+	}
+
 	void EditorApp::draw_raytracer_settings() {
 		using namespace ui;
 		ImGui::Begin("Raytracer Settings");
@@ -2069,26 +2148,8 @@ namespace editor {
 				const char* names[IM_ARRAYSIZE(views)];
 				for (int i = 0; i < IM_ARRAYSIZE(views); ++i) names[i] = views[i].name;
 				if (ImGui::Combo("##DebugView", &current, names, IM_ARRAYSIZE(names))) {
-					const DebugView chosen = (DebugView)current;
-					// The GPU compiles a view's shader the first time it is shown. The
-					// Bounces and Noise builds are the whole path tracer: compiling one
-					// before the driver has it cached takes several seconds, and the
-					// window freezes meanwhile. So the toast goes first and the view
-					// follows a few frames later, once the toast is on screen.
-					const bool whole_tracer = chosen == DebugView::Bounces || chosen == DebugView::Noise;
-					if (whole_tracer && m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU && m_Raytracer.gpu_ready() &&
-						!m_Raytracer.gpu_builds_ready(chosen, m_Raytracer.techniques, m_Raytracer.compare)) {
-						ui::toast(ui::ToastKind::Info, chosen == DebugView::Noise
-							? "Compiling the GPU shader for the Noise view: the first time can take a few seconds."
-							: "Compiling the GPU shader for the Bounces view: the first time can take a few seconds.");
-						m_PendingDebugView = chosen;
-						m_PendingDebugViewFrames = 3;
-						current = (int)m_Raytracer.debug_view;
-					} else {
-						m_Raytracer.debug_view = chosen;
-						m_PendingDebugViewFrames = 0;
-						m_Raytracer.reset_accumulation();
-					}
+					set_tracer((DebugView)current, m_Raytracer.techniques, m_Raytracer.compare);
+					current = (int)m_Raytracer.debug_view; // a view waiting for its compile isn't on yet
 				}
 				if (m_Raytracer.debug_view == DebugView::BvhCost) {
 					property("Scale", "The cost shown brightest; costlier rays look the same.");
@@ -2273,25 +2334,12 @@ namespace editor {
 				}
 				if (changed) {
 					// Without the BVH the GPU renders with a build of the kernel of its
-					// own, compiled the first time it's needed: the whole path tracer
-					// for the image, several seconds before the driver has it cached,
-					// with the window frozen. So the toast goes first, and the change
-					// follows a few frames later, once the toast is on screen.
-					using raytrail::systems::DebugView;
-					const DebugView view = m_Raytracer.debug_view;
-					const bool whole_tracer = view != DebugView::Normals && view != DebugView::Albedo && view != DebugView::BvhCost;
-					if (whole_tracer && m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU && m_Raytracer.gpu_ready() &&
-						!m_Raytracer.gpu_builds_ready(view, t, m_Raytracer.compare)) {
-						ui::toast(ui::ToastKind::Info, "Compiling the GPU shader without the BVH: the first time can take a few seconds.");
-						m_PendingTechniques = t;
-						m_PendingCompare = m_Raytracer.compare;
-						m_PendingTechniquesFrames = 3;
-						t = techniques_before;
-						m_Raytracer.compare = compare_before;
-					} else {
-						m_PendingTechniquesFrames = 0;
-						m_Raytracer.reset_accumulation();
-					}
+					// own, compiled the first time it's needed (see set_tracer).
+					const auto chosen = t;
+					const Compare chosen_compare = m_Raytracer.compare;
+					t = techniques_before;
+					m_Raytracer.compare = compare_before;
+					set_tracer(m_Raytracer.debug_view, chosen, chosen_compare);
 				}
 				end_properties();
 			}

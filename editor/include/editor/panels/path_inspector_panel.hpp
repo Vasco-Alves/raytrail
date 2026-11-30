@@ -49,6 +49,17 @@ namespace editor {
 		bool picking() const { return m_Picking != Pick::None; }
 		// A click in the viewport while picking, as a fraction of the image (0..1).
 		void pick(float u, float v);
+		// The pixel that sees `at`, a point of the world, wherever the camera and
+		// the image's size put it from frame to frame, until another pixel or a
+		// point is picked (a lesson's step shows a pixel so).
+		void inspect_world(Vector3 at);
+		// How the path shows once it is traced: its first `steps` steps (0: all
+		// of it), or played back from its start.
+		void request_steps(int steps) { m_StepsRequest = std::max(0, steps); }
+		void request_play() { m_PlayRequest = true; }
+		// Whether the paths of the first samples show faint around the path.
+		void set_show_samples(bool show) { m_ShowSamples = show; }
+		bool show_samples() const { return m_ShowSamples; }
 
 		// The paths over the viewport image (origin and size: the image on screen).
 		void draw_overlay(ImDrawList* draw_list, ImVec2 origin, ImVec2 size,
@@ -175,6 +186,12 @@ namespace editor {
 		uint32_t m_PointId = 0;        // changes with every new point
 		bool m_PointPending = false;   // a point clicked at (m_PendingU, m_PendingV), made a ray on the next update
 		float m_PendingU = 0.0f, m_PendingV = 0.0f;
+		// The pixel follows a point of the world (inspect_world): m_U and m_V are
+		// where it shows, worked out before each trace.
+		bool m_Follow = false;
+		Vector3 m_FollowAt{};
+		int m_StepsRequest = -1;       // steps to show once the paths are traced (-1: none asked)
+		bool m_PlayRequest = false;    // play the path from its start once it is traced
 
 		int m_Sample = 0;
 		raytrail::raytracing::PathRecord m_Record;
