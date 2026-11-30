@@ -104,6 +104,7 @@ namespace raytrail::systems {
 		m_Height = height;
 
 		m_AccumulationBuffer.resize(width * height, { 0.0f, 0.0f, 0.0f });
+		m_AccumulationSquares.resize(width * height, 0.0f);
 		m_PixelData.resize(width * height, ::BLANK);
 
 		Image img = GenImageColor(width, height, ::BLANK);
@@ -175,6 +176,7 @@ namespace raytrail::systems {
 		l.column_end = loc("column_end");
 		l.debug_view = loc("debug_view");
 		l.debug_scale = loc("debug_scale");
+		l.noise_scale = loc("noise_scale");
 	}
 
 	bool RaytracerSystem::ensure_debug_program(DebugView view) {
@@ -184,8 +186,8 @@ namespace raytrail::systems {
 
 		// The shader's own source with the build's defines after its #version
 		// line (#line keeps the compiler's line numbers those of the file).
-		const char* defines = view == DebugView::Bounces
-			? "#define DEBUG_VIEWS\n#line 2\n"
+		const char* defines = view == DebugView::Bounces ? "#define DEBUG_VIEWS\n#line 2\n"
+			: view == DebugView::Noise ? "#define NOISE_VIEW\n#line 2\n"
 			: "#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n#line 2\n";
 		std::string src = raytrail::fs::read_text("engine://shaders/raytracer.comp");
 		const size_t eol = src.find('\n');
@@ -196,7 +198,7 @@ namespace raytrail::systems {
 		}
 		if (p.id == 0) {
 			p.failed = true;
-			raytrail::logger::error("The compute shader's debug views build failed: the debug views render on the CPU");
+			raytrail::logger::error("The compute shader's build for a debug view failed: the view renders on the CPU");
 			return false;
 		}
 		cache_gpu_uniform_locations(p.id, p.loc);
@@ -285,6 +287,7 @@ namespace raytrail::systems {
 		m_BlasDirty = true;
 
 		m_AccumulationBuffer.clear();
+		m_AccumulationSquares.clear();
 		m_PixelData.clear();
 		m_ActiveRegistry = nullptr;
 	}
@@ -302,6 +305,7 @@ namespace raytrail::systems {
 		m_Height = height;
 
 		m_AccumulationBuffer.assign(width * height, Vector3{ 0.0f, 0.0f, 0.0f });
+		m_AccumulationSquares.assign(width * height, 0.0f);
 		m_PixelData.assign(width * height, ::BLANK);
 
 		Image img = GenImageColor(width, height, ::BLANK);
@@ -318,6 +322,7 @@ namespace raytrail::systems {
 		++m_RestartCount;
 		std::fill(m_AccumulationBuffer.begin(), m_AccumulationBuffer.end(),
 			Vector3{ 0.0f, 0.0f, 0.0f });
+		std::fill(m_AccumulationSquares.begin(), m_AccumulationSquares.end(), 0.0f);
 
 		if (registry) {
 			m_BVH.build(*registry);
@@ -461,16 +466,27 @@ namespace raytrail::systems {
 		}
 
 		// The bounces of the first `paths` samples' paths (none asked: no tracing).
+		// With the luminance of the light they bring, after the firefly clamp as
+		// the image takes it: its mean and its spread (the noise view's).
 		probe.paths = std::max(0, paths);
 		int bounces = 0;
+		double sum = 0.0, squares = 0.0;
 		const Techniques tech = techniques_at(x, width);
 		for (int k = 0; k < probe.paths; ++k) {
 			const raytrail::raytracing::Ray path_ray = camera_ray(k, seed);
 			int rays = 0;
-			trace_ray(path_ray, 0, seed, tech, 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
+			const Vector3 light = clamp_firefly(trace_ray(path_ray, 0, seed, tech, 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays));
 			bounces += std::max(0, rays - 1);
+			const double lum = raytrail::raytracing::luminance(light);
+			sum += lum;
+			squares += lum * lum;
 		}
-		if (probe.paths > 0) probe.bounces = static_cast<float>(bounces) / static_cast<float>(probe.paths);
+		if (probe.paths > 0) {
+			probe.bounces = static_cast<float>(bounces) / static_cast<float>(probe.paths);
+			probe.mean = static_cast<float>(sum / probe.paths);
+		}
+		if (probe.paths > 1)
+			probe.sigma = static_cast<float>(std::sqrt(std::max(0.0, (squares - sum * sum / probe.paths) / (probe.paths - 1))));
 		return probe;
 	}
 
@@ -565,9 +581,9 @@ namespace raytrail::systems {
 		// The GPU renders the debug views with its debug build of the shader,
 		// or leaves them to the CPU when that build failed.
 		const DebugView view = debug_view;
-		const bool image_light = shows_light(view);
+		const bool image_light = traces_image(view);
 		if (current_backend == RenderBackend::GPU && m_ComputeShaderProgram != 0 &&
-			(image_light || ensure_debug_program(view))) {
+			(shows_light(view) || ensure_debug_program(view))) {
 			render_gpu_path(registry, camera, cam_transform);
 		} else {
 			std::vector<int> rows(m_Height);
@@ -614,6 +630,10 @@ namespace raytrail::systems {
 					m_AccumulationBuffer[index].x += light.x;
 					m_AccumulationBuffer[index].y += light.y;
 					m_AccumulationBuffer[index].z += light.z;
+					if (image_light) {
+						const float lum = raytrail::raytracing::luminance(light);
+						m_AccumulationSquares[index] += lum * lum;
+					}
 
 					Vector3 avg = {
 						m_AccumulationBuffer[index].x / static_cast<float>(m_FrameCount),
@@ -623,6 +643,19 @@ namespace raytrail::systems {
 
 					if (!image_light) {
 						m_PixelData[index] = debug_color(view, avg, heat_scale);
+						continue;
+					}
+					if (view == DebugView::Noise) {
+						// How uncertain the pixel still is, on the heat scale.
+						const float error = raytrail::raytracing::relative_error(
+							raytrail::raytracing::luminance(m_AccumulationBuffer[index]), m_AccumulationSquares[index], static_cast<int>(m_FrameCount));
+						const Vector3 c = raytrail::raytracing::heat_color(error / std::max(noise_max, 1e-6f));
+						m_PixelData[index] = ::Color{
+							static_cast<unsigned char>(std::clamp(c.x, 0.0f, 1.0f) * 255.0f + 0.5f),
+							static_cast<unsigned char>(std::clamp(c.y, 0.0f, 1.0f) * 255.0f + 0.5f),
+							static_cast<unsigned char>(std::clamp(c.z, 0.0f, 1.0f) * 255.0f + 0.5f),
+							255
+						};
 						continue;
 					}
 
@@ -1597,11 +1630,13 @@ namespace raytrail::systems {
 		// of its light.
 		const ShownBounces shown = shown_bounces();
 		int max_b = shown.last;
-		if (!debug) {
-			rlSetUniform(loc.first_bounce, &shown.first, RL_SHADER_UNIFORM_INT, 1);
-			rlSetUniform(loc.first_weight, &shown.first_weight, RL_SHADER_UNIFORM_FLOAT, 1);
-			rlSetUniform(loc.last_weight, &shown.last_weight, RL_SHADER_UNIFORM_FLOAT, 1);
-		}
+		// The image's and the Noise build's (the others have none of these:
+		// their locations are -1, which GL ignores).
+		rlSetUniform(loc.first_bounce, &shown.first, RL_SHADER_UNIFORM_INT, 1);
+		rlSetUniform(loc.first_weight, &shown.first_weight, RL_SHADER_UNIFORM_FLOAT, 1);
+		rlSetUniform(loc.last_weight, &shown.last_weight, RL_SHADER_UNIFORM_FLOAT, 1);
+		const float noise = std::max(noise_max, 1e-6f);
+		rlSetUniform(loc.noise_scale, &noise, RL_SHADER_UNIFORM_FLOAT, 1);
 
 		rlSetUniform(loc.cam_pos, &eye, RL_SHADER_UNIFORM_VEC3, 1);
 		rlSetUniform(loc.cam_fwd, &fwd, RL_SHADER_UNIFORM_VEC3, 1);

@@ -235,5 +235,13 @@ namespace raytrail::raytracing {
 	// sampled at nine points: brighter always means more, also in grey and to
 	// colour-blind eyes. raytracer.comp has the same table.
 	Vector3 heat_color(float t);
+	// The noise view's value: how uncertain a pixel still is after n samples
+	// whose luminances add up to `sum` and their squares to `squares`. Its
+	// standard error (one sample's spread, the standard deviation, over the
+	// square root of n) over its mean: 0.05 is a pixel within about 5% of
+	// what it converges to. Halves when the samples quadruple (1/sqrt(n)). 0
+	// for a black pixel, or under two samples (no spread to measure yet).
+	// raytracer.comp works it out the same way.
+	float relative_error(double sum, double squares, int n);
 
 } // namespace raytrail::raytracing

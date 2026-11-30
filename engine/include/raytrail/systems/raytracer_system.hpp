@@ -42,7 +42,7 @@ namespace raytrail::systems {
 	// raytracer.comp's DEBUG_ constants.
 	//   LightByBounce — the image, made of the light some bounces bring back
 	//             only (see light_bounce); rendered by the image's kernel
-	enum class DebugView { Image = 0, Normals = 1, Albedo = 2, BvhCost = 3, Bounces = 4, LightByBounce = 5 };
+	enum class DebugView { Image = 0, Normals = 1, Albedo = 2, BvhCost = 3, Bounces = 4, LightByBounce = 5, Noise = 6 };
 
 	class RaytracerSystem {
 	public:
@@ -118,6 +118,8 @@ namespace raytrail::systems {
 			Vector3 base_color{};     // its base colour, linear (Albedo)
 			raytrail::raytracing::BvhCost cost{}; // the camera ray's BVH work (BVH Cost)
 			float   bounces = 0.0f;   // mean bounces after the camera ray (Bounces)
+			float   mean = 0.0f;      // the luminance of the image's light those paths bring, on average (Noise)
+			float   sigma = 0.0f;     // and one path's spread around it, its standard deviation
 			int     paths = 0;        // over this many paths
 		};
 		PixelProbe probe_pixel(const raytrail::components::CameraComponent& camera,
@@ -190,6 +192,9 @@ namespace raytrail::systems {
 		// the same). At 50, simple shapes (3-10 tests) stay dark and a detailed
 		// model (25-60) lights up.
 		int bvh_cost_max = 50;
+		// Noise: the relative error at the top of the heat scale (0.1: a pixel
+		// still 10% or more uncertain looks brightest).
+		float noise_max = 0.1f;
 		// The value at the top of the heat scale of the current view:
 		// bvh_cost_max, or max_bounces for Bounces.
 		float debug_scale() const {
@@ -212,6 +217,11 @@ namespace raytrail::systems {
 		// The views that show the image's light, tonemapped: the image, and
 		// some of its bounces.
 		static bool shows_light(DebugView view) { return view == DebugView::Image || view == DebugView::LightByBounce; }
+		// The views that trace the image: those, and Noise, which traces it as
+		// usual and shows how uncertain each pixel still is (raytracing::
+		// relative_error) instead of its light, on the heat scale. (On the GPU,
+		// with a build of the kernel of its own: see m_DebugPrograms.)
+		static bool traces_image(DebugView view) { return shows_light(view) || view == DebugView::Noise; }
 
 		// The bounces whose light the render adds, and how much of each: all of
 		// them, whole (0 to Max Bounces), but in LightByBounce. None before the
@@ -435,6 +445,7 @@ namespace raytrail::systems {
 		uint64_t m_RestartCount = 0; // see get_restart_count
 
 		std::vector<Vector3> m_AccumulationBuffer;
+		std::vector<float>   m_AccumulationSquares; // the squares of the samples' luminance, summed (Noise)
 		std::vector<::Color> m_PixelData;
 		Texture2D            m_OutputTexture;
 
@@ -546,22 +557,28 @@ namespace raytrail::systems {
 			int first_bounce = -1, first_weight = -1, last_weight = -1; // the image's kernel only
 			int techniques = -1, column_offset = -1, column_end = -1;
 			int debug_view = -1, debug_scale = -1; // the debug build only
+			int noise_scale = -1;                  // the Noise build only
 		};
 		GpuUniformLocs m_Loc{};
 		static void cache_gpu_uniform_locations(unsigned int program, GpuUniformLocs& loc);
 
 		// The debug views' builds of the compute shader (see raytracer.comp):
 		// [0] for the camera ray's views (Normals, Albedo, BVH Cost), [1] for
-		// Bounces. Each is compiled the first time one of its views is shown,
-		// so that the image's kernel carries none of their code. When one can't
-		// be built, on_update shows its views on the CPU.
+		// Bounces, [2] for Noise (the image's trace, with the squares of its
+		// samples summed). Each is compiled the first time one of its views is
+		// shown, so that the image's kernel carries none of their code: even
+		// the Noise view's few lines in it made the image 1.4 times slower
+		// (measured). When one can't be built, on_update shows its views on
+		// the CPU.
 		struct DebugProgram {
 			unsigned int   id = 0;
 			bool           failed = false; // don't retry every frame
 			GpuUniformLocs loc{};
 		};
-		DebugProgram m_DebugPrograms[2];
-		static int debug_program_index(DebugView view) { return view == DebugView::Bounces ? 1 : 0; }
+		DebugProgram m_DebugPrograms[3];
+		static int debug_program_index(DebugView view) {
+			return view == DebugView::Bounces ? 1 : view == DebugView::Noise ? 2 : 0;
+		}
 		bool ensure_debug_program(DebugView view);
 	};
 

@@ -103,12 +103,14 @@ namespace editor {
 				else if (rt.light_bounce_only) std::snprintf(light_title, sizeof(light_title), "Light by bounce: bounce %d alone", b);
 				else std::snprintf(light_title, sizeof(light_title), "Light by bounce: bounces 0 to %d", b);
 			}
+			const bool noise = view == DebugView::Noise;
 			const char* title = by_bounce ? light_title
 				: view == DebugView::Normals ? "Normals: the way each surface faces"
 				: view == DebugView::Albedo ? "Albedo: the base colour, without light"
 				: view == DebugView::BvhCost ? "BVH Cost: tests per camera ray"
+				: noise ? "Noise: how uncertain each pixel still is"
 				: "Bounces per path, on average";
-			const bool heat = view == DebugView::BvhCost || view == DebugView::Bounces;
+			const bool heat = view == DebugView::BvhCost || view == DebugView::Bounces || noise;
 			// Light by bounce: a box per bounce up to Max Bounces, the ones shown
 			// filled (one fading, as far as it has).
 			const int bounces = std::max(0, rt.max_bounces);
@@ -119,6 +121,10 @@ namespace editor {
 			char hi[32] = "";
 			if (view == DebugView::BvhCost) std::snprintf(hi, sizeof(hi), "%d+", (int)rt.debug_scale());
 			else if (view == DebugView::Bounces) std::snprintf(hi, sizeof(hi), "%d = Max Bounces", (int)rt.debug_scale());
+			else if (noise) std::snprintf(hi, sizeof(hi), "%g%%+", rt.noise_max * 100.0f);
+			// Noise: the samples so far, and how the error falls with more.
+			char note[96] = "";
+			if (noise) std::snprintf(note, sizeof(note), "after %d samples; four times as many halve it", rt.get_sample_count());
 
 			const float bar_h = 10.0f * s;
 			float w = ImGui::CalcTextSize(title).x;
@@ -126,6 +132,10 @@ namespace editor {
 			if (heat) {
 				w = std::max(w, 180.0f * s);
 				h += gap + bar_h + gap + line;
+				if (noise) {
+					w = std::max(w, ImGui::CalcTextSize(note).x);
+					h += gap + line;
+				}
 			} else if (view == DebugView::Normals) {
 				h += gap + line;
 			} else if (by_bounce) {
@@ -152,8 +162,9 @@ namespace editor {
 					dl->AddRectFilledMultiColor({ c.x + i * seg_w, c.y }, { c.x + (i + 1) * seg_w, c.y + bar_h }, ca, cb, cb, ca);
 				}
 				c.y += bar_h + gap;
-				dl->AddText(c, dim, "0");
+				dl->AddText(c, dim, noise ? "0%" : "0");
 				dl->AddText({ c.x + w - ImGui::CalcTextSize(hi).x, c.y }, dim, hi);
+				if (noise) dl->AddText({ c.x, c.y + line + gap }, dim, note);
 			} else if (view == DebugView::Normals) {
 				// A surface facing each axis, in the colour it shows.
 				struct Axis { const char* name; ImVec4 color; };
@@ -243,8 +254,10 @@ namespace editor {
 			const int y = (int)((m.y - origin.y) / size.y * (float)h);
 			if (x < 0 || y < 0 || x >= w || y >= h) return;
 
-			// Bounces is an average over paths; the others need the camera ray only.
-			const auto probe = rt.probe_pixel(camera, cam_transform, x, y, w, h, view == DebugView::Bounces ? 32 : 0);
+			// Bounces is an average over paths, and Noise the spread of their light;
+			// the others need the camera ray only.
+			const int paths = view == DebugView::Bounces ? 32 : view == DebugView::Noise ? 64 : 0;
+			const auto probe = rt.probe_pixel(camera, cam_transform, x, y, w, h, paths);
 			if (!ImGui::BeginTooltip()) return;
 			if (probe.hit) {
 				const auto* tag = raytrail::get_registry().try_get_component<raytrail::components::TagComponent>(probe.entity);
@@ -275,6 +288,23 @@ namespace editor {
 				ImGui::Text("%.2f bounces on average", probe.bounces);
 				ImGui::TextColored(ui::col::text_dim, "over %d paths through this pixel (Max Bounces %d)", probe.paths, rt.max_bounces);
 				break;
+			case DebugView::Noise: {
+				// How far one sample strays from the pixel's mean (over the probe's
+				// paths), and what that leaves after the samples the image has: that
+				// spread over the square root of their number, over the mean.
+				if (probe.mean <= 1e-6f) {
+					ImGui::Text("Black: no light, no noise");
+					break;
+				}
+				const int n = std::max(1, rt.get_sample_count());
+				const float error = probe.sigma / std::sqrt(static_cast<float>(n)) / probe.mean;
+				ImGui::Text("\xC2\xB1 %.1f%% after %d samples", error * 100.0f, n);
+				ImGui::TextColored(ui::col::text_dim, "\xC2\xB1 %.1f%% after %d: four times the samples, half the error",
+					error * 50.0f, n * 4);
+				ImGui::TextColored(ui::col::text_dim, "one sample strays \xC2\xB1 %.0f%% from the mean (over %d paths)",
+					probe.sigma / probe.mean * 100.0f, probe.paths);
+				break;
+			}
 			case DebugView::LightByBounce: {
 				// The pixel's light by bounce, over its first paths (the path inspector's).
 				constexpr int paths = 32;

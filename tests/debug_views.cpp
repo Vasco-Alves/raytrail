@@ -191,6 +191,55 @@ int main() {
 		check(agree, "a sample's bounces are its recorded path's vertices after the camera ray");
 	}
 
+	// The Noise view: a pixel's relative error, its standard error over its
+	// mean, falls as one over the square root of the samples, so sixteen times
+	// the samples leave a quarter of it. The readout's mean and spread are
+	// those of the samples the image takes.
+	{
+		using raytrail::raytracing::relative_error;
+		using raytrail::raytracing::luminance;
+		const float pair = relative_error(4.0, 10.0, 2); // samples 1 and 3: a mean of 2 within 1
+		check(pair > 0.499f && pair < 0.501f, "the noise view's error: two samples 1 and 3, a mean of 2 within half of it");
+		check(relative_error(4.0, 10.0, 1) == 0.0f && relative_error(0.0, 0.0, 64) == 0.0f,
+			"one sample, or a black pixel: no error to show");
+
+		double few = 0.0, many = 0.0;
+		int pixels = 0;
+		for (int x = 2; x < w; x += 9) {
+			double s16 = 0.0, q16 = 0.0, s256 = 0.0, q256 = 0.0;
+			for (int k = 0; k < 256; ++k) {
+				const double l = luminance(rt.sample_pixel(camera, eye, x, floor_y - 2, w, h, k));
+				if (k < 16) {
+					s16 += l;
+					q16 += l * l;
+				}
+				s256 += l;
+				q256 += l * l;
+			}
+			const float e256 = relative_error(s256, q256, 256);
+			if (e256 <= 0.0f) continue;
+			few += relative_error(s16, q16, 16);
+			many += e256;
+			++pixels;
+		}
+		const double ratio = many > 0.0 ? few / many : 0.0;
+		std::printf("[debug_views] the noise view's error on the floor: %.4f after 16 samples, %.4f after 256, %.2f times "
+			"smaller (4 expected)\n", pixels ? few / pixels : 0.0, pixels ? many / pixels : 0.0, ratio);
+		check(pixels > 0 && ratio > 3.0 && ratio < 5.3, "sixteen times the samples: a quarter of the error");
+
+		const auto probe = rt.probe_pixel(camera, eye, floor_x, floor_y, w, h, 64);
+		double s = 0.0, q = 0.0;
+		for (int k = 0; k < 64; ++k) {
+			const double l = luminance(rt.sample_pixel(camera, eye, floor_x, floor_y, w, h, k));
+			s += l;
+			q += l * l;
+		}
+		const double mean = s / 64.0, sigma = std::sqrt(std::max(0.0, (q - s * s / 64.0) / 63.0));
+		check(probe.paths == 64 && std::abs(probe.mean - mean) <= 1e-4 * std::max(1.0, mean)
+			&& std::abs(probe.sigma - sigma) <= 1e-3 * std::max(1.0, sigma),
+			"the readout's mean and spread are those of the image's samples");
+	}
+
 	// Max Bounces caps every path.
 	{
 		rt.max_bounces = 1;

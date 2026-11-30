@@ -31,9 +31,10 @@
 //                        one seed and the images you compare to it with another,
 //                        or they share their first samples and look less noisy.
 //     --view V           what to render: image (default), normals, albedo, cost
-//                        (the BVH Cost view), bounces or light (Light by bounce),
-//                        as Render mode's View
+//                        (the BVH Cost view), bounces, light (Light by bounce) or
+//                        noise (each pixel's relative error), as Render mode's View
 //     --cost-max N       the BVH Cost view's scale: the cost shown brightest
+//     --noise-max X      the Noise view's scale: the relative error shown brightest (0.1)
 //     --bounce N         Light by bounce: the light of bounces 0 to N (default 1); between
 //                        two whole bounces (2.25) the next one fades in, as the animation does
 //     --only             Light by bounce: of bounce N alone
@@ -95,7 +96,8 @@ namespace {
 			"       [--no-soft-shadows] [--no-reflections] [--no-refraction] [--game DIR]\n"
 			"       [--aperture X] [--focus D] [--camera X Y Z TX TY TZ [FOV]]\n"
 			"       [--rasterizer [--no-shadows] [--frames N]] [--rebuilds N] [--play N] [--seed N]\n"
-			"       [--view image|normals|albedo|cost|bounces|light] [--cost-max N] [--bounce N] [--only]\n"
+			"       [--view image|normals|albedo|cost|bounces|light|noise] [--cost-max N] [--noise-max X]\n"
+			"       [--bounce N] [--only]\n"
 			"       [--no-nee] [--uniform] [--no-roulette] [--no-mis] [--compare nee|cosine|roulette|mis [--split F]]\n");
 	}
 
@@ -122,6 +124,7 @@ int main(int argc, char** argv) {
 	unsigned int seed = 0;
 	DebugView view = DebugView::Image;
 	int cost_max = 0; // 0: keep the default
+	float noise_max = 0.0f; // 0: keep the default
 	float light_bounce = 1.0f;
 	bool light_bounce_only = false;
 	raytrail::systems::RaytracerSystem::Techniques techniques;
@@ -172,9 +175,11 @@ int main(int argc, char** argv) {
 			else if (!std::strcmp(v, "cost")) view = DebugView::BvhCost;
 			else if (!std::strcmp(v, "bounces")) view = DebugView::Bounces;
 			else if (!std::strcmp(v, "light")) view = DebugView::LightByBounce;
+			else if (!std::strcmp(v, "noise")) view = DebugView::Noise;
 			else { usage(); return 2; }
 		}
 		else if (!std::strcmp(a, "--cost-max")) cost_max = std::atoi(next());
+		else if (!std::strcmp(a, "--noise-max")) noise_max = static_cast<float>(std::atof(next()));
 		else if (!std::strcmp(a, "--bounce")) light_bounce = static_cast<float>(std::atof(next()));
 		else if (!std::strcmp(a, "--only")) light_bounce_only = true;
 		else if (!std::strcmp(a, "--no-nee")) techniques.nee = false;
@@ -267,6 +272,7 @@ int main(int argc, char** argv) {
 	rt.enable_refraction = refr;
 	rt.debug_view = view;
 	if (cost_max > 0) rt.bvh_cost_max = cost_max;
+	if (noise_max > 0.0f) rt.noise_max = noise_max;
 	rt.light_bounce = light_bounce;
 	rt.light_bounce_only = light_bounce_only;
 	rt.techniques = techniques;

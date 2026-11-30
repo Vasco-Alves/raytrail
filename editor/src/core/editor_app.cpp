@@ -2051,6 +2051,11 @@ namespace editor {
 					"colour bleeding off the walls. Only bounce rays find the sky, so its light on the surfaces "
 					"comes with bounce 1. Each bounce adds less than the one before, as every surface absorbs part "
 					"of the light." },
+				{ "Noise", "How uncertain each pixel still is, as the image accumulates: its standard error (how far "
+					"one sample strays, over the square root of the samples) over its mean. Bright pixels need more "
+					"samples, dark ones have converged; the error halves each time the samples quadruple. Glass, "
+					"glossy reflections of lights and corners lit by bounces stay bright longest. With Compare, each "
+					"side shows the noise of its technique." },
 			};
 			int current = (int)m_Raytracer.debug_view;
 			if (begin_properties("##ViewProps")) {
@@ -2060,13 +2065,16 @@ namespace editor {
 				if (ImGui::Combo("##DebugView", &current, names, IM_ARRAYSIZE(names))) {
 					const DebugView chosen = (DebugView)current;
 					// The GPU compiles a view's shader the first time it is shown. The
-					// Bounces build is the whole path tracer: compiling it before the
-					// driver has it cached takes several seconds, and the window
-					// freezes meanwhile. So the toast goes first and the view follows
-					// a few frames later, once the toast is on screen.
-					if (chosen == DebugView::Bounces && m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU &&
+					// Bounces and Noise builds are the whole path tracer: compiling one
+					// before the driver has it cached takes several seconds, and the
+					// window freezes meanwhile. So the toast goes first and the view
+					// follows a few frames later, once the toast is on screen.
+					const bool whole_tracer = chosen == DebugView::Bounces || chosen == DebugView::Noise;
+					if (whole_tracer && m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU &&
 						m_Raytracer.gpu_ready() && !m_Raytracer.gpu_debug_ready(chosen)) {
-						ui::toast(ui::ToastKind::Info, "Compiling the GPU shader for the Bounces view: the first time can take a few seconds.");
+						ui::toast(ui::ToastKind::Info, chosen == DebugView::Noise
+							? "Compiling the GPU shader for the Noise view: the first time can take a few seconds."
+							: "Compiling the GPU shader for the Bounces view: the first time can take a few seconds.");
 						m_PendingDebugView = chosen;
 						m_PendingDebugViewFrames = 3;
 						current = (int)m_Raytracer.debug_view;
@@ -2080,6 +2088,14 @@ namespace editor {
 					property("Scale", "The cost shown brightest; costlier rays look the same.");
 					if (ImGui::SliderInt("##CostScale", &m_Raytracer.bvh_cost_max, 10, 1000, "%d tests", ImGuiSliderFlags_Logarithmic)) {
 						m_Raytracer.bvh_cost_max = std::clamp(m_Raytracer.bvh_cost_max, 1, 100000);
+						m_Raytracer.reset_accumulation();
+					}
+				}
+				if (m_Raytracer.debug_view == DebugView::Noise) {
+					property("Scale", "The relative error shown brightest; noisier pixels look the same.");
+					float percent = m_Raytracer.noise_max * 100.0f;
+					if (ImGui::SliderFloat("##NoiseScale", &percent, 1.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_Logarithmic)) {
+						m_Raytracer.noise_max = std::clamp(percent, 0.1f, 1000.0f) / 100.0f;
 						m_Raytracer.reset_accumulation();
 					}
 				}

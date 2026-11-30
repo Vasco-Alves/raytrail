@@ -488,4 +488,13 @@ namespace raytrail::raytracing {
 		return Vector3Lerp(stops[i], stops[i + 1], x - static_cast<float>(i));
 	}
 
+	float relative_error(double sum, double squares, int n) {
+		if (n < 2) return 0.0f;
+		const double mean = sum / n;
+		if (mean <= 1e-6) return 0.0f;
+		// The samples' variance (n - 1: an unbiased estimate), then the mean's.
+		const double variance = std::max(0.0, (squares - sum * mean) / (n - 1));
+		return static_cast<float>(std::sqrt(variance / n) / mean);
+	}
+
 } // namespace raytrail::raytracing

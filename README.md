@@ -24,7 +24,7 @@ Render mode is where the path tracer works in the open:
   ![Next event estimation on the left, off on the right](docs/images/techniques_split.jpg)
   *Next event estimation on the left, off on the right: without shadow rays the sun lights nothing (no ray can hit a directional light), and what light is left, from the sky and the glowing cube, comes only when a bounce happens to find it.*
 
-- **Debug views** — the surface normals, the base colours, the BVH's cost per camera ray or the number of bounces per path instead of the image, each with a key to its colours and, under the mouse, the numbers behind every pixel.
+- **Debug views** — the surface normals, the base colours, the BVH's cost per camera ray, the number of bounces per path or how noisy each pixel still is instead of the image, each with a key to its colours and, under the mouse, the numbers behind every pixel. The noise view shows the error halving each time the samples quadruple, and with Compare, a technique's noise pixel by pixel.
 - **Made for videos** — all of it can be keyed on the timeline: the camera and the scene, the Trail View's camera, how far a path has played back, how many of its samples show, the bounces of Light by bounce fading in one after another; and an animation can render the Trail View instead of the image.
 
 ### A first tour
@@ -249,7 +249,7 @@ This produces `raytrail-<version>-win64.zip` containing the editor, the game run
 
 ## Roadmap / known limitations
 
-- **The lab, next** — a noise view (the error shrinking as 1/√N), a denoiser fed by the normals and the albedo, the BVH as a technique to switch, and a light bake for the real-time viewport. Further out: rays that aren't light, such as sound.
+- **The lab, next** — a ray's walk through the BVH, box by box, in the Trail View, with the BVH as a technique to switch; a denoiser fed by the normals and the albedo; and a light bake for the real-time viewport. Further out: rays that aren't light, such as sound.
 - **Animation** — entity keys hold whole-component snapshots (edit them via "Update From Scene"); entity tracks re-bind by entity *name* across scene loads.
 - **No 2D rendering** — the engine is 3D-focused; the early 2D scaffolding was removed and can return later (a component is one registry entry + one inspector row).
 - **Adding a component type is one registration per side** — an entry in `engine/src/ecs/component_registry.cpp` and a row in the editor's `inspector_components()` table.

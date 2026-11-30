@@ -103,6 +103,14 @@ uniform int   first_bounce;
 uniform float first_weight;
 uniform float last_weight;
 
+#ifdef NOISE_VIEW
+// The Noise view's build: the image traced and summed as usual, shown as how
+// uncertain each pixel still is, on the heat scale with this relative error
+// at the top. A build of its own: in the image's kernel, the few lines it
+// takes made the image 1.4 times slower (measured).
+uniform float noise_scale;
+#endif
+
 // How much of the light found at a bounce the view adds.
 float bounce_weight(int bounce) {
     return bounce == max_bounces ? last_weight : bounce == first_bounce ? first_weight : 1.0;
@@ -812,11 +820,12 @@ vec3 compute_direct(vec3 shadow_origin, vec3 normal, vec3 view, vec3 base_color,
     return direct;
 }
 
-#ifdef DEBUG_VIEWS
 // ============================================================================
 // DEBUG VIEWS (RaytracerSystem::debug_sample and debug_color on the CPU)
 // ============================================================================
-// The heat scale: matplotlib's inferno at nine points (as heat_color in
+#if defined(DEBUG_VIEWS) || defined(NOISE_VIEW)
+// The heat scale (also the Noise view's):
+// matplotlib's inferno at nine points (as heat_color in
 // raytracing_math.cpp), interpolated by a chain of mixes, each moving the
 // colour on to the next point once t passes it. A table indexed by each
 // thread's own t goes to local memory: it made the Bounces build twice as
@@ -832,7 +841,9 @@ vec3 heat_color(float t) {
     c = mix(c, vec3(0.974638, 0.797692, 0.206332), clamp(x - 6.0, 0.0, 1.0));
     return mix(c, vec3(0.988362, 0.998364, 0.644924), clamp(x - 7.0, 0.0, 1.0));
 }
+#endif
 
+#ifdef DEBUG_VIEWS
 // Adds one sample of a view's value to the running sum, as the image's samples
 // are, and shows the average: normals as they are (the colour encodes the
 // direction), the base colour with the image's gamma, counts on the heat scale.
@@ -1063,6 +1074,21 @@ void main() {
     // (the curve is non-linear), and an 8-bit running average stops converging
     // after a few hundred samples, when each new sample moves it by less than
     // half a step.
+#ifdef NOISE_VIEW
+    // Alpha sums the squares of the samples' luminance, and the pixel shows
+    // its standard error (one sample's spread over the square root of the
+    // samples) over its mean, as relative_error in raytracing_math.cpp.
+    float lum = dot(final_color, vec3(0.2126, 0.7152, 0.0722));
+    vec4 sum = vec4(final_color, lum * lum);
+    if (frame_count > 1u) sum += imageLoad(img_accum, pixel_coords);
+    imageStore(img_accum, pixel_coords, sum);
+    float n = float(frame_count);
+    float total = dot(sum.rgb, vec3(0.2126, 0.7152, 0.0722));
+    float mean = total / n;
+    float variance = max(0.0, (sum.a - total * mean) / max(n - 1.0, 1.0));
+    float error = (n > 1.0 && mean > 1e-6) ? sqrt(variance / n) / mean : 0.0;
+    imageStore(img_output, pixel_coords, vec4(heat_color(error / noise_scale), 1.0));
+#else
     vec3 sum = final_color;
     if (frame_count > 1u) sum += imageLoad(img_accum, pixel_coords).rgb;
     imageStore(img_accum, pixel_coords, vec4(sum, 1.0));
@@ -1071,5 +1097,6 @@ void main() {
     vec3 c = sum / float(frame_count) * exposure;
     c = (c*(2.51*c+0.03)) / (c*(2.43*c+0.59)+0.14);
     imageStore(img_output, pixel_coords, vec4(sqrt(clamp(c, 0.0, 1.0)), 1.0));
+#endif
 #endif
 }
