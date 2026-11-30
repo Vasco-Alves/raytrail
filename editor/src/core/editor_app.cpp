@@ -1099,7 +1099,15 @@ namespace editor {
 		raytrail::logger::info("Opened scene: " + vfs_path);
 	}
 
+	bool EditorApp::on_close_requested() {
+		request_exit(); // asks about unsaved changes, as File > Exit does
+		return false;
+	}
+
 	void EditorApp::request_exit() {
+		// Leave Play first: its scene is the game's, which Save would write over the
+		// one being edited.
+		if (m_SceneState == SceneState::Play) on_stop();
 		if (m_SceneDirty) {
 			m_PendingAction = PendingAction::Exit;
 			m_ShowUnsavedModal = true;

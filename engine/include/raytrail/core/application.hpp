@@ -40,6 +40,11 @@ namespace raytrail {
 		// Called every frame after clearing the screen
 		virtual void on_render() {}
 
+		// Called when the window's close button is pressed. Returning false keeps the
+		// window open, to ask about unsaved changes, say; close_application() then
+		// closes it.
+		virtual bool on_close_requested() { return true; }
+
 		// Called when the window is closing
 		virtual void on_shutdown() {}
 	};

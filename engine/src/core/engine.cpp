@@ -140,7 +140,8 @@ namespace raytrail {
 		int last_width = s_State.config.width;
 		int last_height = s_State.config.height;
 
-		while (s_State.running && !WindowShouldClose()) {
+		// The window's close button ends the loop unless the application keeps it open.
+		while (s_State.running && !(WindowShouldClose() && app.on_close_requested())) {
 			if (s_State.config.fps_in_title) {
 				std::string title = s_State.config.title + " | FPS: " + std::to_string(GetFPS());
 				SetWindowTitle(title.c_str());

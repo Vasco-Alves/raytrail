@@ -42,6 +42,7 @@ namespace editor {
 		void on_render() override;
 		void on_shutdown() override;
 		void on_resize(int width, int height) override;
+		bool on_close_requested() override;
 
 		// The window as it was left (engine_config.json's "window"), for
 		// raytrail::run to open it so; with none saved, `config` is left as it is.
