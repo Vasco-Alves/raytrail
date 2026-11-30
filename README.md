@@ -4,11 +4,36 @@
 
 > Version 1.1.1 · C++23 · MIT · Windows (primary), Linux (builds, lightly tested), macOS (experimental: CPU path tracing only — Apple's OpenGL has no compute shaders)
 
-![Editor](docs/images/editor_hero.png)
+![The editor in Render mode: a pixel's paths over the image in the Path Inspector, and in 3D in the Trail View](docs/images/editor_hero.png)
 
 Raytrail was called Mini Engine Raylib up to version 1.1.1; that repository is archived.
 
-One scene description, many consumers: the ECS is the single source of truth, and the real-time rasterizer, the path tracer, the physics simulation, the scripting runtime and the animation system are all just different systems reading the same scene.
+## The lab
+
+Render mode is where the path tracer works in the open:
+
+- **Path Inspector** — pick a pixel and see one of its paths drawn over the image: the camera ray, each bounce, the shadow rays toward the lights, and what happened at every vertex: the surface, the lights it sampled, the bounce it chose and what each step added to the pixel. Play it back ray by ray, each step explained, among the faint paths of the pixel's other samples. Click a ray to see all its properties (where it goes, how the tracer chose it, what it carries and what it brings back), or a point where the path bounced to see the light arriving there and what it sends on toward the camera. Or pick a point of the world and see the paths that leave it: the shape of its lobe, and the Monte Carlo estimate of the light it sends back settling sample by sample.
+- **Trail View** — the same paths in 3D, from a camera of your own: the scene, the rays, and the render camera with its image on the image plane and the camera ray through the picked pixel, which from the render camera itself is a single point. Orbit it, fly it like the Scene View's camera, or let it follow the ray as the path plays.
+- **Light by bounce** — the image made of the light of some bounces only: the direct light, then what each bounce ray brings back. Watch it build up bounce by bounce, or see one bounce alone, and read how any pixel's light splits between them.
+
+  ![The demo scene's light, bounce by bounce](docs/images/light_by_bounce.jpg)
+  *The direct light (bounce 0); bounce 1 alone, the reflections in the metals and the sky's light on every surface (only bounce rays find the sky); bounce 2 alone, much dimmer, the light through the glass and colour bleeding off the spheres; and all of them added up: the image.*
+
+- **Techniques, side by side** — switch next event estimation, cosine-weighted bounces and the Russian roulette, and split the view to compare one both ways: each converges to the same image, with another noise or speed (but for point and directional lights, which no ray can hit: only next event estimation finds them). The Path Inspector traces with the techniques of its pixel's side, so its paths show the difference too.
+
+  ![Next event estimation on the left, off on the right](docs/images/techniques_split.jpg)
+  *Next event estimation on the left, off on the right: without shadow rays the sun lights nothing (no ray can hit a directional light), and what light is left, from the sky and the glowing cube, comes only when a bounce happens to find it.*
+
+- **Debug views** — the surface normals, the base colours, the BVH's cost per camera ray or the number of bounces per path instead of the image, each with a key to its colours and, under the mouse, the numbers behind every pixel.
+- **Made for videos** — all of it can be keyed on the timeline: the camera and the scene, the Trail View's camera, how far a path has played back, how many of its samples show, the bounces of Light by bounce fading in one after another; and an animation can render the Trail View instead of the image.
+
+### A first tour
+
+1. Open the demo project (every new project starts with it) and press **RENDER**.
+2. In the **Path Inspector** panel, press **Pick a pixel** and click the blue cube: its paths fan out from the spot, one per sample. Press **Space** to play the path back, or step through it with **←/→**.
+3. Click a ray to read its properties, or a numbered point to see the light arriving there.
+4. Press the cube button for the **Trail View**: drag to orbit, hold the right button and use **WASD** to fly.
+5. In **Raytracer Settings**, set **View** to *Light by bounce*; or under **Techniques**, set **Compare** to a technique and drag the line that splits the view.
 
 ## The three modes
 
@@ -19,6 +44,8 @@ One scene description, many consumers: the ECS is the single source of truth, an
 | **RENDER** *(purple)* | The scene as film: progressive CPU/GPU path tracing | uncapped — every frame is a sample |
 
 Switching is one click on the toolbar; the viewport frame, toolbar badge and window title show which mode you're in, and Edit and Render each remember their own panel layout (`Layout > Per-Mode Layouts`).
+
+One scene description, many consumers: the ECS is the single source of truth, and the real-time rasterizer, the path tracer, the physics simulation, the scripting runtime and the animation system are all just different systems reading the same scene.
 
 ## Features
 
@@ -36,18 +63,16 @@ Switching is one click on the toolbar; the viewport frame, toolbar badge and win
 - Real-time forward renderer with a custom lighting shader (point + directional lights) and **directional-light shadow maps** (PCF-filtered, camera-following, per-light toggle).
 - Play mode runs the full simulation loop (scripts → physics → transforms) with pause and single-step controls.
 
-### Render side
+### Path tracer
+
+![The demo scene, path-traced: 1024 samples per pixel](docs/images/render.jpg)
 
 - **Path tracer** (CPU and GPU compute backends with matching features): a GGX microfacet BRDF (metallic-roughness) sampled through its visible normals, next-event estimation, soft shadows from area lights, inverse-square falloff, glass with Fresnel + Beer–Lambert tinting (with per-material tint strength), depth of field with click-to-focus, exposure, firefly clamping, art-directable sky, ACES tonemapping, progressive accumulation.
-- **Path Inspector** — in Render mode, pick a pixel and see one of its paths drawn over the image (camera ray, bounces, shadow rays) with what happened at every vertex: the surface, the lights sampled, the bounce chosen and what each step added to the pixel. Play the path back ray by ray, each step explained, and see the paths of the pixel's other samples faint around it, spreading over the pixel and off each surface. Click any ray to see all its properties: where it goes, how the tracer chose it, what it carries and what it brings back; or a point where the path bounced, to see the light arriving there (from each light, from all around and back along the bounce ray) and what it sends on toward the camera. Or pick a point of the world (or any vertex of a path) and see the paths that leave it: the shape of its lobe, and the Monte Carlo estimate of the light it sends back settling sample by sample. The Trail View shows it all from a camera of its own: the paths in 3D, and the render camera with its image on the image plane and the camera ray through the picked pixel. Its camera can follow the ray as the path plays, be keyed on the timeline, or be taken by hand (dragged round, or flown like the Scene View's camera) to look around while the animation plays.
-- **Debug views** — the Render viewport can show the surface normals, the base colours, the BVH's cost per camera ray or the number of bounces per path instead of the image, each with a key to its colours and, under the mouse, the numbers behind every pixel.
-- **Techniques, side by side** — switch next event estimation, cosine-weighted bounces and the Russian roulette, and split the view to compare one both ways: the same image, with another noise or speed (and without next event estimation, point lights vanish: no ray can hit them). The Path Inspector traces with its pixel's side.
-- **Light by bounce** — the image made of the light of some bounces only: the direct light, then what each bounce ray brings back. Watch it build up bounce by bounce, or see one bounce alone (reflections and skylight at the first, light through glass and colour bleeding at the second), and read how any pixel's light splits between them. Key it on the timeline to film the image building up, each bounce fading in.
 - **RT Play** — flip the toolbar's "RT" toggle and Play mode renders through the path tracer in real time, built for retro/pixelated games: low internal resolution buys the per-frame samples, and a locked noise pattern turns residual grain into stable dithering. Export Game can ship the same renderer (`Raytraced renderer` checkbox).
 - **Feature toggles + quality presets** (Full / Lite / Flat) — turn off the *stochastic* features (indirect GI, soft shadows) and the image is noise-free at one sample per pixel, mirrors and sharp glass still intact, running at full framerate. The Flat preset (direct light + hard shadows) is a crisp, zero-noise renderer ideal for a simple game; presets and toggles ship with raytraced exports.
 - **Watchdog-safe GPU dispatch** — large frames render in row bands so heavy exports can't trigger an OS driver reset.
 - **PNG export** — its own resolution/samples/bounces, independent of the viewport, with progress and cancel.
-- **Animation** — keyframe the camera (position, look-at, FOV, exposure, focus) *and* entity components (Transform, Material, lights, shapes); scrub, preview in the viewport, then render an image sequence ready for `ffmpeg`, at any speed. The Path Inspector can be keyed too (the Trail View's camera, how far the path has played back, how many samples show), and the Trail View rendered as the video instead of the image; so can the Light by bounce view, the bounces fading in one after another.
+- **Animation** — keyframe the camera (position, look-at, FOV, exposure, focus), the sky *and* entity components (Transform, Material, lights, shapes); scrub, preview in the viewport, then render an image sequence ready for `ffmpeg`, at any speed. The lab can be keyed too (see above).
 
 ### Editor
 
@@ -67,8 +92,9 @@ editor/     Executable `editor` — the ImGui tool built on top of `engine`
 game/       Executable `game` — the shipped game runtime (no editor, no ImGui);
             "File > Export Game..." packages it with a project into a standalone game
 docs/       Documentation (see ARCHITECTURE.md)
-tests/      Headless tests (serialization, animation, Lua API, physics events)
-            + dev tools (shader compile check, BVH benchmark)
+tests/      Headless tests (serialization, animation, Lua API, physics events, the GGX BRDF,
+            the path inspector, the debug views) + dev tools (shader compile check,
+            BVH and render benchmarks, the specular albedo table)
 tools/      Asset scripts (the synthesized demo jump sound)
 vendor/     Third-party dependencies (raylib, imgui, lua, sol3, jolt, json, mini-ecs, …)
 ```
@@ -222,6 +248,7 @@ This produces `raytrail-<version>-win64.zip` containing the editor, the game run
 
 ## Roadmap / known limitations
 
+- **The lab, next** — multiple importance sampling (emitters seen in rough and sharp reflections alike, without today's roughness threshold), a noise view (the error shrinking as 1/√N), a denoiser fed by the normals and the albedo, the BVH as a technique to switch, and a light bake for the real-time viewport. Further out: rays that aren't light, such as sound.
 - **Animation** — entity keys hold whole-component snapshots (edit them via "Update From Scene"); entity tracks re-bind by entity *name* across scene loads.
 - **No 2D rendering** — the engine is 3D-focused; the early 2D scaffolding was removed and can return later (a component is one registry entry + one inspector row).
 - **Adding a component type is one registration per side** — an entry in `engine/src/ecs/component_registry.cpp` and a row in the editor's `inspector_components()` table.
