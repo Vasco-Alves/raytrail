@@ -36,4 +36,9 @@ namespace raytrail::render {
 	// If passed overrides, it renders from that perspective. If null, it automatically searches the ECS
 	void render_world(const raytrail::components::TransformComponent* override_transform = nullptr, const raytrail::components::CameraComponent* override_cam = nullptr);
 
+	// Makes the bound target opaque over `width` x `height`: what is blended into it
+	// (glass, see-through lines) leaves its alpha below 1, which would show through
+	// where the target is drawn in a UI or saved as a PNG. Writes alpha only.
+	void make_opaque(int width, int height);
+
 } // namespace raytrail::render

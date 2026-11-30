@@ -5,6 +5,7 @@ set(EDITOR_SOURCES
     "src/core/editor_app.cpp"
     "src/core/editor_offline_render.cpp"
     "src/panels/animation_panel.cpp"
+    "src/panels/camera_preview_panel.cpp"
     "src/panels/console_panel.cpp"
     "src/panels/content_browser_panel.cpp"
     "src/panels/inspector_panel.cpp"

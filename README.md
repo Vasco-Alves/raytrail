@@ -77,6 +77,7 @@ One scene description, many consumers: the ECS is the single source of truth, an
 ### Editor
 
 - Dockable ImGui UI: hierarchy (drag-drop parenting, inline rename), inspector, content browser, console, animation timeline, stats overlay.
+- **Camera Preview** — select a camera and see what it sees, in a floating window you can dock: the scene as the game draws it, at the game's aspect ratio. Pin a camera to keep it there whatever is selected; docked, it shows the camera Play looks through, and says when a camera is inactive or another one comes first.
 - **Undo/redo for everything** — field edits, add/remove component, create/delete/ duplicate entity.
 - Scene management with unsaved-changes guard, Open/Save As, and a dirty marker in the title bar.
 

@@ -447,6 +447,14 @@ namespace raytrail::render {
 		ClearBackground(to_ray(color));
 	}
 
+	void make_opaque(int width, int height) {
+		rlDrawRenderBatchActive();
+		rlColorMask(false, false, false, true);
+		DrawRectangle(0, 0, width, height, { 0, 0, 0, 255 });
+		rlDrawRenderBatchActive();
+		rlColorMask(true, true, true, true);
+	}
+
 	void render_shadows(Vector3 focus) {
 		s_ShadowsReady = false;
 		if (!s_LightingEnabled) return;

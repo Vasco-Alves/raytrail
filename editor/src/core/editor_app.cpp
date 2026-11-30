@@ -179,6 +179,7 @@ namespace editor {
 		raytrail::render::shutdown();
 		m_ViewportPanel.on_shutdown();
 		m_TrailViewPanel.shutdown();
+		m_CameraPreviewPanel.shutdown();
 		rlImGuiShutdown();
 	}
 
@@ -210,6 +211,7 @@ namespace editor {
 			// history (and the selection) can't survive the swap.
 			m_CommandHistory.Clear();
 			m_HierarchyPanel.set_selected_entity(raytrail::entity::null);
+			m_CameraPreviewPanel.unpin();
 			// A load during play is a runtime transition (Lua's Scene.load), not
 			// an editing operation: leave the current-scene path, the dirty flag
 			// and the animation sidecar alone — otherwise Ctrl+S after stopping
@@ -439,6 +441,9 @@ namespace editor {
 		// the UI (in Render mode the rasterizer has nothing else to draw).
 		if (trail_view_shown())
 			m_TrailViewPanel.render(m_PathInspectorPanel, m_Raytracer, m_EditorCamera, m_EditorCameraTransform);
+		// And what a scene camera sees.
+		if (active_panels().camera_preview && !m_IsExporting)
+			m_CameraPreviewPanel.render(m_HierarchyPanel.get_selected_entity(), m_ExportGameW, m_ExportGameH);
 
 		// 2. Render the UI
 		ClearBackground(BLACK);
@@ -546,6 +551,16 @@ namespace editor {
 				!m_Animation.trail_keys.empty(), open);
 			if (!open) {
 				panels.trail_view = false;
+				save_engine_config();
+			}
+		}
+
+		// The Camera Preview (its image was drawn before the UI).
+		if (panels.camera_preview && !m_IsExporting) {
+			bool open = true;
+			m_CameraPreviewPanel.on_imgui_render(selected_entity, open);
+			if (!open) {
+				panels.camera_preview = false;
 				save_engine_config();
 			}
 		}
@@ -1051,7 +1066,8 @@ namespace editor {
 				{"hierarchy", p.hierarchy}, {"inspector", p.inspector},
 				{"browser", p.browser}, {"console", p.console},
 				{"animation", p.animation}, {"raytracer_settings", p.raytracer_settings},
-				{"path_inspector", p.path_inspector}, {"trail_view", p.trail_view}
+				{"path_inspector", p.path_inspector}, {"trail_view", p.trail_view},
+				{"camera_preview", p.camera_preview}
 			};
 			};
 		pj["panels_edit"] = write_panels(m_PanelsEdit);
@@ -1453,6 +1469,7 @@ namespace editor {
 						p.raytracer_settings = pj.value("raytracer_settings", p.raytracer_settings);
 						p.path_inspector = pj.value("path_inspector", p.path_inspector);
 						p.trail_view = pj.value("trail_view", p.trail_view);
+						p.camera_preview = pj.value("camera_preview", p.camera_preview);
 						};
 					if (dj.contains("panels_edit"))   read_defaults(m_PanelsEdit, dj["panels_edit"]);
 					if (dj.contains("panels_render")) read_defaults(m_PanelsRender, dj["panels_render"]);
@@ -1486,6 +1503,7 @@ namespace editor {
 					p.raytracer_settings = pj.value("raytracer_settings", p.raytracer_settings);
 					p.path_inspector = pj.value("path_inspector", p.path_inspector);
 					p.trail_view = pj.value("trail_view", p.trail_view);
+					p.camera_preview = pj.value("camera_preview", p.camera_preview);
 					};
 				if (j.contains("panels_edit"))   read_panels(m_PanelsEdit, j["panels_edit"]);
 				if (j.contains("panels_render")) read_panels(m_PanelsRender, j["panels_render"]);
@@ -1513,7 +1531,8 @@ namespace editor {
 				{"hierarchy", p.hierarchy}, {"inspector", p.inspector},
 				{"browser", p.browser}, {"console", p.console},
 				{"animation", p.animation}, {"raytracer_settings", p.raytracer_settings},
-				{"path_inspector", p.path_inspector}, {"trail_view", p.trail_view}
+				{"path_inspector", p.path_inspector}, {"trail_view", p.trail_view},
+				{"camera_preview", p.camera_preview}
 			};
 			};
 		j["panels_edit"] = write_panels(m_PanelsEdit);
@@ -1671,6 +1690,7 @@ namespace editor {
 				changed |= ImGui::MenuItem("Content Browser", nullptr, &p.browser);
 				changed |= ImGui::MenuItem("Console", nullptr, &p.console);
 				changed |= ImGui::MenuItem("Animation", nullptr, &p.animation);
+				changed |= ImGui::MenuItem("Camera Preview", nullptr, &p.camera_preview);
 				if (m_SceneState == SceneState::Render) {
 					changed |= ImGui::MenuItem("Raytracer Settings", nullptr, &p.raytracer_settings);
 					changed |= ImGui::MenuItem("Path Inspector", nullptr, &p.path_inspector);

@@ -153,17 +153,6 @@ namespace editor {
 			}
 		}
 
-		// Makes the target opaque everywhere: see-through rays blended over the
-		// scene leave its alpha below 1, which would show through the window's
-		// image or an exported PNG. Draws alpha only.
-		void make_opaque(int w, int h) {
-			rlDrawRenderBatchActive();
-			rlColorMask(false, false, false, true);
-			DrawRectangle(0, 0, w, h, { 0, 0, 0, 255 });
-			rlDrawRenderBatchActive();
-			rlColorMask(true, true, true, true);
-		}
-
 	}
 
 	void TrailViewPanel::observer(raytrail::components::CameraComponent& camera, raytrail::components::TransformComponent& transform) const {
@@ -324,7 +313,7 @@ namespace editor {
 			const Vector3 eye = cam_transform.world_position();
 			draw_overlay_2d(proj, overlay, m_Font, line_scale, m_ShowCamera ? &eye : nullptr);
 		}
-		make_opaque(w, h);
+		raytrail::render::make_opaque(w, h);
 		EndTextureMode();
 	}
 
