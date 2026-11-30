@@ -8,11 +8,19 @@
 
 Raytrail was called Mini Engine Raylib up to version 1.1.1; that repository is archived.
 
+## Learn and Create
+
+The hub asks how you want in, and the menu bar switches between the two at any time, on the same project:
+
+- **Learn** — a course on how a path tracer makes an image, a step at a time: parts of a few lessons each, from one ray per pixel to the BVH. A lesson's page sits beside the scene. Its figures move by themselves and can be dragged, its formulas are typeset, and each step sets the lab up for what it says: the scene, the camera, the view, the techniques, the pixel the Path Inspector follows, the Trail View. Progress is kept, and Continue goes on where you left off; *Open in Create* takes a lesson's scene over to Create as it is. Nine lessons in four parts: *Rays* (One ray per pixel, Where a ray meets a sphere), *Light* (Shadows and direct light, Light that bounces), *Less noise* (Noise, Importance sampling, Multiple importance sampling, Russian roulette) and *Speed* (The BVH). From the hub, Learn works in a project of its own, made next to the executable the first time.
+- **Create** — the editor: build scenes, light them, path-trace them, animate them and render them to images and videos.
+
+Learn keeps a layout of its own, and when you go back to Create its scene, settings and camera come back. **File > New Project, Open Project, Open Recent and Close Project** move between projects and back to the hub, asking first about unsaved changes. Lessons are JSON files in `editor/assets/lessons`, ordered by `course.json`: the format is in `editor/include/editor/learn/lessons.hpp`, and the `lessons` test checks every lesson shipped. Where the course goes next: [docs/LEARNING.md](docs/LEARNING.md).
+
 ## The lab
 
 Render mode is where the path tracer works in the open:
 
-- **Lessons** — the Learn panel (Help > Lessons) walks through how a path tracer makes an image, a step at a time: each lesson opens a scene of its own, and each step says what to look at and sets the lab up to show it, the view, the techniques, the pixel the Path Inspector follows, the Trail View; what to try comes with it. Eight of them: *One ray per pixel*, *Shadows and direct light*, *Light that bounces* (global illumination, bounce by bounce), *Noise* (Monte Carlo, and how fast the grain clears), *Importance sampling*, *Multiple importance sampling*, *Russian roulette* and *The BVH*. A lesson is a JSON file in `editor/assets/lessons`, written by hand: the format is in `editor/include/editor/core/lessons.hpp`, and the `lessons` test checks every lesson shipped.
 - **Path Inspector** — pick a pixel and see one of its paths drawn over the image: the camera ray, each bounce, the shadow rays toward the lights, and what happened at every vertex: the surface, the lights it sampled, the bounce it chose and what each step added to the pixel. Play it back ray by ray, each step explained, among the faint paths of the pixel's other samples. Click a ray to see all its properties (where it goes, how the tracer chose it, what it carries and what it brings back), or a point where the path bounced to see the light arriving there and what it sends on toward the camera. Or pick a point of the world and see the paths that leave it: the shape of its lobe, and the Monte Carlo estimate of the light it sends back settling sample by sample.
 - **Trail View** — the same paths in 3D, from a camera of your own: the scene, the rays, and the render camera with its image on the image plane and the camera ray through the picked pixel, which from the render camera itself is a single point. Orbit it, fly it like the Scene View's camera, or let it follow the ray as the path plays.
 - **The BVH at work** — take any ray of a path, a camera ray, a bounce or a shadow ray, and watch how the BVH finds what it hits, box by box: the root's box around the whole scene, how each box splits in two, the nearer half first and the other kept on a stack for later, the halves the ray misses left out with everything in them, the shapes of a leaf tested one by one, and once a hit is found, every box beyond it passed over. A model's triangles have a BVH of their own, walked inside it. A shadow ray stops at the first opaque surface it meets, nearest or not. The walk is recorded from the tracer's own query, so it counts exactly what the BVH Cost view shows.
@@ -31,7 +39,7 @@ Render mode is where the path tracer works in the open:
 
 ### A first tour
 
-1. Open the demo project (every new project starts with it). The **Learn** panel's lessons are the guided way in; or press **RENDER** and look around:
+1. On the hub, **Learn** is the guided way in. Or, in **Create**, make a project (every new one starts with the demo scene), press **RENDER** and look around:
 2. In the **Path Inspector** panel, press **Click a pixel** and click the blue cube: its paths fan out from the spot, one per sample. Press **Space** to play the path back, or step through it with **←/→**.
 3. Click a ray to read its properties, or a numbered point to see the light arriving there. Under the ray's properties, **Walk the BVH** plays back how the BVH found what it hits.
 4. Press the cube button for the **Trail View**: drag to orbit, hold the right button and use **WASD** to fly.

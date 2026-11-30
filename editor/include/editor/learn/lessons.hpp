@@ -3,8 +3,21 @@
 // Lessons: a scene and a few steps of text that walk through how a path tracer
 // makes an image, each step setting the lab up for what it says: the camera, the
 // view, the techniques, the pixel the Path Inspector shows. One JSON file per
-// lesson in assets/lessons (the Learn panel lists them in the order of their
-// file names), its scene in assets/lessons/scenes. The format is written by hand:
+// lesson in assets/lessons, its scene in assets/lessons/scenes, and the course
+// that orders them, course.json, beside them: parts of a few lessons each.
+//
+//   {
+//     "parts": [
+//       {
+//         "title": "Rays",
+//         "summary": "One sentence, for the course's map.",
+//         "lessons": [ "one_ray_per_pixel.json", "where_a_ray_meets_a_sphere.json" ]
+//       }
+//     ]
+//   }
+//
+// Every lesson file in the folder is in the course, once. A lesson is written by
+// hand too:
 //
 //   {
 //     "title": "One ray per pixel",
@@ -15,10 +28,25 @@
 //         "title": "A pixel's ray",
 //         "text": [ "A paragraph.", "Another paragraph." ],
 //         "try": [ "Something to try, in a line or two." ],
+//         "figure": { "kind": "ray_sphere", "show": [ "point" ] },
 //         "setup": { "inspect": { "at": [ -1.3, 1, 0 ] }, "trail_view": true }
 //       }
 //     ]
 //   }
+//
+// The paragraphs and the things to try are rich text (ui/rich_text.hpp): **bold**,
+// *italic*, `code`, and formulas in a little LaTeX, $inline$ or $$on a line of
+// their own$$. A step's figure is drawn above its text (learn/figures.hpp), and
+// "show" names the parts of it the step shows, besides what it always shows:
+//
+//   "ray_sphere":  a ray, O + t D, that can be dragged by its origin and by the tip of
+//                  its direction. "point": P(t) running along it, with its t;
+//                  "sphere": a sphere, its centre C and its radius r, and the distance
+//                  from P to C; "hits": where the ray meets the sphere, t1 and t2, and
+//                  the discriminant (the ray sweeps to and fro by itself).
+//
+// The parts ease in and out as the steps go by, and what was done to the figure
+// (a point dragged) stays while the lesson lasts.
 //
 // A step's setup holds only what it changes. Entering a step sets the lab up as
 // the lesson starts it (lesson_defaults) and then applies the setup of every step
@@ -107,14 +135,24 @@ namespace editor::lessons {
 		std::optional<bool> walk_bvh;
 	};
 
+	// A step's figure (see the format above): which one, and the parts it shows.
+	struct Figure {
+		enum class Kind { RaySphere };
+		Kind kind = Kind::RaySphere;
+		std::vector<std::string> show;
+		bool shows(const char* part) const;
+	};
+
 	struct Step {
 		std::string title;
 		std::vector<std::string> text;     // paragraphs
 		std::vector<std::string> try_this; // things to try, one each
+		std::optional<Figure> figure;
 		Setup setup;
 	};
 
 	struct Lesson {
+		std::string id;                    // its file name without ".json": what progress is kept under
 		std::string file;                  // the lesson's file name, for errors
 		std::string title;
 		std::string summary;
@@ -123,13 +161,26 @@ namespace editor::lessons {
 		std::vector<Step> steps;
 	};
 
+	// A part of the course: a few lessons, in order.
+	struct Part {
+		std::string title;
+		std::string summary;
+		std::vector<int> lessons;          // into Course::lessons
+	};
+
+	struct Course {
+		std::vector<Part> parts;
+		std::vector<Lesson> lessons;       // in the course's order, part after part
+	};
+
 	// Parses a lesson. On an error, returns nothing and says what is wrong and where
 	// ("step 2, setup: unknown key \"veiw\"").
 	std::optional<Lesson> parse(const nlohmann::json& json, std::string& error);
 
-	// Every lesson in `dir` (its .json files, in the order of their names), its scene
-	// resolved from there. Each file that doesn't load adds an error, naming it.
-	std::vector<Lesson> load_dir(const std::filesystem::path& dir, std::vector<std::string>& errors);
+	// The course in `dir`: course.json and the lessons it lists, their scenes resolved
+	// from there. A lesson that doesn't load is left out, with an error naming it, and
+	// so is a lesson file the course doesn't list.
+	Course load_course(const std::filesystem::path& dir, std::vector<std::string>& errors);
 
 	// How the lab starts every lesson, before its first step: the image in Render
 	// mode, every feature and technique on, no split, the sky and the ambient fill

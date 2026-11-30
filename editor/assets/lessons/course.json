@@ -1,0 +1,24 @@
+{
+    "parts": [
+        {
+            "title": "Rays",
+            "summary": "An image made of rays: one through each pixel, and the maths of where it lands.",
+            "lessons": [ "one_ray_per_pixel.json", "where_a_ray_meets_a_sphere.json" ]
+        },
+        {
+            "title": "Light",
+            "summary": "Where a surface's light comes from: straight from the lights, and after bouncing around the scene.",
+            "lessons": [ "shadows_and_direct_light.json", "light_that_bounces.json" ]
+        },
+        {
+            "title": "Less noise",
+            "summary": "Why a path-traced image starts out grainy, and the ways to make it clear sooner.",
+            "lessons": [ "noise.json", "importance_sampling.json", "multiple_importance_sampling.json", "russian_roulette.json" ]
+        },
+        {
+            "title": "Speed",
+            "summary": "How a ray finds the one thing it hits without testing everything in the scene.",
+            "lessons": [ "the_bvh.json" ]
+        }
+    ]
+}

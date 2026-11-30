@@ -142,6 +142,9 @@ namespace editor {
 			m_HubPanel.set_recent_projects(m_RecentProjects);
 			save_engine_config();
 			};
+		// The hub's Learn side: the course's map, a click from a lesson.
+		m_HubPanel.draw_learn = [this]() { m_LearnPanel.draw_course(); };
+		m_HubPanel.on_tab_changed = [this]() { save_engine_config(); };
 
 		// Content Browser double-click on a model: add it where the editor view
 		// looks (dragging it into the viewport places it under the mouse).
@@ -159,11 +162,19 @@ namespace editor {
 		load_engine_config();
 		m_ViewportPanel.on_start();
 
-		// The lessons, shipped in assets/lessons; the Learn panel asks, the editor runs them.
+		// The course, shipped in assets/lessons; the Learn page asks, the editor runs
+		// it. From the hub (no project yet) a lesson opens the Learn workspace.
 		m_LearnPanel.load("assets/lessons");
-		m_LearnPanel.on_start = [this](int lesson) { m_LessonCall = [this, lesson] { start_lesson(lesson); }; };
-		m_LearnPanel.on_step = [this](int step) { m_LessonCall = [this, step] { go_to_lesson_step(step); }; };
-		m_LearnPanel.on_end = [this]() { m_LessonCall = [this] { end_lesson(true); }; };
+		m_LearnPanel.on_start = [this](int lesson, int step) {
+			next_frame([this, lesson, step] {
+				if (!m_IsProjectLoaded) open_learn_workspace(lesson, step);
+				else start_lesson(lesson, step);
+				});
+			};
+		m_LearnPanel.on_step = [this](int step) { next_frame([this, step] { go_to_lesson_step(step); }); };
+		m_LearnPanel.on_end = [this]() { next_frame([this] { end_lesson(); }); };
+		m_LearnPanel.on_open_in_create = [this]() { next_frame([this] { leave_learn(true); }); };
+		m_LearnPanel.on_progress = [this]() { save_engine_config(); };
 		apply_frame_pacing();
 
 		raytrail::render::init();
@@ -233,7 +244,7 @@ namespace editor {
 			}
 			if (e->filepath.find(".temp_play.json") == std::string::npos) {
 				// Another scene, opened during a lesson, ends it.
-				if (m_LearnPanel.taking()) end_lesson(false);
+				if (m_LearnPanel.taking()) end_lesson();
 				m_CurrentScenePath = e->filepath;
 				m_SceneDirty = false; // freshly loaded == on-disk state
 				load_animation_sidecar();
@@ -275,13 +286,17 @@ namespace editor {
 			request_exit(); // prompts about unsaved changes instead of dropping them
 		}
 
-		if (!m_IsProjectLoaded) return;
+		// What was asked last frame (see m_NextFrame): a call may ask for more,
+		// which wait for the frame after.
+		if (!m_NextFrame.empty()) {
+			auto calls = std::move(m_NextFrame);
+			m_NextFrame.clear();
+			for (auto& call : calls) call();
+		}
 
-		// What the Learn panel asked last frame (see m_LessonCall).
-		if (m_LessonCall) {
-			const auto call = std::move(m_LessonCall);
-			m_LessonCall = nullptr;
-			call();
+		if (!m_IsProjectLoaded) {
+			update_window_title(); // the hub's: no project in it
+			return;
 		}
 
 		// Before anything this frame can create an entity (and reuse the id of
@@ -510,7 +525,23 @@ namespace editor {
 			m_PendingLayoutLoadMem.clear();
 		}
 
+		// Learn's layout, the first time it is needed and none was saved: built on
+		// the dockspace before the dockspace is submitted this frame. (Before the
+		// first frame has submitted it, its id is the one DockSpaceOverViewport
+		// gives it: "DockSpace" in the window it makes over the viewport.)
+		if (m_BuildLearnLayout) {
+			ImGuiID id = m_DockspaceId;
+			if (id == 0) {
+				char host[48];
+				ImFormatString(host, sizeof(host), "WindowOverViewport_%08X", ImGui::GetMainViewport()->ID);
+				id = ImHashStr("DockSpace", 0, ImHashStr(host));
+			}
+			m_BuildLearnLayout = false;
+			build_learn_layout(id);
+		}
+
 		const ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
+		m_DockspaceId = dockspace;
 		// The Trail View's first time on screen (no layout has it yet): beside the
 		// Scene View, taking part of its place, so neither covers the other or the
 		// panels around them, as a floating window would.
@@ -592,17 +623,8 @@ namespace editor {
 			}
 		}
 
-		// The lessons.
-		if (panels.learn) {
-			bool open = true;
-			m_LearnPanel.on_imgui_render(open);
-			if (!open) {
-				panels.learn = false;
-				save_engine_config();
-			}
-		}
-
-		if (m_ShowLessonPrototype) m_LessonPrototype.on_imgui_render(m_ShowLessonPrototype);
+		// Learn mode's page: the course, or the lesson being taken.
+		if (m_Workspace == Workspace::Learn) m_LearnPanel.on_imgui_render();
 
 		// The Camera Preview (its image was drawn before the UI).
 		if (panels.camera_preview && !m_IsExporting) {
@@ -896,10 +918,12 @@ namespace editor {
 	// PROJECT & SCENE LOGIC
 	// ====================================================================
 
-	void EditorApp::create_project(const std::filesystem::path& path) {
+	void EditorApp::create_project(const std::filesystem::path& path, bool recent) {
 		// The hub offers the same folder for the next new project.
-		m_LastProjectLocation = path.parent_path().generic_string();
-		m_HubPanel.set_project_location(m_LastProjectLocation);
+		if (recent) {
+			m_LastProjectLocation = path.parent_path().generic_string();
+			m_HubPanel.set_project_location(m_LastProjectLocation);
+		}
 
 		raytrail::vfs::mount("game", (path / "assets").string());
 		raytrail::fs::create_directory("game://scenes");
@@ -920,19 +944,20 @@ namespace editor {
 			if (ec) raytrail::logger::warn("Could not seed the demo project: " + ec.message());
 		}
 
-		load_project(path);
+		load_project(path, recent);
 	}
 
-	void EditorApp::load_project(const std::filesystem::path& path) {
+	void EditorApp::load_project(const std::filesystem::path& path, bool recent) {
 		// Guard every entry point (hub, recents, future CLI): loading a project
 		// folder that doesn't exist would crash the content browser's iterator.
 		if (!std::filesystem::exists(path)) {
 			raytrail::logger::error("Project folder not found: " + path.generic_string());
 			return;
 		}
+		if (m_IsProjectLoaded) close_project();
 
 		m_HubPanel.unload_background(); // leaving the hub — free its texture
-		add_recent_project(path.generic_string());
+		if (recent) add_recent_project(path.generic_string());
 
 		m_ProjectPath = path;
 		m_IsProjectLoaded = true;
@@ -955,6 +980,68 @@ namespace editor {
 
 		m_CommandHistory.Clear();
 		m_SceneDirty = false;
+	}
+
+	void EditorApp::close_project() {
+		if (!m_IsProjectLoaded) return;
+		end_fly();
+		if (m_SceneState == SceneState::Play) on_stop();
+		// Render's tracer and Learn's lesson end here; Create's layout is the one
+		// the next project opens with.
+		if (m_SceneState == SceneState::Render) exit_render_mode();
+		const LayoutFamily from = layout_family();
+		if (m_LearnPanel.taking()) m_LearnPanel.end();
+		m_Workspace = Workspace::Create;
+		switch_layout(from);
+		m_PathInspectorPanel.clear();
+		m_CameraPreviewPanel.unpin();
+
+		// The scene goes (its models released), and with it what referred to it.
+		raytrail::scene_manager::clear();
+		m_HierarchyPanel.set_selected_entity(raytrail::entity::null);
+		m_CommandHistory.Clear();
+		m_Animation = SceneAnimation{};
+		m_CurrentScenePath.clear();
+		m_SceneDirty = false;
+		m_CreateState = {};
+
+		m_IsProjectLoaded = false;
+		m_ProjectPath.clear();
+		m_HubPanel.set_recent_projects(m_RecentProjects);
+	}
+
+	void EditorApp::request_close_project() {
+		if (m_SceneState == SceneState::Play) on_stop();
+		if (m_SceneDirty) {
+			m_PendingAction = PendingAction::CloseProject;
+			m_ShowUnsavedModal = true;
+		} else {
+			next_frame([this] { close_project(); });
+		}
+	}
+
+	void EditorApp::request_open_project(const std::filesystem::path& path) {
+		if (m_SceneState == SceneState::Play) on_stop();
+		if (m_SceneDirty) {
+			m_PendingAction = PendingAction::OpenProject;
+			m_PendingProjectPath = path;
+			m_ShowUnsavedModal = true;
+		} else {
+			next_frame([this, path] { load_project(path); });
+		}
+	}
+
+	void EditorApp::request_new_project() {
+		if (m_SceneState == SceneState::Play) on_stop();
+		if (m_SceneDirty) {
+			m_PendingAction = PendingAction::NewProject;
+			m_ShowUnsavedModal = true;
+		} else {
+			next_frame([this] {
+				close_project();
+				m_HubPanel.show_new_project();
+				});
+		}
 	}
 
 	std::string EditorApp::resolve_startup_scene(const std::filesystem::path& path) {
@@ -1067,42 +1154,91 @@ namespace editor {
 		snprintf(m_NewSceneInput, sizeof(m_NewSceneInput), "%s", name.c_str());
 	}
 
-	// Edit and Render each keep their own dock layout; crossing between them
-	// stashes the layout being left IN MEMORY (the session keeps your
-	// arrangement, but disk only changes via Save Layout) and brings in the
-	// other mode's layout: session stash first, then the user's saved file,
-	// then the default shipped in assets/layouts/.
-	void EditorApp::switch_mode_layout(SceneState from, SceneState to) {
-		if (!m_AutoModeLayouts) return;
-		bool from_render = (from == SceneState::Render);
-		bool to_render = (to == SceneState::Render);
-		if (from_render == to_render) return; // same layout family — nothing to swap
+	EditorApp::LayoutFamily EditorApp::layout_family() const {
+		if (m_Workspace == Workspace::Learn) return LayoutFamily::Learn;
+		// With Per-Mode Layouts off, Edit and Render share one.
+		return m_SceneState == SceneState::Render && m_AutoModeLayouts ? LayoutFamily::Render : LayoutFamily::Edit;
+	}
 
-		size_t len = 0;
-		const char* ini = ImGui::SaveIniSettingsToMemory(&len);
-		(from_render ? m_LayoutMemRender : m_LayoutMemEdit).assign(ini, len);
+	const char* EditorApp::layout_file(LayoutFamily family) {
+		switch (family) {
+		case LayoutFamily::Render: return "layout_render.ini";
+		case LayoutFamily::Learn: return "layout_learn.ini";
+		default: return "layout_edit.ini";
+		}
+	}
 
-		std::string& stash = to_render ? m_LayoutMemRender : m_LayoutMemEdit;
-		if (!stash.empty()) {
+	std::string& EditorApp::layout_stash(LayoutFamily family) {
+		switch (family) {
+		case LayoutFamily::Render: return m_LayoutMemRender;
+		case LayoutFamily::Learn: return m_LayoutMemLearn;
+		default: return m_LayoutMemEdit;
+		}
+	}
+
+	// Each family keeps its own dock layout; crossing between them stashes the
+	// layout being left IN MEMORY (the session keeps your arrangement, but disk
+	// only changes via Save Layout) and brings in the other's: session stash
+	// first, then the user's saved file, then the default shipped in
+	// assets/layouts/ (Learn's is made on the spot when none was shipped).
+	void EditorApp::switch_layout(LayoutFamily from) {
+		const LayoutFamily to = layout_family();
+		if (from == to) return; // same layout family — nothing to swap
+
+		// The layout on screen is the one being left, unless the one asked for
+		// before hasn't come in yet: then it never was on screen, and comes back
+		// as it was asked for.
+		if (m_PendingLayoutLoad.empty() && m_PendingLayoutLoadMem.empty() && !m_BuildLearnLayout) {
+			size_t len = 0;
+			const char* ini = ImGui::SaveIniSettingsToMemory(&len);
+			layout_stash(from).assign(ini, len);
+		}
+		m_PendingLayoutLoad.clear();
+		m_PendingLayoutLoadMem.clear();
+		m_BuildLearnLayout = false;
+
+		if (const std::string& stash = layout_stash(to); !stash.empty()) {
 			m_PendingLayoutLoadMem = stash;
 			return;
 		}
+		const std::string user_file = std::string("root://") + layout_file(to);
+		const std::string shipped = std::string("root://assets/layouts/") + layout_file(to);
+		if (std::filesystem::exists(raytrail::vfs::resolve(user_file))) m_PendingLayoutLoad = user_file;
+		else if (to != LayoutFamily::Learn || std::filesystem::exists(raytrail::vfs::resolve(shipped))) m_PendingLayoutLoad = shipped;
+		else m_BuildLearnLayout = true;
+	}
 
-		const char* user_file = to_render ? "root://layout_render.ini" : "root://layout_edit.ini";
-		const char* shipped = to_render ? "root://assets/layouts/layout_render.ini" : "root://assets/layouts/layout_edit.ini";
-		m_PendingLayoutLoad = std::filesystem::exists(raytrail::vfs::resolve(user_file)) ? user_file : shipped;
+	void EditorApp::build_learn_layout(ImGuiID dockspace) {
+		const ImGuiViewport* viewport = ImGui::GetMainViewport();
+		ImGui::DockBuilderRemoveNode(dockspace);
+		ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
+		ImGui::DockBuilderSetNodeSize(dockspace, viewport->WorkSize);
+		ImGuiID page = 0, rest = 0, below = 0, views = 0, trail = 0, view = 0;
+		ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Left, 0.4f, &page, &rest);
+		ImGui::DockBuilderSplitNode(rest, ImGuiDir_Down, 0.34f, &below, &views);
+		// The Trail View beside the Scene View when a lesson shows it (its node
+		// hides while it is closed).
+		ImGui::DockBuilderSplitNode(views, ImGuiDir_Right, 0.42f, &trail, &view);
+		ImGui::DockBuilderDockWindow("Learn", page);
+		ImGui::DockBuilderDockWindow("Scene View", view);
+		ImGui::DockBuilderDockWindow("Trail View", trail);
+		// The panels Learn hides, where they'd come back if opened.
+		for (const char* window : { "Path Inspector", "Raytracer Settings", "Scene Hierarchy", "Inspector",
+			"Content Browser", "Console", "Animation" })
+			ImGui::DockBuilderDockWindow(window, below);
+		ImGui::DockBuilderFinish(dockspace);
 	}
 
 	void EditorApp::save_current_layout() {
-		m_PendingLayoutSave = (m_SceneState == SceneState::Render)
-			? "root://layout_render.ini" : "root://layout_edit.ini";
+		m_PendingLayoutSave = std::string("root://") + layout_file(layout_family());
 	}
 
 	void EditorApp::reset_layout_to_default() {
-		bool render = (m_SceneState == SceneState::Render);
-		(render ? m_LayoutMemRender : m_LayoutMemEdit).clear(); // drop the session stash
-		m_PendingLayoutLoad = render
-			? "root://assets/layouts/layout_render.ini" : "root://assets/layouts/layout_edit.ini";
+		const LayoutFamily family = layout_family();
+		layout_stash(family).clear(); // drop the session stash
+		const std::string shipped = std::string("root://assets/layouts/") + layout_file(family);
+		if (family == LayoutFamily::Learn && !std::filesystem::exists(raytrail::vfs::resolve(shipped))) m_BuildLearnLayout = true;
+		else m_PendingLayoutLoad = shipped;
 	}
 
 	// Exports the current arrangement as the app's shipped default (used by
@@ -1114,8 +1250,9 @@ namespace editor {
 		std::error_code ec;
 		std::filesystem::create_directories(dir, ec);
 
-		bool render = (m_SceneState == SceneState::Render);
-		std::filesystem::path file = dir / (render ? "layout_render.ini" : "layout_edit.ini");
+		const LayoutFamily family = layout_family();
+		const char* name = family == LayoutFamily::Learn ? "Learn" : family == LayoutFamily::Render ? "Render" : "Edit";
+		std::filesystem::path file = dir / layout_file(family);
 		ImGui::SaveIniSettingsToDisk(file.string().c_str());
 
 		// Ship the panel-visibility defaults along with the dock layout.
@@ -1126,17 +1263,18 @@ namespace editor {
 				{"browser", p.browser}, {"console", p.console},
 				{"animation", p.animation}, {"raytracer_settings", p.raytracer_settings},
 				{"path_inspector", p.path_inspector}, {"trail_view", p.trail_view},
-				{"camera_preview", p.camera_preview}, {"learn", p.learn}
+				{"camera_preview", p.camera_preview}
 			};
 			};
 		pj["panels_edit"] = write_panels(m_PanelsEdit);
 		pj["panels_render"] = write_panels(m_PanelsRender);
+		pj["panels_learn"] = write_panels(m_PanelsLearn);
 		std::ofstream ofs(dir / "default_panels.json");
 		if (ofs) ofs << pj.dump(4);
 
-		raytrail::logger::info("Saved shipped default (" + std::string(render ? "Render" : "Edit") + ") to: " + file.string());
+		raytrail::logger::info("Saved shipped default (" + std::string(name) + ") to: " + file.string());
 		raytrail::logger::info("To ship it with the app, copy assets/layouts/ into editor/assets/ in the repo.");
-		ui::toast(ui::ToastKind::Success, std::string("Saved as the default ") + (render ? "Render" : "Edit") + " layout");
+		ui::toast(ui::ToastKind::Success, std::string("Saved as the default ") + name + " layout");
 	}
 
 	void EditorApp::apply_frame_pacing() {
@@ -1223,11 +1361,25 @@ namespace editor {
 			m_ShowNewSceneModal = true;
 			snprintf(m_NewSceneInput, sizeof(m_NewSceneInput), "%s", "my_new_scene");
 			break;
+		// The answer comes in the middle of a frame that has drawn the scene: what
+		// changes it waits for the next one (see m_NextFrame).
 		case PendingAction::OpenScene:
-			open_scene(m_PendingScenePath);
+			next_frame([this, path = m_PendingScenePath] { open_scene(path); });
 			break;
 		case PendingAction::StartLesson:
-			begin_lesson(m_PendingLesson);
+			next_frame([this, lesson = m_PendingLesson, step = m_PendingLessonStep] { begin_lesson(lesson, step); });
+			break;
+		case PendingAction::CloseProject:
+			next_frame([this] { close_project(); });
+			break;
+		case PendingAction::OpenProject:
+			next_frame([this, path = m_PendingProjectPath] { load_project(path); });
+			break;
+		case PendingAction::NewProject:
+			next_frame([this] {
+				close_project();
+				m_HubPanel.show_new_project();
+				});
 			break;
 		default:
 			break;
@@ -1243,7 +1395,9 @@ namespace editor {
 				: m_LearnPanel.taking() ? "Lesson: " + m_LearnPanel.lessons()[m_LearnPanel.lesson()].title : "Untitled";
 			if (auto pos = scene.find_last_of('/'); pos != std::string::npos) scene = scene.substr(pos + 1);
 			if (m_SceneDirty) scene += " *";
-			title = scene + "  -  " + m_ProjectPath.filename().string() + "  -  Raytrail";
+			const std::string project = m_ProjectPath == learn_workspace_path() ? "Learn workspace" : m_ProjectPath.filename().string();
+			title = scene + "  -  " + project + "  -  Raytrail";
+			if (m_Workspace == Workspace::Learn)         title += "  [Learn]";
 			if (m_SceneState == SceneState::Play)        title += "  [Playing]";
 			else if (m_SceneState == SceneState::Render) title += "  [Rendering]";
 		}
@@ -1328,10 +1482,10 @@ namespace editor {
 	}
 
 	void EditorApp::on_stop() {
-		SceneState prev = m_SceneState;
+		const LayoutFamily from = layout_family();
 		m_SceneState = SceneState::Edit;
 		apply_frame_pacing();
-		switch_mode_layout(prev, SceneState::Edit); // no-op when stopping Play
+		switch_layout(from); // nothing to swap: Play shares Edit's layout
 		raytrail::logger::info("Mode set to: EDIT");
 		raytrail::set_playing(false);
 		raytrail::get_event_bus().publish<raytrail::events::PlayStateChangedEvent>(false);
@@ -1533,10 +1687,10 @@ namespace editor {
 						p.path_inspector = pj.value("path_inspector", p.path_inspector);
 						p.trail_view = pj.value("trail_view", p.trail_view);
 						p.camera_preview = pj.value("camera_preview", p.camera_preview);
-						p.learn = pj.value("learn", p.learn);
 						};
 					if (dj.contains("panels_edit"))   read_defaults(m_PanelsEdit, dj["panels_edit"]);
 					if (dj.contains("panels_render")) read_defaults(m_PanelsRender, dj["panels_render"]);
+					if (dj.contains("panels_learn"))  read_defaults(m_PanelsLearn, dj["panels_learn"]);
 				} catch (...) {}
 			}
 		}
@@ -1568,10 +1722,27 @@ namespace editor {
 					p.path_inspector = pj.value("path_inspector", p.path_inspector);
 					p.trail_view = pj.value("trail_view", p.trail_view);
 					p.camera_preview = pj.value("camera_preview", p.camera_preview);
-					p.learn = pj.value("learn", p.learn);
 					};
 				if (j.contains("panels_edit"))   read_panels(m_PanelsEdit, j["panels_edit"]);
 				if (j.contains("panels_render")) read_panels(m_PanelsRender, j["panels_render"]);
+				if (j.contains("panels_learn"))  read_panels(m_PanelsLearn, j["panels_learn"]);
+
+				// How far each lesson was taken, and the one taken last.
+				if (j.contains("learn") && j["learn"].is_object()) {
+					const auto& lj = j["learn"];
+					m_LearnPanel.last = lj.value("last", std::string());
+					if (lj.contains("lessons") && lj["lessons"].is_object()) {
+						for (const auto& [id, p] : lj["lessons"].items()) {
+							if (!p.is_object()) continue;
+							LearnPanel::Progress progress;
+							progress.step = std::max(0, p.value("step", 0));
+							progress.done = p.value("done", false);
+							m_LearnPanel.progress[id] = progress;
+						}
+					}
+				}
+				// The hub opens on the side it was left on.
+				if (j.contains("hub_tab")) m_HubPanel.set_learn_tab(j.value("hub_tab", std::string()) == "learn");
 			} catch (...) {}
 		}
 
@@ -1597,11 +1768,18 @@ namespace editor {
 				{"browser", p.browser}, {"console", p.console},
 				{"animation", p.animation}, {"raytracer_settings", p.raytracer_settings},
 				{"path_inspector", p.path_inspector}, {"trail_view", p.trail_view},
-				{"camera_preview", p.camera_preview}, {"learn", p.learn}
+				{"camera_preview", p.camera_preview}
 			};
 			};
 		j["panels_edit"] = write_panels(m_PanelsEdit);
 		j["panels_render"] = write_panels(m_PanelsRender);
+		j["panels_learn"] = write_panels(m_PanelsLearn);
+		{
+			nlohmann::json lessons = nlohmann::json::object();
+			for (const auto& [id, p] : m_LearnPanel.progress) lessons[id] = { {"step", p.step}, {"done", p.done} };
+			j["learn"] = { {"last", m_LearnPanel.last}, {"lessons", lessons} };
+		}
+		j["hub_tab"] = m_HubPanel.learn_tab() ? "learn" : "create";
 		if (m_Window.width > 0) {
 			nlohmann::json window = { {"width", m_Window.width}, {"height", m_Window.height}, {"maximized", m_Window.maximized} };
 			if (m_Window.position) {
@@ -1658,6 +1836,38 @@ namespace editor {
 				const bool can_save = m_SceneState != SceneState::Play; // see save_scene
 				if (ImGui::MenuItemEx("Save Scene", ICON_FA_FLOPPY_DISK, "Ctrl+S", false, can_save)) save_scene();
 				if (ImGui::MenuItemEx("Save Scene As...", ICON_FA_FILE_PEN, "Ctrl+Shift+S", false, can_save)) open_save_as_modal();
+
+				// Projects: another one, or back to the hub.
+				ImGui::Separator();
+				if (ImGui::MenuItemEx("New Project...", ICON_FA_FOLDER_PLUS)) request_new_project();
+				if (ImGui::MenuItemEx("Open Project...", ICON_FA_FOLDER_OPEN)) {
+					const std::string from = m_ProjectPath.parent_path().generic_string();
+					std::string dir = editor::utils::select_folder_dialog("Open a project folder", from.c_str());
+					std::replace(dir.begin(), dir.end(), '\\', '/');
+					if (dir.empty()) {
+						// Cancelled.
+					} else if (!std::filesystem::exists(std::filesystem::path(dir) / "assets")) {
+						ui::toast(ui::ToastKind::Warning, "That folder doesn't look like a project (no assets/ inside).");
+					} else {
+						request_open_project(dir);
+					}
+				}
+				if (ImGui::BeginMenuEx("Open Recent", ICON_FA_CLOCK_ROTATE_LEFT)) {
+					bool any = false;
+					for (const std::string& recent : m_RecentProjects) {
+						if (std::filesystem::path(recent) == m_ProjectPath) continue;
+						std::error_code ec;
+						const bool missing = !std::filesystem::exists(recent, ec);
+						any = true;
+						const std::string name = std::filesystem::path(recent).filename().string();
+						if (ImGui::MenuItemEx(name.c_str(), missing ? ICON_FA_TRIANGLE_EXCLAMATION : ICON_FA_CUBE, nullptr, false, !missing))
+							request_open_project(recent);
+						ui::tooltip(missing ? (recent + " (not found)").c_str() : recent.c_str());
+					}
+					if (!any) ImGui::TextDisabled("(no other projects)");
+					ImGui::EndMenu();
+				}
+				if (ImGui::MenuItemEx("Close Project", ICON_FA_HOUSE)) request_close_project();
 
 				ImGui::Separator();
 				if (ImGui::MenuItemEx("Export Game...", ICON_FA_FILE_EXPORT)) {
@@ -1748,7 +1958,8 @@ namespace editor {
 				// Per-mode panel visibility — each mode remembers its own set, so
 				// Edit can stay a scene-building workspace and Render a film one.
 				ImGui::Separator();
-				ImGui::TextDisabled(m_SceneState == SceneState::Render ? "Panels (Render mode)" : "Panels (Edit mode)");
+				ImGui::TextDisabled(m_Workspace == Workspace::Learn ? "Panels (Learn)"
+					: m_SceneState == SceneState::Render ? "Panels (Render mode)" : "Panels (Edit mode)");
 				PanelSet& p = active_panels();
 				bool changed = false;
 				changed |= ImGui::MenuItem("Scene Hierarchy", nullptr, &p.hierarchy);
@@ -1757,7 +1968,6 @@ namespace editor {
 				changed |= ImGui::MenuItem("Console", nullptr, &p.console);
 				changed |= ImGui::MenuItem("Animation", nullptr, &p.animation);
 				changed |= ImGui::MenuItem("Camera Preview", nullptr, &p.camera_preview);
-				changed |= ImGui::MenuItem("Learn", nullptr, &p.learn);
 				if (m_SceneState == SceneState::Render) {
 					changed |= ImGui::MenuItem("Raytracer Settings", nullptr, &p.raytracer_settings);
 					changed |= ImGui::MenuItem("Path Inspector", nullptr, &p.path_inspector);
@@ -1770,17 +1980,52 @@ namespace editor {
 
 			// --- Help Menu ---
 			if (ImGui::BeginMenu("Help")) {
-				if (ImGui::MenuItemEx("Lessons", ICON_FA_GRADUATION_CAP)) {
-					active_panels().learn = true;
-					m_FocusWindow = "Learn";
-					save_engine_config();
-				}
-				if (ImGui::MenuItemEx("Lesson Page Prototype", ICON_FA_FLASK, nullptr, m_ShowLessonPrototype))
-					m_ShowLessonPrototype = !m_ShowLessonPrototype;
+				if (ImGui::MenuItemEx("Lessons", ICON_FA_GRADUATION_CAP, nullptr, m_Workspace == Workspace::Learn))
+					next_frame([this] { enter_learn(); });
 				if (ImGui::MenuItemEx("Controls", ICON_FA_KEYBOARD, nullptr, m_ShowControlsWindow)) m_ShowControlsWindow = !m_ShowControlsWindow;
 				ImGui::Separator();
 				if (ImGui::MenuItemEx("About Raytrail", ICON_FA_CIRCLE_INFO)) m_ShowAboutModal = true;
 				ImGui::EndMenu();
+			}
+
+			// --- Learn | Create, in the middle of the bar ---
+			{
+				using namespace ui;
+				const ImGuiStyle& style = ImGui::GetStyle();
+				const struct { const char* label; Workspace workspace; const char* tip; } segments[] = {
+					{ ICON_FA_GRADUATION_CAP "  Learn", Workspace::Learn, "The course: lessons with figures that move, beside the scene" },
+					{ ICON_FA_CUBE "  Create", Workspace::Create, "The editor: build, light, render and animate scenes of your own" },
+				};
+				float widths[2];
+				float total = 0.0f;
+				for (int i = 0; i < 2; ++i) total += widths[i] = ImGui::CalcTextSize(segments[i].label).x + style.FramePadding.x * 4.0f;
+				const float bar_h = ImGui::GetWindowHeight();
+				const float x = std::max(ImGui::GetCursorPosX() + 24.0f, (ImGui::GetWindowWidth() - total) * 0.5f);
+				ImGui::SetCursorPosX(x);
+				ImDrawList* dl = ImGui::GetWindowDrawList();
+				const ImVec2 origin(ImGui::GetWindowPos().x + x, ImGui::GetWindowPos().y);
+				const float inset = 2.0f;
+				dl->AddRectFilled(ImVec2(origin.x, origin.y + inset), ImVec2(origin.x + total, origin.y + bar_h - inset),
+					ImGui::GetColorU32(col::field), (bar_h - 2.0f * inset) * 0.5f);
+				float at = origin.x;
+				for (int i = 0; i < 2; ++i) {
+					const bool on = m_Workspace == segments[i].workspace;
+					ImGui::SetCursorScreenPos(ImVec2(at, origin.y));
+					const bool clicked = ImGui::InvisibleButton(segments[i].label, ImVec2(widths[i], bar_h));
+					const bool hovered = ImGui::IsItemHovered();
+					const ImVec2 a(at + inset, origin.y + inset), b(at + widths[i] - inset, origin.y + bar_h - inset);
+					if (on) dl->AddRectFilled(a, b, ImGui::GetColorU32(col::accent), (b.y - a.y) * 0.5f);
+					else if (hovered) dl->AddRectFilled(a, b, ImGui::GetColorU32(col::field_hover), (b.y - a.y) * 0.5f);
+					const ImVec2 ts = ImGui::CalcTextSize(segments[i].label);
+					dl->AddText(ImVec2(at + (widths[i] - ts.x) * 0.5f, origin.y + (bar_h - ts.y) * 0.5f),
+						ImGui::GetColorU32(on ? col::text : hovered ? col::text : col::text_dim), segments[i].label);
+					tooltip(segments[i].tip);
+					if (clicked && !on) {
+						if (segments[i].workspace == Workspace::Learn) next_frame([this] { enter_learn(); });
+						else next_frame([this] { leave_learn(false); });
+					}
+					at += widths[i];
+				}
 			}
 
 			ImGui::EndMainMenuBar();
@@ -1792,9 +2037,10 @@ namespace editor {
 	// ====================================================================
 
 	void EditorApp::enter_render_mode() {
+		const LayoutFamily from = layout_family();
 		m_SceneState = SceneState::Render;
 		apply_frame_pacing(); // uncap: every frame is a raytrace sample
-		switch_mode_layout(SceneState::Edit, SceneState::Render);
+		switch_layout(from);
 
 		// Size the path tracer to the viewport (with a fallback for the first
 		// frames, before the viewport has a size).
@@ -1812,12 +2058,13 @@ namespace editor {
 	}
 
 	void EditorApp::exit_render_mode() {
+		const LayoutFamily from = layout_family();
 		m_PathInspectorPanel.clear();
 		m_PendingTracerFrames = 0;
 		m_Raytracer.on_stop();           // free the VRAM and vectors
 		m_SceneState = SceneState::Edit;
 		apply_frame_pacing();            // re-cap to the monitor refresh
-		switch_mode_layout(SceneState::Render, SceneState::Edit);
+		switch_layout(from);
 	}
 
 	// ====================================================================

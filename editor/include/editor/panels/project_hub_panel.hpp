@@ -20,13 +20,24 @@ namespace editor {
 		// Folder new projects are created in (remembered by the editor config).
 		void set_project_location(const std::string& location);
 
+		// Which side the hub shows: Learn (the course) or Create (projects).
+		bool learn_tab() const { return m_LearnTab; }
+		void set_learn_tab(bool learn) { m_LearnTab = learn; }
+		// Create's side, its name field ready to type in (File > New Project...).
+		void show_new_project();
+
 		// Callbacks back to the Editor App
 		std::function<void(const std::filesystem::path&)> on_project_open;
 		std::function<void(const std::filesystem::path&)> on_project_create;
 		// A recent entry pointed at a folder that no longer exists — drop it.
 		std::function<void(const std::string&)> on_recent_remove;
+		// The Learn side's contents (the course's map), and a side chosen.
+		std::function<void()> draw_learn;
+		std::function<void()> on_tab_changed;
 
 	private:
+		// Learn and Create, two cards to choose between.
+		void draw_tabs();
 		void draw_new_project();
 		void draw_recent_projects();
 		// Folder picker for the new-project location; returns "" if cancelled.
@@ -39,6 +50,8 @@ namespace editor {
 		char m_ProjectLocation[512] = "";
 		std::vector<std::string> m_RecentProjects;
 		std::string m_Error; // shown under the buttons; empty = no error
+		bool m_LearnTab = true;
+		bool m_FocusName = false; // the name field takes the keyboard next frame
 
 		Texture2D m_Background{};
 		Texture2D m_Logo{};

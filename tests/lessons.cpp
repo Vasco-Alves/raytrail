@@ -1,12 +1,13 @@
-// Headless tests for the lessons (editor/core/lessons.hpp). Every lesson shipped in
-// editor/assets/lessons reads without an error, its scene opens, its first step sets
+// Headless tests for the lessons (editor/learn/lessons.hpp). The course shipped in
+// editor/assets/lessons loads without an error, every lesson in it: it reads, has a
+// summary for the course's map, its scene opens, its first step sets
 // the camera, the pixel each step inspects is on the image (at three shapes of it),
 // in front of the camera, and its camera ray lands on something, and the camera's
 // ray to each point a step inspects reaches that point. The steps' setups add up,
 // so a step is the same however it is reached. And the format's mistakes are
-// caught, each named with where it is.
+// caught, each named with where it is: a lesson's, a figure's and the course's.
 
-#include "editor/core/lessons.hpp"
+#include "editor/learn/lessons.hpp"
 #include "editor/panels/path_view.hpp" // PathProjector
 
 #include <nlohmann/json.hpp>
@@ -19,6 +20,8 @@
 #include <raymath.h>
 
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -49,6 +52,18 @@ namespace {
 		const std::string text = R"({ "title": "T", "scene": "s.json", "steps": [ { "title": "A", "text": "x" },
 			{ "title": "B", "text": "y", "setup": )" + setup + " } ] }";
 		return error_of(text.c_str());
+	}
+
+	// The error of a lesson whose second step has this figure.
+	std::string figure_error(const std::string& figure) {
+		const std::string text = R"({ "title": "T", "scene": "s.json", "steps": [ { "title": "A", "text": "x" },
+			{ "title": "B", "text": "y", "figure": )" + figure + " } ] }";
+		return error_of(text.c_str());
+	}
+
+	void write_file(const std::filesystem::path& path, const char* text) {
+		std::ofstream out(path, std::ios::binary);
+		out << text;
 	}
 
 	void test_format() {
@@ -96,6 +111,94 @@ namespace {
 			"an unknown key of the lesson is named");
 	}
 
+	void test_figures() {
+		std::string error;
+		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "scene": "s.json", "steps": [
+			{ "title": "A", "text": "x", "figure": { "kind": "ray_sphere", "show": [ "point", "hits" ] } },
+			{ "title": "B", "text": "y", "figure": { "kind": "ray_sphere" } },
+			{ "title": "C", "text": "z" }
+		] })"), error);
+		check(lesson.has_value(), "steps with figures parse " + error);
+		if (lesson) {
+			const auto& f = lesson->steps[0].figure;
+			check(f && f->kind == Figure::Kind::RaySphere && f->shows("point") && f->shows("hits") && !f->shows("sphere"),
+				"a figure is of its kind, and shows the parts it names");
+			check(lesson->steps[1].figure && lesson->steps[1].figure->show.empty(), "a figure may show no parts besides its own");
+			check(!lesson->steps[2].figure, "a step without a figure has none");
+		}
+
+		const struct {
+			const char* figure;
+			std::vector<const char*> says;
+		} mistakes[] = {
+			{ R"({ "kind": "ray_cone" })", { "step 2", "\"figure\"", "\"ray_cone\"", "\"ray_sphere\"" } },
+			{ R"({ "show": [ "point" ] })", { "\"figure\"", "\"kind\"" } },
+			{ R"({ "kind": "ray_sphere", "show": [ "spheres" ] })", { "\"spheres\"", "\"sphere\"", "\"hits\"" } },
+			{ R"({ "kind": "ray_sphere", "show": "point" })", { "\"show\"", "list" } },
+			{ R"({ "kind": "ray_sphere", "parts": [] })", { "\"figure\"", "\"parts\"" } },
+			{ R"("ray_sphere")", { "\"figure\"", "object" } },
+		};
+		for (const auto& m : mistakes) {
+			const std::string e = figure_error(m.figure);
+			bool named = !e.empty();
+			for (const char* part : m.says) named = named && contains(e, part);
+			check(named, std::string("a figure's mistake is caught and named: ") + m.figure + " -> " + e);
+		}
+	}
+
+	// A course written to a folder of its own: what loads, and what is said about
+	// what doesn't.
+	void test_course_format() {
+		namespace fs = std::filesystem;
+		const fs::path dir = fs::temp_directory_path() / "raytrail_lessons_test";
+		std::error_code ec;
+		fs::remove_all(dir, ec);
+		fs::create_directories(dir / "scenes", ec);
+		write_file(dir / "scenes" / "s.json", R"({ "version": 1, "entities": [] })");
+		const char* lesson = R"({ "title": "T", "scene": "scenes/s.json", "steps": [ { "title": "A", "text": "x" } ] })";
+		write_file(dir / "a.json", lesson);
+		write_file(dir / "b.json", lesson);
+
+		const auto load = [&](const char* course, std::vector<std::string>& errors) {
+			write_file(dir / "course.json", course);
+			errors.clear();
+			return load_course(dir, errors);
+		};
+		const auto said = [](const std::vector<std::string>& errors, std::initializer_list<const char*> parts) {
+			for (const std::string& e : errors) {
+				bool all = true;
+				for (const char* p : parts) all = all && contains(e, p);
+				if (all) return true;
+			}
+			return false;
+		};
+
+		std::vector<std::string> errors;
+		Course course = load(R"({ "parts": [ { "title": "P", "summary": "S", "lessons": [ "a.json", "missing.json" ] } ] })", errors);
+		check(course.parts.size() == 1 && course.parts[0].lessons.size() == 1 && course.lessons.size() == 1 &&
+			course.lessons[0].id == "a" && course.parts[0].summary == "S", "a course's part holds the lessons that load, in order");
+		check(said(errors, { "missing.json", "isn't there" }), "a lesson listed but missing is named");
+		check(said(errors, { "b.json", "course.json" }), "a lesson file the course doesn't list is named");
+
+		course = load(R"({ "parts": [ { "title": "P", "lessons": [ "a.json" ] }, { "title": "Q", "lessons": [ "b.json" ] } ] })", errors);
+		check(errors.empty() && course.parts.size() == 2 && course.parts[1].lessons.size() == 1 && course.parts[1].lessons[0] == 1 &&
+			course.lessons[1].id == "b", "a course of two parts, every lesson in it, loads without a word");
+
+		course = load(R"({ "parts": [ { "title": "P", "lessons": [ "a.json", "a.json" ] } ] })", errors);
+		check(course.parts.empty() && said(errors, { "part 1", "\"a.json\"", "twice" }), "a lesson in the course twice is named");
+		load(R"({ "parts": [ { "title": "P", "lesons": [ "a.json" ] } ] })", errors);
+		check(said(errors, { "part 1", "\"lesons\"" }), "an unknown key of a part is named");
+		load(R"({ "parts": [ { "lessons": [ "a.json" ] } ] })", errors);
+		check(said(errors, { "part 1", "\"title\"" }), "a part needs a title");
+		load(R"({ "chapters": [] })", errors);
+		check(said(errors, { "course.json", "\"chapters\"" }), "an unknown key of the course is named");
+		fs::remove(dir / "course.json", ec);
+		errors.clear();
+		load_course(dir, errors);
+		check(said(errors, { "course.json", "isn't" }), "a folder without course.json says so");
+		fs::remove_all(dir, ec);
+	}
+
 	void test_setups_add_up() {
 		std::string error;
 		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "scene": "s.json", "steps": [
@@ -128,9 +231,16 @@ namespace {
 		using raytrail::components::TransformComponent;
 
 		std::vector<std::string> errors;
-		const std::vector<Lesson> lessons = load_dir(RAYTRAIL_LESSONS_DIR, errors);
-		for (const std::string& e : errors) check(false, "a lesson loads: " + e);
+		const Course course = load_course(RAYTRAIL_LESSONS_DIR, errors);
+		const std::vector<Lesson>& lessons = course.lessons;
+		for (const std::string& e : errors) check(false, "the course loads: " + e);
 		check(lessons.size() >= 2, "the lessons shipped load: " + std::to_string(lessons.size()));
+		bool parts_full = !course.parts.empty();
+		for (const Part& part : course.parts) parts_full = parts_full && !part.lessons.empty() && !part.summary.empty();
+		check(parts_full, "every part of the course has lessons, and a summary for the map");
+		bool summaries = true;
+		for (const Lesson& lesson : lessons) summaries = summaries && !lesson.summary.empty();
+		check(summaries, "every lesson has a summary, for the map");
 
 		struct Size {
 			int w, h;
@@ -196,7 +306,9 @@ namespace {
 
 int main() {
 	test_format();
+	test_figures();
 	test_setups_add_up();
+	test_course_format();
 	test_shipped_lessons();
 	std::printf("\n%s (%d failed)\n", g_failures == 0 ? "lessons: all passed" : "lessons: FAILED", g_failures);
 	return g_failures == 0 ? 0 : 1;

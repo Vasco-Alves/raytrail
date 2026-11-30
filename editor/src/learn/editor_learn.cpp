@@ -1,7 +1,9 @@
-// The lessons (the Learn panel, core/lessons.hpp): starting one, setting the lab
-// up as each of its steps begins, and putting things back when it ends.
+// Learn mode (the Learn page, learn/learn_panel.hpp; the lessons, learn/lessons.hpp):
+// going into it and out of it, the Learn workspace, starting a lesson, setting the
+// lab up as each of its steps begins, and ending it.
 
 #include "editor/core/editor_app.hpp"
+#include "editor/ui/toast.hpp"
 
 #include <raymath.h>
 #include <raytrail/core/engine.hpp>
@@ -10,6 +12,7 @@
 #include <raytrail/systems/transform_system.hpp>
 
 #include <cmath>
+#include <system_error>
 #include <utility>
 
 namespace editor {
@@ -47,8 +50,6 @@ namespace editor {
 		lab.camera_transform = m_EditorCameraTransform;
 		lab.camera = m_EditorCamera;
 		lab.orbit_target = m_OrbitTarget;
-		lab.path_inspector = m_PanelsRender.path_inspector;
-		lab.trail_view = m_PanelsRender.trail_view;
 		lab.path_samples_shown = m_PathInspectorPanel.show_samples();
 		lab.path_sample_count = m_PathInspectorPanel.sample_count();
 		return lab;
@@ -72,36 +73,102 @@ namespace editor {
 		m_EditorCameraTransform = lab.camera_transform;
 		m_EditorCamera = lab.camera;
 		m_OrbitTarget = lab.orbit_target;
-		m_PanelsRender.path_inspector = lab.path_inspector;
-		m_PanelsRender.trail_view = lab.trail_view;
 		m_PathInspectorPanel.set_show_samples(lab.path_samples_shown);
 		m_PathInspectorPanel.set_sample_count(lab.path_sample_count);
 		set_tracer(lab.view, lab.techniques, lab.compare);
 		if (m_SceneState == SceneState::Render) rt.reset_accumulation();
 	}
 
-	void EditorApp::start_lesson(int lesson) {
+	// ====================================================================
+	// INTO LEARN AND OUT OF IT
+	// ====================================================================
+
+	void EditorApp::enter_learn() {
+		if (!m_IsProjectLoaded || m_Workspace == Workspace::Learn) return;
+		if (m_SceneState == SceneState::Play) on_stop();
+		end_fly();
+		// What Create has, to come back when Learn is left.
+		m_CreateState.lab = capture_lab();
+		m_CreateState.scene = m_CurrentScenePath;
+		const LayoutFamily from = layout_family();
+		m_Workspace = Workspace::Learn;
+		switch_layout(from);
+	}
+
+	void EditorApp::leave_learn(bool keep_scene) {
+		if (m_Workspace != Workspace::Learn) return;
+		if (m_SceneState == SceneState::Play) on_stop();
+		end_fly();
+		if (m_LearnPanel.taking()) m_LearnPanel.end();
+		const LayoutFamily from = layout_family();
+		m_Workspace = Workspace::Create;
+		switch_layout(from);
+		const CreateState create = std::move(m_CreateState);
+		m_CreateState = {};
+
+		if (keep_scene) {
+			// The scene, the camera and the tracer stay as the lesson left them, and
+			// so do the Path Inspector and the Trail View, in Create's Render panels.
+			m_PanelsRender.path_inspector = m_PanelsLearn.path_inspector;
+			m_PanelsRender.trail_view = m_PanelsLearn.trail_view;
+			ui::toast(ui::ToastKind::Info, m_CurrentScenePath.empty()
+				? "The lesson's scene is yours now: Save (Ctrl+S) keeps it in this project."
+				: "The scene is in Create now.");
+			save_engine_config();
+			return;
+		}
+		m_PathInspectorPanel.clear();
+		restore_lab(create.lab);
+		// Create's scene, if a lesson took its place (asking first if the lesson's
+		// was changed). An untitled one was asked about when the lesson began.
+		if (!create.scene.empty() && create.scene != m_CurrentScenePath) request_open_scene(create.scene);
+	}
+
+	std::filesystem::path EditorApp::learn_workspace_path() const {
+		return std::filesystem::path(GetApplicationDirectory()) / "learn_workspace";
+	}
+
+	void EditorApp::open_learn_workspace(int lesson, int step) {
+		const std::filesystem::path path = learn_workspace_path();
+		std::error_code ec;
+		if (!std::filesystem::exists(path / "assets", ec)) {
+			std::filesystem::create_directories(path, ec);
+			if (ec) {
+				raytrail::logger::error("Could not make the Learn workspace, " + path.generic_string() + ": " + ec.message());
+				return;
+			}
+			create_project(path, false); // seeded with the demo, as a new project is
+		} else {
+			load_project(path, false);
+		}
+		if (!m_IsProjectLoaded) return;
+		enter_learn();
+		if (lesson >= 0) start_lesson(lesson, step);
+	}
+
+	// ====================================================================
+	// LESSONS
+	// ====================================================================
+
+	void EditorApp::start_lesson(int lesson, int step) {
 		if (lesson < 0 || lesson >= static_cast<int>(m_LearnPanel.lessons().size())) return;
+		if (m_Workspace != Workspace::Learn) enter_learn();
 		// Play runs on a copy of the scene that Stop puts back: stop first, as any
 		// change of scene does.
 		if (m_SceneState == SceneState::Play) on_stop();
 		if (m_SceneDirty) {
 			m_PendingAction = PendingAction::StartLesson;
 			m_PendingLesson = lesson;
+			m_PendingLessonStep = step;
 			m_ShowUnsavedModal = true;
 			return;
 		}
-		begin_lesson(lesson);
+		begin_lesson(lesson, step);
 	}
 
-	void EditorApp::begin_lesson(int lesson) {
+	void EditorApp::begin_lesson(int lesson, int step) {
 		if (lesson < 0 || lesson >= static_cast<int>(m_LearnPanel.lessons().size())) return;
 		const lessons::Lesson& l = m_LearnPanel.lessons()[lesson];
-		// What the lesson changes, to put back when it ends.
-		if (!m_LearnPanel.taking()) {
-			m_LessonRun.lab = capture_lab();
-			m_LessonRun.return_scene = m_CurrentScenePath;
-		}
 		if (m_SceneState == SceneState::Play) on_stop();
 		if (m_SceneState == SceneState::Render) exit_render_mode();
 
@@ -116,8 +183,9 @@ namespace editor {
 		// Its shapes where they belong now, not on the next frame: the first step
 		// may start the path tracer at once, which builds its scene from them.
 		raytrail::systems::transform_update(raytrail::get_registry());
-		m_LearnPanel.begin(lesson);
-		apply_lesson_setup(lessons::setup_at(l, 0));
+		m_PathInspectorPanel.clear();
+		m_LearnPanel.begin(lesson, step);
+		apply_lesson_setup(lessons::setup_at(l, m_LearnPanel.step()));
 	}
 
 	void EditorApp::go_to_lesson_step(int step) {
@@ -155,8 +223,8 @@ namespace editor {
 		if (s.bvh) techniques.bvh = *s.bvh;
 		set_tracer(s.view.value_or(rt.debug_view), techniques, s.compare.value_or(rt.compare));
 
-		// The Path Inspector's pixel, and the Trail View (Render mode).
-		if (s.trail_view) m_PanelsRender.trail_view = *s.trail_view;
+		// The Path Inspector's pixel, and the Trail View (Render mode), in Learn's panels.
+		if (s.trail_view) m_PanelsLearn.trail_view = *s.trail_view;
 		if (s.path_samples) {
 			m_PathInspectorPanel.set_show_samples(*s.path_samples > 0);
 			if (*s.path_samples > 0) m_PathInspectorPanel.set_sample_count(*s.path_samples);
@@ -166,7 +234,7 @@ namespace editor {
 			if (s.inspect->kind == Kind::None) {
 				m_PathInspectorPanel.clear();
 			} else {
-				m_PanelsRender.path_inspector = true;
+				m_PanelsLearn.path_inspector = true;
 				// In front of the tabs docked with it: the step talks about what it shows.
 				m_FocusWindow = "Path Inspector";
 				if (s.inspect->kind == Kind::Pixel) m_PathInspectorPanel.inspect_world(s.inspect->at);
@@ -181,15 +249,10 @@ namespace editor {
 		if (m_SceneState == SceneState::Render) rt.reset_accumulation();
 	}
 
-	void EditorApp::end_lesson(bool reopen) {
+	void EditorApp::end_lesson() {
 		if (!m_LearnPanel.taking()) return;
 		m_LearnPanel.end();
-		const LessonRun run = std::move(m_LessonRun);
-		m_LessonRun = {};
 		m_PathInspectorPanel.clear();
-		restore_lab(run.lab);
-		// The scene open before it (asking first if the lesson's scene was changed).
-		if (reopen && !run.return_scene.empty()) request_open_scene(run.return_scene);
 	}
 
 } // namespace editor

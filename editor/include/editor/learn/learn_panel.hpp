@@ -1,0 +1,87 @@
+#pragma once
+
+#include "editor/learn/figures.hpp"
+#include "editor/learn/lessons.hpp"
+
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace editor {
+
+	// The Learn page, Learn mode's own panel: the course's map (its parts and their
+	// lessons, and how far each was taken), and the lesson being taken a step at a
+	// time: the step's figure and text, what to try, and the way through. The page
+	// only shows them; the editor runs the lesson (its scene, each step's setup)
+	// when the page asks, and tells it where the lesson is.
+	class LearnPanel {
+	public:
+		// Loads the course in `dir` (learn/lessons.hpp); what doesn't load is logged.
+		void load(const std::filesystem::path& dir);
+		const lessons::Course& course() const { return m_Course; }
+		const std::vector<lessons::Lesson>& lessons() const { return m_Course.lessons; }
+
+		// How far each lesson was taken, by its id: the furthest step reached, and
+		// whether it was finished. The editor keeps it in its config.
+		struct Progress {
+			int step = 0;
+			bool done = false;
+		};
+		std::map<std::string, Progress> progress;
+		std::string last; // the lesson last taken, by its id: Continue goes on with it
+
+		// What the page asks of the editor: start a lesson at a step (which may wait
+		// for the unsaved-changes question), go to a step of the lesson being taken,
+		// end it (back to the course's map), carry its scene over to Create; and keep
+		// the progress, which changed.
+		std::function<void(int lesson, int step)> on_start;
+		std::function<void(int step)> on_step;
+		std::function<void()> on_end;
+		std::function<void()> on_open_in_create;
+		std::function<void()> on_progress;
+
+		// The editor started `lesson` at `step`; or it ended.
+		void begin(int lesson, int step);
+		void end();
+		bool taking() const { return m_Lesson >= 0; }
+		int lesson() const { return m_Lesson; }
+		int step() const { return m_Step; }
+
+		// The page: Learn mode's "Learn" window.
+		void on_imgui_render();
+		// The course's map, at the cursor (the hub shows it too): where to go on, and
+		// each part with its lessons, a click away.
+		void draw_course();
+
+		// The lesson to go on with and the step to go on at: the last one taken, unless
+		// it was finished, then the next one not finished. {-1, 0} when all are.
+		std::pair<int, int> next() const;
+		// How many lessons were finished.
+		int finished() const;
+
+	private:
+		void draw_lesson();
+		void draw_dots(int count);
+		// A step's words, faded to `alpha` and shifted `shift` pixels sideways.
+		void draw_page(int step, float alpha, float shift, float width);
+		void go(int step);
+		// The lesson being taken reached `step` (`done`: it was finished): the progress.
+		void reached(int step, bool done);
+		// The part `lesson` is in, and its place there (from 0).
+		std::pair<int, int> place(int lesson) const;
+
+		lessons::Course m_Course;
+		int m_Lesson = -1;
+		int m_Step = 0;
+		int m_From = 0;            // the step whose page is leaving
+		float m_Transition = 1.0f; // from m_From's page (0) to m_Step's (1)
+		std::vector<float> m_Dots; // each step's dot, its size eased
+		bool m_Reveal = false;     // just begun: bring the page forward
+		bool m_ScrollTop = false;  // a step just shown: its words from the top
+		FigureView m_Figure;
+	};
+
+} // namespace editor

@@ -1,4 +1,4 @@
-#include "editor/core/lessons.hpp"
+#include "editor/learn/lessons.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -143,6 +143,54 @@ namespace editor::lessons {
 			return in;
 		}
 
+		// The figures, and the parts each can show (learn/figures.hpp draws them).
+		struct FigureKind {
+			const char* name;
+			Figure::Kind kind;
+			std::vector<const char*> parts;
+		};
+		const FigureKind kFigures[] = {
+			{ "ray_sphere", Figure::Kind::RaySphere, { "point", "sphere", "hits" } },
+		};
+
+		// "a", "a or b", "a, b or c".
+		std::string one_of(const std::vector<const char*>& names) {
+			std::string s;
+			for (size_t i = 0; i < names.size(); ++i)
+				s += (i == 0 ? "" : i + 1 == names.size() ? " or " : ", ") + in_quotes(names[i]);
+			return s;
+		}
+
+		Figure get_figure(const json& j) {
+			if (!j.is_object()) fail("\"figure\" is not an object");
+			const auto kind_it = j.find("kind");
+			if (kind_it == j.end()) fail("\"figure\" has no \"kind\"");
+			const std::string name = get_string(*kind_it, "kind");
+			const FigureKind* kind = nullptr;
+			for (const FigureKind& k : kFigures)
+				if (name == k.name) kind = &k;
+			if (!kind) {
+				std::vector<const char*> known;
+				for (const FigureKind& k : kFigures) known.push_back(k.name);
+				fail("\"figure\" is of a kind there isn't, " + in_quotes(name) + " (there is " + one_of(known) + ")");
+			}
+			Figure f;
+			f.kind = kind->kind;
+			for (const auto& [key, value] : j.items()) {
+				if (key == "kind") continue;
+				if (key != "show") fail("\"figure\" has an unknown key " + in_quotes(key));
+				if (!value.is_array()) fail("\"show\" is not a list");
+				for (const json& part : value) {
+					if (!part.is_string()) fail("\"show\" has an item that is not a string");
+					const std::string p = part.get<std::string>();
+					if (std::none_of(kind->parts.begin(), kind->parts.end(), [&](const char* n) { return p == n; }))
+						fail("\"show\" has " + in_quotes(p) + ", not a part of " + in_quotes(name) + " (it has " + one_of(kind->parts) + ")");
+					f.show.push_back(p);
+				}
+			}
+			return f;
+		}
+
 		Setup get_setup(const json& j) {
 			if (!j.is_object()) fail("it is not an object");
 			Setup s;
@@ -188,6 +236,7 @@ namespace editor::lessons {
 				if (key == "title") step.title = get_string(value, key);
 				else if (key == "text") step.text = get_paragraphs(value, key);
 				else if (key == "try") step.try_this = get_paragraphs(value, key);
+				else if (key == "figure") step.figure = get_figure(value);
 				else if (key == "setup") {
 					try {
 						step.setup = get_setup(value);
@@ -238,41 +287,122 @@ namespace editor::lessons {
 		return std::nullopt;
 	}
 
-	std::vector<Lesson> load_dir(const std::filesystem::path& dir, std::vector<std::string>& errors) {
-		namespace fs = std::filesystem;
-		std::error_code ec;
-		std::vector<fs::path> files;
-		for (const auto& entry : fs::directory_iterator(dir, ec)) {
-			if (entry.is_regular_file(ec) && entry.path().extension() == ".json") files.push_back(entry.path());
-		}
-		std::sort(files.begin(), files.end());
+	bool Figure::shows(const char* part) const {
+		return std::find(show.begin(), show.end(), part) != show.end();
+	}
 
-		std::vector<Lesson> lessons;
-		for (const fs::path& path : files) {
-			const std::string name = path.filename().string();
+	namespace {
+
+		// The lesson in `dir`/`name`, its scene resolved; or nothing, with an error naming it.
+		std::optional<Lesson> load_lesson(const std::filesystem::path& dir, const std::string& name, std::vector<std::string>& errors) {
 			json j;
 			try {
-				std::ifstream in(path);
+				std::ifstream in(dir / name);
+				if (!in) {
+					errors.push_back(name + ": it isn't there");
+					return std::nullopt;
+				}
 				in >> j;
 			} catch (const json::exception& e) {
 				errors.push_back(name + ": not valid JSON (" + e.what() + ")");
-				continue;
+				return std::nullopt;
 			}
 			std::string error;
 			std::optional<Lesson> lesson = parse(j, error);
 			if (!lesson) {
 				errors.push_back(name + ": " + error);
-				continue;
+				return std::nullopt;
 			}
 			lesson->file = name;
+			lesson->id = std::filesystem::path(name).stem().string();
 			lesson->scene_path = dir / lesson->scene;
-			if (!fs::is_regular_file(lesson->scene_path, ec)) {
+			std::error_code ec;
+			if (!std::filesystem::is_regular_file(lesson->scene_path, ec)) {
 				errors.push_back(name + ": its scene " + in_quotes(lesson->scene) + " isn't there");
-				continue;
+				return std::nullopt;
 			}
-			lessons.push_back(std::move(*lesson));
+			return lesson;
 		}
-		return lessons;
+
+		// A part of course.json: its lessons loaded into `course` as they are listed.
+		Part get_part(const json& j, const std::filesystem::path& dir, Course& course,
+			std::vector<std::string>& listed, std::vector<std::string>& errors) {
+			if (!j.is_object()) fail("it is not an object");
+			Part part;
+			bool has_lessons = false;
+			for (const auto& [key, value] : j.items()) {
+				if (key == "title") part.title = get_string(value, key);
+				else if (key == "summary") part.summary = get_string(value, key);
+				else if (key == "lessons") {
+					if (!value.is_array()) fail("\"lessons\" is not a list");
+					has_lessons = true;
+					for (const json& file : value) {
+						if (!file.is_string()) fail("\"lessons\" has an item that is not a string");
+						const std::string name = file.get<std::string>();
+						if (std::find(listed.begin(), listed.end(), name) != listed.end())
+							fail(in_quotes(name) + " is in the course twice");
+						listed.push_back(name);
+						if (std::optional<Lesson> lesson = load_lesson(dir, name, errors)) {
+							part.lessons.push_back(static_cast<int>(course.lessons.size()));
+							course.lessons.push_back(std::move(*lesson));
+						}
+					}
+				}
+				else fail("unknown key " + in_quotes(key));
+			}
+			if (part.title.empty()) fail("it has no \"title\"");
+			if (!has_lessons) fail("it has no \"lessons\"");
+			return part;
+		}
+
+	} // namespace
+
+	Course load_course(const std::filesystem::path& dir, std::vector<std::string>& errors) {
+		namespace fs = std::filesystem;
+		Course course;
+		std::vector<std::string> listed;
+		json j;
+		try {
+			std::ifstream in(dir / "course.json");
+			if (!in) {
+				errors.push_back("course.json: it isn't in " + dir.generic_string());
+				return course;
+			}
+			in >> j;
+		} catch (const json::exception& e) {
+			errors.push_back(std::string("course.json: not valid JSON (") + e.what() + ")");
+			return course;
+		}
+		try {
+			if (!j.is_object()) fail("it is not an object");
+			for (const auto& [key, value] : j.items()) {
+				if (key != "parts") fail("unknown key " + in_quotes(key));
+				if (!value.is_array()) fail("\"parts\" is not a list");
+				for (size_t i = 0; i < value.size(); ++i) {
+					try {
+						course.parts.push_back(get_part(value[i], dir, course, listed, errors));
+					} catch (const ParseError& e) {
+						fail("part " + std::to_string(i + 1) + ", " + e.message);
+					}
+				}
+			}
+			if (course.parts.empty()) fail("it has no \"parts\"");
+		} catch (const ParseError& e) {
+			errors.push_back("course.json: " + e.message);
+			return Course{};
+		}
+
+		// A lesson the course doesn't list would never be seen.
+		std::error_code ec;
+		std::vector<std::string> unlisted;
+		for (const auto& entry : fs::directory_iterator(dir, ec)) {
+			const std::string name = entry.path().filename().string();
+			if (!entry.is_regular_file(ec) || entry.path().extension() != ".json" || name == "course.json") continue;
+			if (std::find(listed.begin(), listed.end(), name) == listed.end()) unlisted.push_back(name);
+		}
+		std::sort(unlisted.begin(), unlisted.end());
+		for (const std::string& name : unlisted) errors.push_back(name + ": it isn't in course.json, so it isn't in the course");
+		return course;
 	}
 
 	Setup lesson_defaults() {

@@ -61,10 +61,10 @@ target_link_libraries(bvh_walk_test PRIVATE engine raylib Jolt)
 
 add_test(NAME bvh_walk COMMAND bvh_walk_test)
 
-# Headless tests for the lessons (editor/core/lessons.hpp): the format's parser and
+# Headless tests for the lessons (editor/learn/lessons.hpp): the format's parser and
 # its errors, steps adding up, and every lesson shipped in editor/assets/lessons:
 # it reads, its scene opens, and the pixels its steps inspect are on the image.
-add_executable(lessons_test lessons.cpp "${CMAKE_SOURCE_DIR}/editor/src/core/lessons.cpp")
+add_executable(lessons_test lessons.cpp "${CMAKE_SOURCE_DIR}/editor/src/learn/lessons.cpp")
 target_include_directories(lessons_test PRIVATE "${CMAKE_SOURCE_DIR}/editor/include")
 target_compile_definitions(lessons_test PRIVATE RAYTRAIL_LESSONS_DIR="${CMAKE_SOURCE_DIR}/editor/assets/lessons")
 target_link_libraries(lessons_test PRIVATE engine raylib Jolt)

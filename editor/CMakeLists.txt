@@ -4,15 +4,15 @@ set(EDITOR_SOURCES
     "src/main.cpp"
     "src/core/editor_app.cpp"
     "src/core/editor_offline_render.cpp"
-    "src/core/editor_lessons.cpp"
-    "src/core/lessons.cpp"
+    "src/learn/editor_learn.cpp"
+    "src/learn/figures.cpp"
+    "src/learn/learn_panel.cpp"
+    "src/learn/lessons.cpp"
     "src/panels/animation_panel.cpp"
     "src/panels/camera_preview_panel.cpp"
     "src/panels/console_panel.cpp"
     "src/panels/content_browser_panel.cpp"
     "src/panels/inspector_panel.cpp"
-    "src/panels/learn_panel.cpp"
-    "src/panels/lesson_page_prototype.cpp"
     "src/panels/path_inspector_panel.cpp"
     "src/panels/project_hub_panel.cpp"
     "src/panels/scene_hierarchy_panel.cpp"
@@ -64,8 +64,10 @@ add_custom_command(TARGET editor POST_BUILD
 
 # The lessons are edited by hand, the editor untouched: copy them on every build,
 # not only when the editor relinks, or an edited lesson would leave the old one in
-# its place.
+# its place. The folder is emptied first: a lesson renamed or taken out would stay
+# behind, outside the course.
 add_custom_target(editor_lessons ALL
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:editor>/assets/lessons"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/lessons"
     "$<TARGET_FILE_DIR:editor>/assets/lessons"

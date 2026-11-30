@@ -22,10 +22,11 @@
 #include "editor/panels/camera_preview_panel.hpp"
 #include "editor/panels/project_hub_panel.hpp"
 #include "editor/panels/animation_panel.hpp"
-#include "editor/panels/learn_panel.hpp"
-#include "editor/panels/lesson_page_prototype.hpp"
+#include "editor/learn/learn_panel.hpp"
 
 #include "editor/core/scene_animation.hpp"
+
+#include <functional>
 
 namespace editor {
 
@@ -33,6 +34,15 @@ namespace editor {
 		Edit = 0,
 		Play = 1,
 		Render = 2
+	};
+
+	// The two ways into the lab, on the same project and scene: Learn (the course,
+	// its page beside the scene) and Create (the editor, to build, render and
+	// animate scenes of your own). Each has its own layout and panels; the menu
+	// bar switches between them.
+	enum class Workspace {
+		Create = 0,
+		Learn = 1
 	};
 
 	class EditorApp : public raytrail::Application {
@@ -83,17 +93,28 @@ namespace editor {
 		// too, so flying goes on from there).
 		void aim_editor_camera(Vector3 position, Vector3 target, float fov);
 
-		// --- Lessons (the Learn panel) ---
-		// Starts lesson `lesson` (asking first about unsaved changes): its scene,
-		// untitled, and its first step's setup.
-		void start_lesson(int lesson);
-		void begin_lesson(int lesson);
+		// --- Learn mode (learn/editor_learn.cpp) ---
+		// Into Learn: what Create had (its scene, the tracer's settings, the camera)
+		// is kept, to come back when Learn is left. Out of it: that comes back,
+		// unless `keep_scene` (Open in Create), which takes the scene, the camera and
+		// the settings over to Create as they are.
+		void enter_learn();
+		void leave_learn(bool keep_scene);
+		// From the hub: the Learn workspace (a project of its own next to the
+		// executable, made the first time), in Learn mode; and lesson `lesson`, at
+		// `step`, if one is given.
+		void open_learn_workspace(int lesson, int step);
+		std::filesystem::path learn_workspace_path() const;
+		// Starts lesson `lesson` at step `step` (asking first about unsaved changes):
+		// its scene, untitled, and the setup of the steps up to that one.
+		void start_lesson(int lesson, int step);
+		void begin_lesson(int lesson, int step);
 		// Sets the lab up as step `step` of the lesson being taken begins.
 		void go_to_lesson_step(int step);
 		void apply_lesson_setup(const lessons::Setup& setup);
-		// Ends the lesson: the settings and the camera it changed come back, and,
-		// with `reopen`, the scene open before it.
-		void end_lesson(bool reopen);
+		// Ends the lesson: back to the course's map. The scene and the lab stay as
+		// the lesson left them, until Learn is left.
+		void end_lesson();
 
 		// Edit -> Render: starts the path tracer at the viewport's size.
 		void enter_render_mode();
@@ -107,8 +128,19 @@ namespace editor {
 		void update_render_pacing();
 		bool m_RenderIdle = false; // Render mode with a converged preview
 
-		// Swaps dock layouts when crossing Edit <-> Render (Play shares Edit's).
-		void switch_mode_layout(SceneState from, SceneState to);
+		// The dock layouts: Edit's, Render's and Learn's. Create swaps Edit's and
+		// Render's as it crosses between them (Play shares Edit's; with Per-Mode
+		// Layouts off they are one), and Learn has its own whatever it is doing.
+		enum class LayoutFamily { Edit, Render, Learn };
+		LayoutFamily layout_family() const;
+		static const char* layout_file(LayoutFamily family); // "layout_edit.ini", ...
+		std::string& layout_stash(LayoutFamily family);
+		// After the workspace or the scene state changed: if the family did, the
+		// layout being left is kept in memory and the new family's comes in.
+		void switch_layout(LayoutFamily from);
+		// Learn's layout when none was saved: its page on the left, the Scene View
+		// beside it, the Path Inspector under that.
+		void build_learn_layout(ImGuiID dockspace);
 
 		// --- Layout persistence (explicit-save model) ---
 		// ImGui's continuous imgui.ini autosave is disabled. Within a session,
@@ -124,8 +156,16 @@ namespace editor {
 		void duplicate_selected_entity();
 
 		// --- Project Management ---
-		void create_project(const std::filesystem::path& path);
-		void load_project(const std::filesystem::path& path);
+		void create_project(const std::filesystem::path& path, bool recent = true);
+		// Opens the project at `path`; `recent` lists it in the hub's recents.
+		void load_project(const std::filesystem::path& path, bool recent = true);
+		// Back to the hub: leaves Play, Render and Learn, and empties the scene.
+		void close_project();
+		// File > Close Project, Open Project..., Open Recent and New Project...:
+		// asking first about unsaved changes.
+		void request_close_project();
+		void request_open_project(const std::filesystem::path& path);
+		void request_new_project();
 		void load_engine_config();
 		void save_engine_config();
 		void track_window(); // keeps m_Window up to date, every frame
@@ -176,7 +216,7 @@ namespace editor {
 		// --- Unsaved-changes guard ---
 		// request_* check m_SceneDirty first; if dirty they park the action and
 		// show the "Unsaved Changes" modal, which then calls perform_pending_action.
-		enum class PendingAction { None, NewScene, OpenScene, Exit, StartLesson };
+		enum class PendingAction { None, NewScene, OpenScene, Exit, StartLesson, CloseProject, OpenProject, NewProject };
 		void request_exit();
 		void request_new_scene();
 		void request_open_scene(const std::string& vfs_path);
@@ -188,6 +228,7 @@ namespace editor {
 		std::filesystem::path m_ProjectPath;
 		std::string m_CurrentScenePath;
 		SceneState m_SceneState = SceneState::Edit;
+		Workspace m_Workspace = Workspace::Create;
 		std::vector<std::string> m_RecentProjects;
 		// Folder the last project was created in: the hub offers it again.
 		std::string m_LastProjectLocation;
@@ -226,6 +267,13 @@ namespace editor {
 		std::string m_ExportGameScene; // vfs path of the scene the game boots into
 		PendingAction m_PendingAction = PendingAction::None;
 		std::string m_PendingScenePath;
+		std::filesystem::path m_PendingProjectPath; // PendingAction::OpenProject's
+
+		// What was asked this frame of things that free or remake what this
+		// frame has already drawn (the path tracer's image, the scene, the
+		// project): run at the start of the next frame, in order.
+		std::vector<std::function<void()>> m_NextFrame;
+		void next_frame(std::function<void()> call) { m_NextFrame.push_back(std::move(call)); }
 
 		// --- Unsaved-changes marker (window title "*") ---
 		bool m_SceneDirty = false;
@@ -244,9 +292,6 @@ namespace editor {
 
 		// --- Help windows ---
 		bool m_ShowAboutModal = false;
-		// A prototype of a richer lesson page (Help > Lesson Page Prototype).
-		LessonPagePrototype m_LessonPrototype;
-		bool m_ShowLessonPrototype = false;
 		bool m_ShowControlsWindow = false;
 
 		// --- Overlays ---
@@ -256,8 +301,9 @@ namespace editor {
 		// --- Panel visibility (per mode; Play shares Edit's set) ---
 		// Edit defaults to the scene-building panels; Render swaps the content
 		// browser/console out for the animation timeline, so the two modes feel
-		// like different workspaces. Toggled in View > Panels, saved in the
-		// engine config.
+		// like different workspaces; Learn keeps to its page, the Scene View and
+		// the Path Inspector (its page is always there). Toggled in View > Panels,
+		// saved in the engine config.
 		struct PanelSet {
 			bool hierarchy = true;
 			bool inspector = true;
@@ -268,13 +314,18 @@ namespace editor {
 			bool path_inspector = true;     // Render mode only
 			bool trail_view = false;        // the path inspector's Trail View (Render mode)
 			bool camera_preview = true;     // what a scene camera sees (CameraPreviewPanel)
-			bool learn = true;              // the lessons (LearnPanel)
 		};
 		PanelSet m_PanelsEdit{ .hierarchy = true, .inspector = true, .browser = true,
 							   .console = true, .animation = false, .raytracer_settings = true };
 		PanelSet m_PanelsRender{ .hierarchy = true, .inspector = true, .browser = false,
 								 .console = false, .animation = true, .raytracer_settings = true };
-		PanelSet& active_panels() { return m_SceneState == SceneState::Render ? m_PanelsRender : m_PanelsEdit; }
+		PanelSet m_PanelsLearn{ .hierarchy = false, .inspector = false, .browser = false, .console = false,
+								.animation = false, .raytracer_settings = false, .path_inspector = true,
+								.trail_view = false, .camera_preview = false };
+		PanelSet& active_panels() {
+			if (m_Workspace == Workspace::Learn) return m_PanelsLearn;
+			return m_SceneState == SceneState::Render ? m_PanelsRender : m_PanelsEdit;
+		}
 
 		// --- Animation (camera track + entity component tracks) ---
 		SceneAnimation m_Animation;
@@ -339,10 +390,10 @@ namespace editor {
 		raytrail::systems::RaytracerSystem::Compare m_PendingCompare = raytrail::systems::RaytracerSystem::Compare::None;
 		int m_PendingTracerFrames = 0;
 
-		// --- Lessons ---
+		// --- Learn mode ---
 		LearnPanel m_LearnPanel;
-		// What a lesson changes, to put back when it ends: the tracer's settings,
-		// the editor camera, the panels it opens.
+		// What Learn changes, to put back when it is left: the tracer's settings,
+		// the editor camera, how the Path Inspector shows samples.
 		struct LabState {
 			raytrail::systems::DebugView view = raytrail::systems::DebugView::Image;
 			float light_bounce = 1.0f;
@@ -360,23 +411,24 @@ namespace editor {
 			raytrail::components::TransformComponent camera_transform{};
 			raytrail::components::CameraComponent camera{};
 			Vector3 orbit_target{};
-			bool path_inspector = true, trail_view = false;
 			bool path_samples_shown = true;
 			int path_sample_count = 32;
 		};
 		LabState capture_lab() const;
 		void restore_lab(const LabState& lab);
-		struct LessonRun {
+		// Create as Learn found it.
+		struct CreateState {
 			LabState lab;
-			std::string return_scene; // the scene open before it ("": untitled)
+			std::string scene; // the scene open ("": untitled)
 		};
-		LessonRun m_LessonRun;
+		CreateState m_CreateState;
 		bool m_LoadingLessonScene = false; // the scene loading is a lesson's: it stays untitled
-		// What the Learn panel asked this frame, run at the start of the next: it
-		// may leave or enter Render mode, which frees or remakes the image the
-		// Scene View has already drawn this frame.
-		std::function<void()> m_LessonCall;
-		int m_PendingLesson = -1;          // the lesson PendingAction::StartLesson starts
+		int m_PendingLesson = -1;          // the lesson PendingAction::StartLesson starts,
+		int m_PendingLessonStep = 0;       // and at which step
+		// Learn's dock layout is still to be made (see build_learn_layout), once the
+		// dockspace is known: the id of the editor's dockspace, from the last frame.
+		bool m_BuildLearnLayout = false;
+		ImGuiID m_DockspaceId = 0;
 
 		// Play mode renders through the path tracer (toolbar "RT" toggle, set in
 		// Edit mode). The raytracer starts/stops with play, renders one burst of
@@ -406,6 +458,7 @@ namespace editor {
 		// arrangement without touching disk (disk changes only via Save Layout).
 		std::string m_LayoutMemEdit;
 		std::string m_LayoutMemRender;
+		std::string m_LayoutMemLearn;
 
 		// -- Command History --
 		editor::CommandHistory m_CommandHistory;

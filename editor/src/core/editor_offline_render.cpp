@@ -140,9 +140,9 @@ namespace editor {
 		InspectorTargets targets;
 		// Rendering the Trail View drives it, whatever panels are open.
 		if (m_IsRenderingAnim && m_AnimTrailView) return { &m_PathInspectorPanel, &m_TrailViewPanel };
-		if (m_SceneState != SceneState::Render || !m_PanelsRender.path_inspector) return targets;
+		if (m_SceneState != SceneState::Render || !active_panels().path_inspector) return targets;
 		targets.inspector = &m_PathInspectorPanel;
-		if (m_PanelsRender.trail_view) targets.trail = &m_TrailViewPanel;
+		if (active_panels().trail_view) targets.trail = &m_TrailViewPanel;
 		return targets;
 	}
 

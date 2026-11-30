@@ -78,7 +78,7 @@ namespace editor {
 		// ------------------------------------------------------------------
 		const float s = ui::ui_scale();
 		const ImVec2 screen((float)GetScreenWidth(), (float)GetScreenHeight());
-		const ImVec2 card(std::min(880.0f * s, screen.x - 40.0f), std::min(520.0f * s, screen.y - 40.0f));
+		const ImVec2 card(std::min(960.0f * s, screen.x - 40.0f), std::min(680.0f * s, screen.y - 40.0f));
 		ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 		ImGui::SetNextWindowSize(card);
 
@@ -116,26 +116,87 @@ namespace editor {
 		}
 
 		ImGui::Dummy(ImVec2(0.0f, 10.0f));
-		ImGui::Separator();
-		ImGui::Dummy(ImVec2(0.0f, 10.0f));
+		draw_tabs();
+		ImGui::Dummy(ImVec2(0.0f, 12.0f));
 
-		// --- Body ---
-		ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(14.0f, 0.0f));
-		if (ImGui::BeginTable("##HubBody", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoSavedSettings)) {
-			ImGui::TableSetupColumn("##New", ImGuiTableColumnFlags_WidthStretch, 0.42f);
-			ImGui::TableSetupColumn("##Recent", ImGuiTableColumnFlags_WidthStretch, 0.58f);
-			ImGui::TableNextRow();
-			ImGui::TableNextColumn();
-			draw_new_project();
-			ImGui::TableNextColumn();
-			draw_recent_projects();
-			ImGui::EndTable();
+		// --- Body: the course, or the projects ---
+		if (m_LearnTab) {
+			ImGui::BeginChild("##LearnSide", ImVec2(0.0f, 0.0f));
+			if (draw_learn) draw_learn();
+			ImGui::EndChild();
+		} else {
+			ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(14.0f, 0.0f));
+			if (ImGui::BeginTable("##HubBody", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoSavedSettings)) {
+				ImGui::TableSetupColumn("##New", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+				ImGui::TableSetupColumn("##Recent", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
+				draw_new_project();
+				ImGui::TableNextColumn();
+				draw_recent_projects();
+				ImGui::EndTable();
+			}
+			ImGui::PopStyleVar();
 		}
-		ImGui::PopStyleVar();
 
 		ImGui::End();
 		ui::draw_toasts(); // e.g. a project that failed to open
 		rlImGuiEnd();
+	}
+
+	void ProjectHubPanel::show_new_project() {
+		m_LearnTab = false;
+		m_FocusName = true;
+		m_Error.clear();
+	}
+
+	// ------------------------------------------------------------------
+	// LEARN | CREATE: the two ways in, as two cards side by side. The one
+	// chosen is lit, and the hub's body below is its.
+	// ------------------------------------------------------------------
+	void ProjectHubPanel::draw_tabs() {
+		const float s = ui::ui_scale();
+		const float gap = 14.0f * s;
+		const float w = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
+		const float pad = 14.0f * s;
+		ImGui::PushFont(nullptr, ui::kFontSizeLarge);
+		const float title_h = ImGui::GetTextLineHeight();
+		ImGui::PopFont();
+		const float line = ImGui::GetTextLineHeight();
+		const float h = pad + title_h + 4.0f * s + line + pad;
+		const struct { const char* icon; const char* title; const char* text; bool learn; } tabs[] = {
+			{ ICON_FA_GRADUATION_CAP, "Learn", "A course: how a path tracer makes an image, a step at a time.", true },
+			{ ICON_FA_CUBE, "Create", "Your own scenes: build them, light them, render and animate them.", false },
+		};
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		for (int i = 0; i < 2; ++i) {
+			if (i > 0) ImGui::SameLine(0.0f, gap);
+			const auto& tab = tabs[i];
+			const bool on = m_LearnTab == tab.learn;
+			const ImVec2 p = ImGui::GetCursorScreenPos();
+			ImGui::PushID(i);
+			if (ImGui::InvisibleButton("##Tab", ImVec2(w, h)) && !on) {
+				m_LearnTab = tab.learn;
+				m_Error.clear();
+				if (on_tab_changed) on_tab_changed();
+			}
+			const bool hovered = ImGui::IsItemHovered();
+			ImGui::PopID();
+			const ImVec2 q(p.x + w, p.y + h);
+			dl->AddRectFilled(p, q, ImGui::GetColorU32(on ? ui::col::alpha(ui::col::accent, 0.16f)
+				: hovered ? ui::col::field_hover : ui::col::raised), 10.0f * s);
+			dl->AddRect(p, q, ImGui::GetColorU32(on ? ui::col::accent : ui::col::border), 10.0f * s, 0, on ? 2.0f * s : 1.0f);
+			if (hovered && !on) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+			ImGui::PushFont(nullptr, ui::kFontSizeLarge);
+			const ImVec2 icon_size = ImGui::CalcTextSize(tab.icon);
+			const float icon_w = std::max(icon_size.x, title_h);
+			dl->AddText(ImVec2(p.x + pad, p.y + pad), ImGui::GetColorU32(on ? ui::col::accent_text : ui::col::text_dim), tab.icon);
+			dl->AddText(ImVec2(p.x + pad + icon_w + 10.0f * s, p.y + pad), ImGui::GetColorU32(on ? ui::col::text : ui::col::text_dim), tab.title);
+			ImGui::PopFont();
+			dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(p.x + pad, p.y + pad + title_h + 4.0f * s),
+				ImGui::GetColorU32(on ? ui::col::text_dim : ui::col::text_faint), tab.text, nullptr, w - 2.0f * pad);
+		}
 	}
 
 	// ------------------------------------------------------------------
@@ -152,6 +213,8 @@ namespace editor {
 
 		ui::dim_text("Name");
 		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (m_FocusName) ImGui::SetKeyboardFocusHere();
+		m_FocusName = false;
 		const bool entered = ImGui::InputTextWithHint("##Name", "MyGame", m_ProjectName, sizeof(m_ProjectName),
 			ImGuiInputTextFlags_EnterReturnsTrue);
 
