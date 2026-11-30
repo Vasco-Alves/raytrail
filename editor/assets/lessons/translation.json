@@ -1,0 +1,60 @@
+{
+    "title": "Translation",
+    "summary": "Moving needs one more coordinate: with it a matrix turns, stretches and moves at once, and points move while directions don't.",
+    "steps": [
+        {
+            "title": "A matrix can't move",
+            "text": [
+                "A matrix leaves the origin where it is: whatever its numbers, $M\\mathbf{0} = \\mathbf{0}$. It can turn the F and stretch it, but it can't carry it somewhere else.",
+                "Moving, a **translation**, is adding a vector $\\mathbf{t}$ instead. Turn first, then move: $$\\mathbf{p}' = R\\,\\mathbf{p} + \\mathbf{t}$$ The F's corner, at the origin, lands on $\\mathbf{t}$, and the F turns about it wherever it has gone."
+            ],
+            "try": [
+                "Drag the F's corner to move it, then slide $\\theta$: it turns where it stands."
+            ],
+            "figure": { "kind": "transform", "show": [ "rotate", "translate" ] }
+        },
+        {
+            "title": "One more coordinate",
+            "text": [
+                "Moving can be a matrix too, with a trick: give each point a third coordinate, always 1, and make the matrix one size bigger. The turn and stretch go in its top left corner, and the move in its last column: $$\\begin{bmatrix} a & b & t_x \\\\ c & d & t_y \\\\ 0 & 0 & 1 \\end{bmatrix} \\, \\begin{bmatrix} x \\\\ y \\\\ 1 \\end{bmatrix} =\\begin{bmatrix} a x + b y + t_x \\\\ c x + d y + t_y \\\\ 1 \\end{bmatrix}$$",
+                "The 1 picks up the move, once. These are **homogeneous coordinates**: with them, turning, stretching and moving are all matrices, so any of them one after the other is one matrix too."
+            ],
+            "try": [
+                "Move the F and watch the last column; turn or stretch it and watch the other two."
+            ],
+            "figure": { "kind": "transform", "show": [ "rotate", "scale", "translate", "homogeneous" ] }
+        },
+        {
+            "title": "Points move, directions don't",
+            "text": [
+                "Not everything should move. A point, a place, should: its third coordinate is 1. A direction, the way something points, such as a ray's, should only turn and stretch: give it a 0, and the last column, multiplied by 0, drops out.",
+                "So one matrix serves both: $w = 1$ for a point, $w = 0$ for a direction. And the difference of two points is a direction, as it should be: $1 - 1 = 0$."
+            ],
+            "try": [
+                "Move the F: the point on its arm goes with it, while the arrow stays at the origin, turning and stretching as the F does."
+            ],
+            "figure": { "kind": "transform", "show": [ "rotate", "scale", "translate", "homogeneous", "vector" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Put the corner first, where the ghost's stem begins; then the turn, by the stem; then the stretches, by the arms."
+            ],
+            "task": "Fit the F onto its dashed ghost.",
+            "figure": { "kind": "transform", "show": [ "rotate", "scale", "translate" ], "goal": { "match": "random" } }
+        },
+        {
+            "title": "The model matrix",
+            "text": [
+                "In space it's the same, one size bigger: a $4 \\times 4$ matrix, with the $3 \\times 3$ turn and stretch in its corner and the move in its last column, and points written $(x, y, z, 1)$.",
+                "Each object in a Raytrail scene has one, its **model matrix**, made from its Transform in the Inspector: its Scale first, then its Rotation, then its Position, $$M = T\\,R\\,S$$ read from right to left. It takes the object's own shape, made once about the origin, to its place in the world."
+            ],
+            "figure": { "kind": "transform", "show": [ "rotate", "scale", "translate", "homogeneous" ] }
+        }
+    ],
+    "references": [
+        { "title": "Transformations", "by": "LearnOpenGL", "url": "https://learnopengl.com/Getting-started/Transformations" },
+        { "title": "Homogeneous coordinates", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Homogeneous_coordinates" },
+        { "title": "Transforming Points and Vectors", "by": "Scratchapixel", "url": "https://www.scratchapixel.com/lessons/mathematics-physics-for-computer-graphics/geometry/transforming-points-and-vectors.html" }
+    ]
+}

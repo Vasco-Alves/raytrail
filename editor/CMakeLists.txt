@@ -6,6 +6,7 @@ set(EDITOR_SOURCES
     "src/core/editor_offline_render.cpp"
     "src/learn/editor_learn.cpp"
     "src/learn/figures.cpp"
+    "src/learn/figures_space.cpp"
     "src/learn/learn_panel.cpp"
     "src/learn/lessons.cpp"
     "src/panels/animation_panel.cpp"

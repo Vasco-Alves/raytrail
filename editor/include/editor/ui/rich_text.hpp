@@ -11,8 +11,10 @@
 // A formula: letters in italic, digits and operators upright, spaced as TeX
 // spaces them; a^{b} a_{b} \frac{a}{b} \sqrt{x} \mathbf{x} (bold, upright: a
 // vector) \text{words} \cdot \pm \times \leq \geq \neq \approx \to \infty
-// \lVert x \rVert (a norm) \, \; \quad (spaces), and the Greek letters
-// (\alpha ... \omega, \Delta ...).
+// \lVert x \rVert (a norm) \, \; \quad (spaces), \sin \cos \tan \log \exp
+// (upright), matrices (\begin{bmatrix} a & b \\ c & d \end{bmatrix}, in square
+// brackets; pmatrix, in round ones), and the Greek letters (\alpha ... \omega,
+// \Delta ...). A formula on a line of its own too wide for it is set smaller.
 
 #include <imgui.h>
 
@@ -31,5 +33,12 @@ namespace editor::ui {
 	// A formula, its baseline's left end at `pos` (a figure's label). Returns its size.
 	ImVec2 formula_at(ImDrawList* draw_list, ImVec2 pos, const char* latex, float size, ImU32 color);
 	ImVec2 formula_size(const char* latex, float size);
+
+	// A formula's extent: its width, and how far it reaches above and below its
+	// baseline (a matrix reaches well above it).
+	struct FormulaBox {
+		float width = 0.0f, ascent = 0.0f, descent = 0.0f;
+	};
+	FormulaBox formula_box(const char* latex, float size);
 
 } // namespace editor::ui

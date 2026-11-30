@@ -1,4 +1,4 @@
-#include "editor/learn/figures.hpp"
+#include "figure_canvas.hpp"
 #include "editor/ui/ease.hpp"
 #include "editor/ui/rich_text.hpp"
 #include "editor/ui/ui.hpp"
@@ -14,188 +14,19 @@ namespace editor {
 	using lessons::Figure;
 	using Kind = lessons::Figure::Kind;
 
-	// A figure's frame on the screen: where its units are, and the mouse on it.
-	struct FigureCanvas {
-		ImDrawList* dl = nullptr;
-		ImVec2 p0{}, p1{};  // the figure on the screen
-		ImVec2 centre{};    // where the figure's origin is
-		float scale = 1.0f; // pixels per unit
-		float s = 1.0f;     // the UI's scale
-		float fs = 15.0f;   // the font's size
-		ImVec2 mouse{};
-		bool hovered = false, active = false, pressed = false;
-		bool taken = false; // this press went to a handle or to the slider
-
-		ImVec2 screen(ImVec2 w) const { return { centre.x + w.x * scale, centre.y - w.y * scale }; }
-		ImVec2 world(ImVec2 p) const { return { (p.x - centre.x) / scale, (centre.y - p.y) / scale }; }
-		ImVec2 lo() const { return world({ p0.x, p1.y }); } // the corner at the bottom left, in units
-		ImVec2 hi() const { return world({ p1.x, p0.y }); } // and at the top right
-	};
+	using namespace fig;
 
 	namespace {
 
-		namespace col = ui::col;
-
-		constexpr float kPi = 3.14159265358979f;
-
-		ImU32 rgba(const ImVec4& c, float alpha) { return ImGui::GetColorU32(col::alpha(c, c.w * alpha)); }
-
-		ImVec2 add(ImVec2 a, ImVec2 b) { return { a.x + b.x, a.y + b.y }; }
-		ImVec2 sub(ImVec2 a, ImVec2 b) { return { a.x - b.x, a.y - b.y }; }
-		ImVec2 mul(ImVec2 a, float s) { return { a.x * s, a.y * s }; }
-		float dot(ImVec2 a, ImVec2 b) { return a.x * b.x + a.y * b.y; }
-		float cross(ImVec2 a, ImVec2 b) { return a.x * b.y - a.y * b.x; }
-		float length(ImVec2 a) { return std::sqrt(dot(a, a)); }
-		ImVec2 perp(ImVec2 a) { return { -a.y, a.x }; }
-		bool same(ImVec2 a, ImVec2 b) { return std::abs(a.x - b.x) < 1e-3f && std::abs(a.y - b.y) < 1e-3f; }
-		bool zero(ImVec2 a) { return same(a, { 0.0f, 0.0f }); }
-
-		// A number as the figures write it: whole, or to two places at most.
-		std::string num(float v) {
-			if (std::abs(v - std::round(v)) < 1e-3f) return std::to_string(static_cast<int>(std::lround(v)));
-			char buf[32];
-			std::snprintf(buf, sizeof(buf), "%.2f", v);
-			std::string s = buf;
-			while (s.back() == '0') s.pop_back();
-			if (s.back() == '.') s.pop_back();
-			return s;
+		// Where an F turned by m[0] degrees and stretched by m[1] and m[2] has its axes, to
+		// the hundredth, and where it stands, (m[3], m[4]): its placing, however it was
+		// reached (half a turn is a mirror both ways).
+		std::vector<float> placing(const std::vector<float>& m) {
+			const float th = m[0] * kPi / 180.0f;
+			const ImVec2 i = rotate({ m[1], 0.0f }, th), j = rotate({ 0.0f, m[2] }, th);
+			const auto r = [](float v) { return std::round(v * 100.0f) / 100.0f; };
+			return { r(i.x), r(i.y), r(j.x), r(j.y), m[3], m[4] };
 		}
-		std::string pair(ImVec2 v) { return "(" + num(v.x) + ", " + num(v.y) + ")"; }
-		// A number in a formula where it is multiplied or squared: (-3), but 3.
-		std::string term(float v) { return v < 0.0f ? "(" + num(v) + ")" : num(v); }
-
-		// The plane: a line every unit, and the axes with their numbers.
-		void grid(const FigureCanvas& c, bool axes) {
-			const ImVec2 lo = c.lo(), hi = c.hi();
-			const ImU32 line = rgba(col::border, 0.55f);
-			for (int x = static_cast<int>(std::ceil(lo.x)); x <= static_cast<int>(std::floor(hi.x)); ++x)
-				c.dl->AddLine(c.screen({ (float)x, lo.y }), c.screen({ (float)x, hi.y }), line);
-			for (int y = static_cast<int>(std::ceil(lo.y)); y <= static_cast<int>(std::floor(hi.y)); ++y)
-				c.dl->AddLine(c.screen({ lo.x, (float)y }), c.screen({ hi.x, (float)y }), line);
-			if (!axes) return;
-
-			const ImU32 axis = rgba(col::text_faint, 1.0f);
-			c.dl->AddLine(c.screen({ lo.x, 0.0f }), c.screen({ hi.x, 0.0f }), axis, 1.5f * c.s);
-			c.dl->AddLine(c.screen({ 0.0f, lo.y }), c.screen({ 0.0f, hi.y }), axis, 1.5f * c.s);
-			// The numbers along them: every unit, or every other one when they're close.
-			const float small = c.fs * 0.78f;
-			ImFont* font = ImGui::GetFont();
-			const int step = c.scale >= 30.0f * c.s ? 1 : 2;
-			const ImU32 text = rgba(col::text_faint, 1.0f);
-			for (int x = static_cast<int>(std::ceil(lo.x + 0.2f)); x <= static_cast<int>(std::floor(hi.x - 0.2f)); ++x) {
-				if (x == 0 || x % step != 0) continue;
-				const std::string t = x < 0 ? "\xE2\x88\x92" + std::to_string(-x) : std::to_string(x);
-				const ImVec2 size = font->CalcTextSizeA(small, FLT_MAX, 0.0f, t.c_str());
-				const ImVec2 at = c.screen({ (float)x, 0.0f });
-				c.dl->AddLine(ImVec2(at.x, at.y - 3.0f * c.s), ImVec2(at.x, at.y + 3.0f * c.s), axis, 1.5f * c.s);
-				c.dl->AddText(font, small, ImVec2(at.x - size.x * 0.5f, at.y + 4.0f * c.s), text, t.c_str());
-			}
-			for (int y = static_cast<int>(std::ceil(lo.y + 0.2f)); y <= static_cast<int>(std::floor(hi.y - 0.2f)); ++y) {
-				if (y == 0 || y % step != 0) continue;
-				const std::string t = y < 0 ? "\xE2\x88\x92" + std::to_string(-y) : std::to_string(y);
-				const ImVec2 size = font->CalcTextSizeA(small, FLT_MAX, 0.0f, t.c_str());
-				const ImVec2 at = c.screen({ 0.0f, (float)y });
-				c.dl->AddLine(ImVec2(at.x - 3.0f * c.s, at.y), ImVec2(at.x + 3.0f * c.s, at.y), axis, 1.5f * c.s);
-				c.dl->AddText(font, small, ImVec2(at.x - size.x - 6.0f * c.s, at.y - size.y * 0.5f), text, t.c_str());
-			}
-			// The axes' names, at their positive ends.
-			const ImVec2 xe = c.screen({ hi.x, 0.0f }), ye = c.screen({ 0.0f, hi.y });
-			c.dl->AddText(font, c.fs, ImVec2(xe.x - 14.0f * c.s, xe.y - c.fs - 4.0f * c.s), text, "x");
-			c.dl->AddText(font, c.fs, ImVec2(ye.x + 6.0f * c.s, ye.y + 2.0f * c.s), text, "y");
-		}
-
-		void segment(const FigureCanvas& c, ImVec2 a, ImVec2 b, ImU32 colour, float thickness) {
-			c.dl->AddLine(c.screen(a), c.screen(b), colour, thickness * c.s);
-		}
-
-		void dashed(const FigureCanvas& c, ImVec2 a_w, ImVec2 b_w, ImU32 colour, float thickness = 1.5f) {
-			const ImVec2 a = c.screen(a_w), b = c.screen(b_w);
-			const float len = length(sub(b, a)), dash = 5.0f * c.s;
-			if (len < 1e-3f) return;
-			const ImVec2 d = mul(sub(b, a), 1.0f / len);
-			for (float t = 0.0f; t < len; t += 2.0f * dash)
-				c.dl->AddLine(add(a, mul(d, t)), add(a, mul(d, std::min(t + dash, len))), colour, thickness * c.s);
-		}
-
-		void arrow(const FigureCanvas& c, ImVec2 from_w, ImVec2 to_w, ImU32 colour, float thickness = 2.5f) {
-			const ImVec2 from = c.screen(from_w), to = c.screen(to_w);
-			const ImVec2 d = sub(to, from);
-			const float len = length(d), head = 11.0f * c.s;
-			if (len < 1e-3f) return;
-			const ImVec2 u = mul(d, 1.0f / len), n{ -u.y, u.x };
-			const float h = std::min(head, len * 0.6f);
-			const ImVec2 base = sub(to, mul(u, h));
-			c.dl->AddLine(from, base, colour, thickness * c.s);
-			c.dl->AddTriangleFilled(to, add(base, mul(n, h * 0.5f)), sub(base, mul(n, h * 0.5f)), colour);
-		}
-
-		void dot_at(const FigureCanvas& c, ImVec2 w, ImU32 colour, float r = 4.0f) {
-			c.dl->AddCircleFilled(c.screen(w), r * c.s, colour, 16);
-		}
-
-		// A point that can be dragged: a ring around it while it's under the mouse.
-		void handle(const FigureCanvas& c, ImVec2 w, ImU32 colour, bool hot) {
-			const ImVec2 at = c.screen(w);
-			c.dl->AddCircleFilled(at, 6.0f * c.s, colour, 20);
-			c.dl->AddCircle(at, 6.0f * c.s, ImGui::GetColorU32(col::chrome), 20, 1.5f * c.s);
-			if (hot) c.dl->AddCircle(at, 13.0f * c.s, ImGui::GetColorU32(col::alpha(col::accent, 0.75f)), 24, 1.5f * c.s);
-		}
-
-		// A label: a formula on a soft backing, so it reads over the lines. `at` is
-		// its baseline's left end, on the screen.
-		void label(const FigureCanvas& c, ImVec2 at, const std::string& latex, float size, ImU32 colour, float alpha = 1.0f) {
-			if (alpha <= 0.01f) return;
-			const ImVec2 s = ui::formula_size(latex.c_str(), size);
-			const ImVec2 pad(size * 0.25f, size * 0.12f);
-			const float ascent = size * 0.78f;
-			// Kept inside the figure: pushed back in from an edge it would cross.
-			const float margin = 4.0f * c.s;
-			const float right = at.x + s.x + pad.x, bottom = at.y - ascent + s.y + pad.y;
-			if (right > c.p1.x - margin) at.x -= right - (c.p1.x - margin);
-			if (at.x - pad.x < c.p0.x + margin) at.x = c.p0.x + margin + pad.x;
-			if (bottom > c.p1.y - margin) at.y -= bottom - (c.p1.y - margin);
-			if (at.y - ascent - pad.y < c.p0.y + margin) at.y = c.p0.y + margin + ascent + pad.y;
-			c.dl->AddRectFilled(ImVec2(at.x - pad.x, at.y - ascent - pad.y), ImVec2(at.x + s.x + pad.x, at.y - ascent + s.y + pad.y),
-				rgba(col::chrome, 0.8f * alpha), size * 0.25f);
-			ui::formula_at(c.dl, at, latex.c_str(), size, colour);
-		}
-		// A label beside a point of the figure, pushed `dx`, `dy` pixels (y down).
-		void label_at(const FigureCanvas& c, ImVec2 w, float dx, float dy, const std::string& latex, ImU32 colour, float alpha = 1.0f, float scale = 1.0f) {
-			const ImVec2 p = c.screen(w);
-			label(c, ImVec2(p.x + dx * c.s, p.y + dy * c.s), latex, c.fs * scale, colour, alpha);
-		}
-		// A label in a corner of the figure, its first line `line` lines down.
-		void corner_label(const FigureCanvas& c, int line, const std::string& latex, ImU32 colour, float alpha = 1.0f) {
-			label(c, ImVec2(c.p0.x + 14.0f * c.s, c.p0.y + 12.0f * c.s + c.fs * (1.0f + 1.6f * line)), latex, c.fs, colour, alpha);
-		}
-
-		// An arc around `at` from direction `a` to direction `b` (the smaller way round), `r` pixels out.
-		void angle_arc(const FigureCanvas& c, ImVec2 at_w, ImVec2 a, ImVec2 b, float r, ImU32 colour) {
-			float a0 = -std::atan2(a.y, a.x), a1 = -std::atan2(b.y, b.x); // on the screen, y down
-			float d = a1 - a0;
-			while (d > kPi) d -= 2.0f * kPi;
-			while (d < -kPi) d += 2.0f * kPi;
-			const ImVec2 at = c.screen(at_w);
-			c.dl->PathArcTo(at, r * c.s, std::min(a0, a0 + d), std::max(a0, a0 + d), 32);
-			c.dl->PathStroke(colour, 0, 2.0f * c.s);
-		}
-
-		// The little square that marks a right angle at `at`, between directions `u` and `v`.
-		void right_angle(const FigureCanvas& c, ImVec2 at_w, ImVec2 u, ImVec2 v, ImU32 colour) {
-			const float k = 10.0f * c.s;
-			const ImVec2 at = c.screen(at_w);
-			const auto dir = [](ImVec2 w) {
-				const ImVec2 sdir{ w.x, -w.y };
-				const float l = length(sdir);
-				return l > 1e-5f ? mul(sdir, 1.0f / l) : ImVec2(0.0f, 0.0f);
-			};
-			const ImVec2 su = mul(dir(u), k), sv = mul(dir(v), k);
-			c.dl->AddLine(add(at, su), add(add(at, su), sv), colour, 1.5f * c.s);
-			c.dl->AddLine(add(add(at, su), sv), add(at, sv), colour, 1.5f * c.s);
-		}
-
-		// The figure's word for a side of a test: on it, inside or outside.
-		const char* minus_sign() { return ImGui::GetFont()->IsGlyphInFont(0x2212) ? "\xE2\x88\x92" : "-"; }
 
 	} // namespace
 
@@ -212,7 +43,8 @@ namespace editor {
 		m_Kind = kind;
 		m_Parts.clear();
 		m_Drag = m_Hot = -1;
-		m_SliderDrag = false;
+		m_SliderDrag = -1;
+		m_Orbit = false;
 		switch (kind) {
 		case Kind::Point: m_Handles = { { 3.0f, 2.0f } }; break;
 		case Kind::Vector: m_Handles = { { -3.0f, -1.0f }, { 2.0f, 2.0f } }; break;
@@ -228,6 +60,15 @@ namespace editor {
 			m_Angle = 0.12f;
 			m_Aimed = false;
 			break;
+		case Kind::Space:
+			m_Handles.clear();
+			m_P3[0] = 2.0f, m_P3[1] = 1.5f, m_P3[2] = 1.0f;
+			break;
+		case Kind::Cross: m_Handles = { { 2.0f, 0.5f }, { 0.5f, -2.0f } }; break; // a and b on the ground: (x, z)
+		case Kind::Matrix: m_Handles = { { 2.0f, 0.5f }, { -0.5f, 1.5f } }; break; // where i and j land
+		case Kind::Transform: m_Handles = { { 0.0f, 0.0f } }; m_Turn = 30.0f; m_Sx = m_Sy = 1.0f; break;
+		case Kind::Frames: m_Handles = { { 1.5f, -1.0f }, { 0.0f, 0.0f }, { -4.0f, 2.0f } }; m_Turn = 30.0f; m_ChildTurn = 40.0f; break;
+		case Kind::Projection: m_Handles = { { -1.0f, 1.25f } }; m_Focal = 1.5f; break; // near enough for one twice as far
 		}
 	}
 
@@ -245,17 +86,64 @@ namespace editor {
 	void FigureView::pick_target() {
 		const auto rnd = [&](int lo, int hi) { return static_cast<float>(std::uniform_int_distribution<int>(lo, hi)(m_Rng)); };
 		const auto h = [&](size_t i) { return i < m_Handles.size() ? m_Handles[i] : ImVec2(0.0f, 0.0f); };
+		// What the F's figure lets the reader change.
+		const bool turn = m_Shows.count("rotate") > 0, scale = m_Shows.count("scale") > 0, move = m_Shows.count("translate") > 0;
 		// What the figure already is: a target it already meets would teach nothing.
 		std::vector<float> now;
-		if (m_Goal == "place") now = { h(0).x, h(0).y };
+		if (m_Goal == "place" && m_Kind == Kind::Space) now = { m_P3[0], m_P3[1], m_P3[2] };
+		else if (m_Goal == "place") now = { h(0).x, h(0).y };
 		else if (m_Goal == "make") now = { h(1).x - h(0).x, h(1).y - h(0).y };
 		else if (m_Goal == "sum") now = { h(0).x + h(1).x, h(0).y + h(1).y };
 		else if (m_Goal == "length") now = { dot(h(0), h(0)) };
 		else if (m_Goal == "dot") now = { dot(h(0), h(1)) };
+		else if (m_Goal == "area") now = { std::abs(h(0).y * h(1).x - h(0).x * h(1).y) }; // a and b: (x, z) on the ground
+		else if (m_Goal == "matrix") now = { h(0).x, h(1).x, h(0).y, h(1).y };
+		else if (m_Goal == "match") {
+			now = placing({ turn ? m_Turn : 0.0f, scale ? m_Sx : 1.0f, scale ? m_Sy : 1.0f, move ? h(0).x : 0.0f, move ? h(0).y : 0.0f });
+		} else if (m_Goal == "land") {
+			const ImVec2 p = frames_point(h(0), m_Turn);
+			now = { std::round(p.x * 100.0f) / 100.0f, std::round(p.y * 100.0f) / 100.0f };
+		} else if (m_Goal == "pixel") {
+			now = { static_cast<float>(pixel_hit(h(0), m_Focal)) };
+		}
+		// A target as what it asks for: for the F, a placing, however it is reached.
+		const auto asks = [&](const std::vector<float>& t) { return m_Goal == "match" && t.size() == 5 ? placing(t) : t; };
+		// A target the figure shows whole: the F's ghost not off its edge.
+		const auto shown = [&](const std::vector<float>& t) {
+			if (m_Goal != "match" || t.size() != 5) return true;
+			const float th = t[0] * kPi / 180.0f;
+			for (const auto& stroke : kFStrokes)
+				for (const ImVec2 p : stroke) {
+					const ImVec2 q = add(rotate({ p.x * t[1], p.y * t[2] }, th), { t[3], t[4] });
+					if (std::abs(q.x) > 6.6f || std::abs(q.y) > 3.9f) return false;
+				}
+			return true;
+		};
 		const std::vector<float> old = m_Target;
 		for (int tries = 0; tries < 50; ++tries) {
-			if (m_Goal == "place") {
+			if (m_Goal == "place" && m_Kind == Kind::Space) {
+				m_Target = { rnd(-3, 3), rnd(0, 3), rnd(-3, 3) };
+			} else if (m_Goal == "place") {
 				m_Target = { rnd(-6, 6), rnd(-3, 3) };
+			} else if (m_Goal == "area") {
+				m_Target = { rnd(2, 6) };
+			} else if (m_Goal == "matrix") {
+				const auto& named = named_matrices();
+				const auto& pick = named[std::uniform_int_distribution<size_t>(0, named.size() - 1)(m_Rng)];
+				m_Target = pick.second;
+				m_TargetName = pick.first;
+			} else if (m_Goal == "match") {
+				// Only what the figure lets the reader change changes.
+				static const float turns[] = { -90.0f, -45.0f, 45.0f, 90.0f, 135.0f, 180.0f };
+				static const float scales[] = { 0.5f, 1.5f, 2.0f, -1.0f };
+				m_Target = { turn ? turns[std::uniform_int_distribution<int>(0, 5)(m_Rng)] : 0.0f,
+					scale ? scales[std::uniform_int_distribution<int>(0, 3)(m_Rng)] : 1.0f,
+					scale ? scales[std::uniform_int_distribution<int>(0, 3)(m_Rng)] : 1.0f,
+					move ? rnd(-4, 4) : 0.0f, move ? rnd(-2, 2) : 0.0f };
+			} else if (m_Goal == "land") {
+				m_Target = { rnd(-5, 5), rnd(-3, 3) };
+			} else if (m_Goal == "pixel") {
+				m_Target = { rnd(1, kPixels) };
 			} else if (m_Goal == "make") {
 				do m_Target = { rnd(-5, 5), rnd(-3, 3) };
 				while (std::abs(m_Target[0]) + std::abs(m_Target[1]) < 2.0f);
@@ -269,7 +157,7 @@ namespace editor {
 				do m_Target = { rnd(-12, 12) };
 				while (m_Target[0] == 0.0f);
 			}
-			if (m_Target != old && m_Target != now) break;
+			if (m_Target != old && asks(m_Target) != now && shown(m_Target)) break;
 		}
 	}
 
@@ -289,6 +177,16 @@ namespace editor {
 			replace("{x}", num(m_Target[0]));
 			replace("{y}", num(m_Target[1]));
 		}
+		if (m_Target.size() >= 3) replace("{z}", num(m_Target[2]));
+		if (m_Target.size() == 4) {
+			replace("{matrix}", "\\begin{bmatrix} " + num(m_Target[0]) + " & " + num(m_Target[1]) + " \\\\ " +
+				num(m_Target[2]) + " & " + num(m_Target[3]) + " \\end{bmatrix}");
+			std::string name = m_TargetName;
+			for (const auto& [n, t] : named_matrices())
+				if (t == m_Target) name = n;
+			replace("{name}", name);
+		}
+		if (!m_Target.empty()) replace("{pixel}", num(m_Target[0]));
 		if (!m_Target.empty()) {
 			replace("{k}", num(m_Target[0]));
 			// A length kept squared: its root, written as a root unless it's whole.
@@ -340,41 +238,45 @@ namespace editor {
 		if (m_Hot >= 0) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 	}
 
-	void FigureView::slider(FigureCanvas& c, const char* name, float& value, float lo, float hi, float step, ImU32 colour) {
+	void FigureView::slider(FigureCanvas& c, int index, const char* name, float& value, float lo, float hi, float step, ImU32 colour,
+		const char* unit) {
 		const float s = c.s;
 		const float w = 190.0f * s;
 		const float x1 = c.p1.x - 20.0f * s, x0 = x1 - w;
-		const float y = c.p1.y - 20.0f * s;
+		const float y = c.p1.y - 20.0f * s - index * 32.0f * s;
 		const ImVec2 hit0(x0 - 10.0f * s, y - 12.0f * s), hit1(x1 + 10.0f * s, y + 12.0f * s);
 		const bool over = c.hovered && c.mouse.x >= hit0.x && c.mouse.x <= hit1.x && c.mouse.y >= hit0.y && c.mouse.y <= hit1.y;
 		if (c.pressed && !c.taken && over) {
-			m_SliderDrag = true;
+			m_SliderDrag = index;
 			c.taken = true;
 		}
-		if (m_SliderDrag && c.active) {
+		const bool dragging = m_SliderDrag == index;
+		if (dragging && c.active) {
 			const float f = std::clamp((c.mouse.x - x0) / w, 0.0f, 1.0f);
 			value = lo + f * (hi - lo);
 			if (step > 0.0f) value = std::round(value / step) * step;
 			value = std::clamp(value, lo, hi);
 		}
-		if (over || m_SliderDrag) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+		if (over || dragging) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
 		// A backing, the track with a mark at each whole number, the knob, and its value.
-		const std::string text = std::string(name) + " = " + num(value);
+		const std::string text = std::string(name) + " = " + num(value) + unit;
 		const float text_w = ui::formula_size(text.c_str(), c.fs).x;
 		c.dl->AddRectFilled(ImVec2(x0 - text_w - 30.0f * s, y - 15.0f * s), ImVec2(x1 + 12.0f * s, y + 14.0f * s),
 			rgba(col::chrome, 0.85f), 8.0f * s);
 		c.dl->AddLine(ImVec2(x0, y), ImVec2(x1, y), ImGui::GetColorU32(col::field_active), 4.0f * s);
-		for (int i = static_cast<int>(std::ceil(lo)); i <= static_cast<int>(std::floor(hi)); ++i) {
+		// A mark at each whole number, or at each tick of a wide range.
+		const float tick = hi - lo > 40.0f ? 45.0f : 1.0f;
+		for (float i = std::ceil(lo / tick) * tick; i <= hi; i += tick) {
 			const float x = x0 + (i - lo) / (hi - lo) * w;
-			c.dl->AddLine(ImVec2(x, y - (i == 0 ? 7.0f : 4.0f) * s), ImVec2(x, y + (i == 0 ? 7.0f : 4.0f) * s),
+			c.dl->AddLine(ImVec2(x, y - (i == 0.0f ? 7.0f : 4.0f) * s), ImVec2(x, y + (i == 0.0f ? 7.0f : 4.0f) * s),
 				ImGui::GetColorU32(col::text_faint), 1.0f * s);
 		}
 		const float kx = x0 + (value - lo) / (hi - lo) * w;
 		const float zx = x0 + (std::clamp(0.0f, lo, hi) - lo) / (hi - lo) * w;
 		c.dl->AddLine(ImVec2(zx, y), ImVec2(kx, y), colour, 4.0f * s);
 		c.dl->AddCircleFilled(ImVec2(kx, y), 8.0f * s, colour, 20);
-		if (over || m_SliderDrag) c.dl->AddCircle(ImVec2(kx, y), 12.0f * s, ImGui::GetColorU32(col::alpha(col::accent, 0.75f)), 24, 1.5f * s);
+		if (over || dragging) c.dl->AddCircle(ImVec2(kx, y), 12.0f * s, ImGui::GetColorU32(col::alpha(col::accent, 0.75f)), 24, 1.5f * s);
 		ui::formula_at(c.dl, ImVec2(x0 - text_w - 20.0f * s, y + c.fs * 0.35f), text.c_str(), c.fs, colour);
 	}
 
@@ -382,6 +284,7 @@ namespace editor {
 		m_Dt = std::min(ImGui::GetIO().DeltaTime, 0.1f);
 		m_Clock += m_Dt;
 		if (!m_Started || f.kind != m_Kind) start(f.kind);
+		m_Shows = std::set<std::string>(f.show.begin(), f.show.end());
 		set_goal(f);
 		m_Exercise.active = !f.goal.empty();
 		m_Exercise.random = f.random;
@@ -391,6 +294,9 @@ namespace editor {
 		ImVec2 half{ 7.5f, 4.25f };
 		if (f.kind == Kind::Circle) half = { 6.0f, 3.75f };
 		if (f.kind == Kind::RayCircle || f.kind == Kind::RaySphere) half = { 4.2f, 2.35f };
+		if (f.kind == Kind::Matrix) half = { 6.5f, 4.0f };
+		if (f.kind == Kind::Transform || f.kind == Kind::Frames) half = { 7.0f, 4.25f };
+		if (f.kind == Kind::Projection) half = { 7.0f, 3.5f };
 
 		FigureCanvas c;
 		c.s = ui::ui_scale();
@@ -407,7 +313,8 @@ namespace editor {
 		c.scale = std::min(width / (2.0f * half.x), height / (2.0f * half.y));
 		if (!c.active) {
 			m_Drag = -1;
-			m_SliderDrag = false;
+			m_SliderDrag = -1;
+			m_Orbit = false;
 		}
 
 		c.dl->PushClipRect(c.p0, c.p1, true);
@@ -422,10 +329,16 @@ namespace editor {
 		case Kind::Circle: draw_circle(c, f); break;
 		case Kind::RayCircle: draw_ray(c, f, false); break;
 		case Kind::RaySphere: draw_ray(c, f, true); break;
+		case Kind::Space: draw_space(c, f); break;
+		case Kind::Cross: draw_cross(c, f); break;
+		case Kind::Matrix: draw_matrix(c, f); break;
+		case Kind::Transform: draw_transform(c, f); break;
+		case Kind::Frames: draw_frames(c, f); break;
+		case Kind::Projection: draw_projection(c, f); break;
 		}
 
 		// The goal met as the reader lets go: counted once, a ring growing where it was met.
-		if (m_Exercise.active && m_Exercise.solved && m_Drag < 0 && !m_SliderDrag && !m_Exercise.done) {
+		if (m_Exercise.active && m_Exercise.solved && m_Drag < 0 && m_SliderDrag < 0 && !m_Exercise.done) {
 			m_Exercise.done = true;
 			++m_Exercise.solved_count;
 			m_Flash = 1.0f;
@@ -599,7 +512,7 @@ namespace editor {
 		handle(c, v, vcol, m_Hot == 1);
 		label_at(c, u, 12.0f, u.y >= v.y ? -12.0f : 26.0f, "\\mathbf{u} = " + pair(u), ucol);
 		label_at(c, v, 12.0f, v.y > u.y ? -12.0f : 26.0f, "\\mathbf{v} = " + pair(v), vcol);
-		if (f.shows("scale")) slider(c, "k", m_K, -2.0f, 3.0f, 0.25f, rgba(col::warning, 1.0f));
+		if (f.shows("scale")) slider(c, 0, "k", m_K, -2.0f, 3.0f, 0.25f, rgba(col::warning, 1.0f));
 
 		if (m_Goal == "sum" && m_Target.size() == 2) {
 			m_Exercise.solved = same(w, { m_Target[0], m_Target[1] }) && !zero(u) && !zero(v);
@@ -782,7 +695,7 @@ namespace editor {
 			const ImVec4 pcol = m_T < 0.0f && ray > 0.5f ? col::text_dim : col::warning;
 			dot_at(c, P, rgba(pcol, pt), 6.0f);
 			label_at(c, P, 10.0f, 26.0f, "\\mathbf{P}(" + num(m_T) + ") = " + pair(P), rgba(pcol, pt), pt, 0.9f);
-			slider(c, "t", m_T, -3.0f, 4.0f, 0.1f, rgba(col::warning, 1.0f));
+			slider(c, 0, "t", m_T, -3.0f, 4.0f, 0.1f, rgba(col::warning, 1.0f));
 		}
 
 		if (m_Goal == "on_line") {

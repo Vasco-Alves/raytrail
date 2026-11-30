@@ -15,6 +15,19 @@
             ]
         },
         {
+            "title": "Space and transforms",
+            "summary": "A third axis, the cross product, and matrices that turn, stretch and move things: how an object takes its place in a scene, and a point of the scene its place on the screen.",
+            "lessons": [
+                "three_dimensions.json",
+                "the_cross_product.json",
+                "what_a_matrix_does.json",
+                "rotation_and_scale.json",
+                "translation.json",
+                "local_and_world.json",
+                "from_space_to_the_screen.json"
+            ]
+        },
+        {
             "title": "Rays",
             "summary": "An image made of rays: one from the camera through each pixel, and what it finds where it lands.",
             "lessons": [ "one_ray_per_pixel.json" ]

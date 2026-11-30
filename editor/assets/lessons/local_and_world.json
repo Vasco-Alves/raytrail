@@ -1,0 +1,63 @@
+{
+    "title": "Local and world",
+    "summary": "Every object has axes of its own: from them to the world's and back, and objects carried on other objects' axes.",
+    "steps": [
+        {
+            "title": "An object's own axes",
+            "text": [
+                "An object carries axes of its own: an origin $\\mathbf{O}'$ where it stands, and axes $x'$ and $y'$ that turn with it. Its shape is described on them, once and for all: the point $\\mathbf{P}$ is $(2, 1)$, two along $x'$ and one along $y'$, wherever the object goes.",
+                "Those are its **local** coordinates. The **world**'s are read on the grid that never moves."
+            ],
+            "try": [
+                "Drag the object's origin to move it, and the tip of its $x'$ axis to turn it: P goes with it, and stays $(2, 1)$ on its axes."
+            ],
+            "figure": { "kind": "frames", "show": [ "local" ] }
+        },
+        {
+            "title": "From local to world",
+            "text": [
+                "To find P in the world, walk its local coordinates along the object's axes: from $\\mathbf{O}'$, 2 along $x'$, then 1 along $y'$. Those axes are the world's turned by the object's rotation $R$, so $$\\mathbf{P}_{\\text{world}} = \\mathbf{O}' + R\\,\\mathbf{P}_{\\text{local}}$$",
+                "That is the model matrix of the last lesson, with no stretch: it takes local coordinates to the world's."
+            ],
+            "try": [
+                "Turn the object a quarter turn: P's local coordinates stay $(2, 1)$, and its world ones change."
+            ],
+            "figure": { "kind": "frames", "show": [ "local", "world" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "P is always $(2, 1)$ from $\\mathbf{O}'$ on the object's axes. Unturned, that is 2 right and 1 up: so where does $\\mathbf{O}'$ have to go? A quarter or a half turn works too, with $\\mathbf{O}'$ somewhere else."
+            ],
+            "task": "Land $\\mathbf{P}$ on $\\mathbf{X} = ({x}, {y})$.",
+            "figure": { "kind": "frames", "show": [ "local", "world" ], "goal": { "land": "random" } }
+        },
+        {
+            "title": "Parents and children",
+            "text": [
+                "An object can stand on another's axes: a wheel on a car, a hand on an arm, a moon round a planet. The **child**'s place and turn are given on its **parent**'s axes, so wherever the parent goes, the child goes with it, and turns with it.",
+                "Its matrix to the world is its parent's after its own: $$M_{\\text{world}} = M_{\\text{parent}}\\,M_{\\text{local}}$$ A parent can have a parent too, and a scene built that way is a tree, a **scene graph**. In Raytrail's Hierarchy, drag one object onto another to make it its child: its Transform is then read on its parent's axes."
+            ],
+            "try": [
+                "Turn the parent: the child goes round with it. Slide $\\phi$: only the child turns, on its parent's axes."
+            ],
+            "figure": { "kind": "frames", "show": [ "local", "child" ] }
+        },
+        {
+            "title": "And back",
+            "text": [
+                "The other way is needed as often: a point of the world, read on an object's own axes. Undo what the model matrix did, in the opposite order: take the move away, then turn back, $$\\mathbf{Q}_{\\text{local}} = R^{-1}\\,(\\mathbf{Q}_{\\text{world}} - \\mathbf{O}')$$ Turning back is turning by $-\\theta$; a stretch would be undone last of all.",
+                "That is the inverse of the model matrix, $M^{-1}$, and it is how Raytrail's path tracer meets shapes: it brings each ray into a shape's own space, where every sphere is the same, radius 1 at the origin, and takes the hit back out to the world."
+            ],
+            "try": [
+                "Drag $\\mathbf{Q}$, then turn the object: Q stays where it is in the world, while its coordinates on the object's axes change."
+            ],
+            "figure": { "kind": "frames", "show": [ "local", "inverse" ] }
+        }
+    ],
+    "references": [
+        { "title": "Coordinate Systems", "by": "LearnOpenGL", "url": "https://learnopengl.com/Getting-started/Coordinate-Systems" },
+        { "title": "Scene graph", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Scene_graph" },
+        { "title": "Matrix multiplication as composition, Chapter 4 of Essence of linear algebra", "by": "3Blue1Brown", "url": "https://www.youtube.com/watch?v=XkY2DOUCWMU", "watch": true }
+    ]
+}

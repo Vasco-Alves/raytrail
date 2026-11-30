@@ -201,6 +201,47 @@ namespace {
 		}
 	}
 
+	// The figures of space and transforms: goals of three, four and five numbers, and
+	// their mistakes.
+	void test_space_goals() {
+		std::string error;
+		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "steps": [
+			{ "title": "A", "text": "x", "task": "t", "figure": { "kind": "space", "show": [ "box" ], "goal": { "place": [ 1, 2, 3 ] } } },
+			{ "title": "B", "text": "x", "task": "t", "figure": { "kind": "matrix", "goal": { "matrix": [ 0, -1, 1, 0 ] } } },
+			{ "title": "C", "text": "x", "task": "t", "figure": { "kind": "transform", "show": [ "rotate", "translate" ], "goal": { "match": [ 90, 1, 1, 2, -1 ] } } },
+			{ "title": "D", "text": "x", "task": "t", "figure": { "kind": "projection", "show": [ "pixels" ], "goal": { "pixel": "random" } } }
+		] })"), error);
+		check(lesson.has_value(), "goals of three, four and five numbers parse " + error);
+		if (lesson) {
+			const auto& s = lesson->steps;
+			check(s[0].figure && s[0].figure->kind == Figure::Kind::Space && s[0].figure->target == std::vector<float>{ 1, 2, 3 },
+				"a point in space to place");
+			check(s[1].figure && s[1].figure->target == std::vector<float>{ 0, -1, 1, 0 }, "a matrix to make, row by row");
+			check(s[2].figure && s[2].figure->target.size() == 5 && s[2].figure->shows("translate"), "an F to fit: its turn, stretches and move");
+			check(s[3].figure && s[3].figure->random && s[3].figure->goal == "pixel", "a random pixel to land on");
+		}
+
+		const struct {
+			const char* figure;
+			std::vector<const char*> says;
+		} mistakes[] = {
+			{ R"({ "kind": "space", "goal": { "place": [ 1, 2 ] } })", { "\"place\"", "[x, y, z]" } },
+			{ R"({ "kind": "matrix", "goal": { "matrix": [ 1, 0, 0 ] } })", { "\"matrix\"", "[a, b, c, d]" } },
+			{ R"({ "kind": "transform", "goal": { "match": 3 } })", { "\"match\"", "[angle, sx, sy, tx, ty]" } },
+			{ R"({ "kind": "cross", "goal": { "area": [ 1, 2 ] } })", { "\"area\"", "a number" } },
+			{ R"({ "kind": "frames", "goal": { "pixel": 3 } })", { "\"pixel\"", "\"land\"" } },
+			{ R"({ "kind": "projection", "show": [ "rotate" ] })", { "\"rotate\"", "\"ray\"", "\"focal\"" } },
+		};
+		for (const auto& m : mistakes) {
+			const std::string text = R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "task": "t", "figure": )" +
+				std::string(m.figure) + " } ] }";
+			const std::string e = error_of(text.c_str());
+			bool named = !e.empty();
+			for (const char* part : m.says) named = named && contains(e, part);
+			check(named, std::string("a mistake is caught and named: ") + m.figure + " -> " + e);
+		}
+	}
+
 	// A course written to a folder of its own: what loads, and what is said about
 	// what doesn't.
 	void test_course_format() {
@@ -375,6 +416,7 @@ int main() {
 	test_format();
 	test_figures();
 	test_exercises_and_media();
+	test_space_goals();
 	test_setups_add_up();
 	test_course_format();
 	test_shipped_lessons();

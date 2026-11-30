@@ -1,0 +1,61 @@
+{
+    "title": "What a matrix does",
+    "summary": "A grid of numbers that moves the whole plane: its columns are where the axes land, and every point follows them.",
+    "steps": [
+        {
+            "title": "Where the axes go",
+            "text": [
+                "Picture the plane drawn on a rubber sheet that can be stretched, turned or slanted, but keeps its lines straight and its origin where it is. Such a move is set entirely by where two arrows land: $\\mathbf{i} = (1, 0)$, one step along x, and $\\mathbf{j} = (0, 1)$, one step up.",
+                "Write where they land as the two columns of a **matrix**: $$M = \\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}$$ $(a, c)$ is where $\\mathbf{i}$ lands, and $(b, d)$ where $\\mathbf{j}$ does."
+            ],
+            "try": [
+                "Drag the tips of $M\\mathbf{i}$ and $M\\mathbf{j}$, and watch the matrix change with them."
+            ],
+            "figure": { "kind": "matrix", "show": [ "matrix" ] }
+        },
+        {
+            "title": "Every point follows",
+            "text": [
+                "A point $\\mathbf{p} = (x, y)$ is $x$ steps of $\\mathbf{i}$ and $y$ steps of $\\mathbf{j}$. Move the steps and the point moves with them: it lands at $x$ of $M\\mathbf{i}$ plus $y$ of $M\\mathbf{j}$. $$M\\mathbf{p} = x \\begin{bmatrix} a \\\\ c \\end{bmatrix} + y \\begin{bmatrix} b \\\\ d \\end{bmatrix} = \\begin{bmatrix} a x + b y \\\\ c x + d y \\end{bmatrix}$$",
+                "The whole grid moves the same way: its lines stay straight and evenly spaced, and the origin stays put."
+            ],
+            "try": [
+                "Watch the faint grid as you drag: it becomes a grid of parallelograms."
+            ],
+            "figure": { "kind": "matrix", "show": [ "grid", "point", "matrix" ] }
+        },
+        {
+            "title": "Some matrices",
+            "text": [
+                "A few matter so much they have names. The **identity** leaves $\\mathbf{i}$ and $\\mathbf{j}$ where they are, and moves nothing. A **scale** stretches along the axes, a **mirror** flips, and a **shear** slants: these three make everything twice as wide, mirror it in the y axis, and slant it to the right. $$\\begin{bmatrix} 2 & 0 \\\\ 0 & 1 \\end{bmatrix} \\quad \\begin{bmatrix} -1 & 0 \\\\ 0 & 1 \\end{bmatrix} \\quad \\begin{bmatrix} 1 & 1 \\\\ 0 & 1 \\end{bmatrix}$$",
+                "The F shows what each one does: it looks different every way round, so a mirror can't hide."
+            ],
+            "try": [
+                "Make each of them, and watch the F.",
+                "Put $M\\mathbf{i}$ and $M\\mathbf{j}$ on one line: the whole plane collapses onto it, and the F with it."
+            ],
+            "figure": { "kind": "matrix", "show": [ "grid", "shape", "matrix" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Work out where $\\mathbf{i}$ and $\\mathbf{j}$ have to land, then drag them there. The F shows whether it's right."
+            ],
+            "task": "Make the matrix that {name}.",
+            "figure": { "kind": "matrix", "show": [ "grid", "shape" ], "goal": { "matrix": "random" } }
+        },
+        {
+            "title": "In 3D",
+            "text": [
+                "In space a matrix has three columns, where the x, y and z axes land: a $3 \\times 3$ grid of numbers, and every point follows them in the same way. Turning, stretching and mirroring an object in a scene are all matrices like this.",
+                "Two matrices one after the other make one matrix, their product. The next lesson puts turns and stretches together, and finds that their order matters."
+            ],
+            "figure": { "kind": "matrix", "show": [ "grid", "shape", "matrix" ] }
+        }
+    ],
+    "references": [
+        { "title": "Linear transformations and matrices, Chapter 3 of Essence of linear algebra", "by": "3Blue1Brown", "url": "https://www.youtube.com/watch?v=kYB8IZa5AuE", "watch": true },
+        { "title": "The matrix, chapter 6 of Immersive Linear Algebra", "by": "J. Ström, K. Åström and T. Akenine-Möller", "url": "http://immersivemath.com/ila/ch06_matrices/ch06.html" },
+        { "title": "Transformation matrix", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Transformation_matrix" }
+    ]
+}

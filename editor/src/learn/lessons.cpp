@@ -145,9 +145,12 @@ namespace editor::lessons {
 
 		// The figures: the parts each can show and the exercises it can set
 		// (learn/figures.hpp draws them and checks the exercises).
+		// A goal takes true (0 numbers), a number (1), or a list of so many numbers;
+		// one that takes numbers takes "random" too.
 		struct GoalKind {
 			const char* name;
-			enum class Takes { Pair, Number, Flag } takes; // [x, y] or "random"; a number or "random"; true
+			int numbers;
+			const char* shape; // the numbers, as the error says them
 		};
 		struct FigureKind {
 			const char* name;
@@ -155,17 +158,23 @@ namespace editor::lessons {
 			std::vector<const char*> parts;
 			std::vector<GoalKind> goals;
 		};
-		using Takes = GoalKind::Takes;
 		const FigureKind kFigures[] = {
-			{ "point", Figure::Kind::Point, { "coordinates", "projections", "quadrants" }, { { "place", Takes::Pair } } },
-			{ "vector", Figure::Kind::Vector, { "components", "label", "copies", "origin" }, { { "make", Takes::Pair } } },
-			{ "vector_sum", Figure::Kind::VectorSum, { "sum", "parallelogram", "scale", "difference" }, { { "sum", Takes::Pair } } },
-			{ "length", Figure::Kind::Length, { "triangle", "length", "unit" }, { { "length", Takes::Number } } },
-			{ "dot", Figure::Kind::Dot, { "value", "angle", "projection" }, { { "perpendicular", Takes::Flag }, { "dot", Takes::Number } } },
-			{ "line", Figure::Kind::Line, { "point", "ray", "segment", "normal" }, { { "on_line", Takes::Flag } } },
-			{ "circle", Figure::Kind::Circle, { "distance", "equation" }, { { "on_circle", Takes::Flag } } },
-			{ "ray_circle", Figure::Kind::RayCircle, { "point", "circle", "hits" }, { { "graze", Takes::Flag } } },
-			{ "ray_sphere", Figure::Kind::RaySphere, { "point", "sphere", "hits" }, { { "graze", Takes::Flag } } },
+			{ "point", Figure::Kind::Point, { "coordinates", "projections", "quadrants" }, { { "place", 2, "[x, y]" } } },
+			{ "vector", Figure::Kind::Vector, { "components", "label", "copies", "origin" }, { { "make", 2, "[x, y]" } } },
+			{ "vector_sum", Figure::Kind::VectorSum, { "sum", "parallelogram", "scale", "difference" }, { { "sum", 2, "[x, y]" } } },
+			{ "length", Figure::Kind::Length, { "triangle", "length", "unit" }, { { "length", 1, "a number" } } },
+			{ "dot", Figure::Kind::Dot, { "value", "angle", "projection" }, { { "perpendicular", 0, "true" }, { "dot", 1, "a number" } } },
+			{ "line", Figure::Kind::Line, { "point", "ray", "segment", "normal" }, { { "on_line", 0, "true" } } },
+			{ "circle", Figure::Kind::Circle, { "distance", "equation" }, { { "on_circle", 0, "true" } } },
+			{ "ray_circle", Figure::Kind::RayCircle, { "point", "circle", "hits" }, { { "graze", 0, "true" } } },
+			{ "ray_sphere", Figure::Kind::RaySphere, { "point", "sphere", "hits" }, { { "graze", 0, "true" } } },
+			{ "space", Figure::Kind::Space, { "coordinates", "box", "length" }, { { "place", 3, "[x, y, z]" } } },
+			{ "cross", Figure::Kind::Cross, { "parallelogram", "cross", "area", "swap" }, { { "area", 1, "a number" } } },
+			{ "matrix", Figure::Kind::Matrix, { "grid", "shape", "point", "matrix" }, { { "matrix", 4, "[a, b, c, d]" } } },
+			{ "transform", Figure::Kind::Transform, { "rotate", "scale", "translate", "order", "homogeneous", "vector" },
+				{ { "match", 5, "[angle, sx, sy, tx, ty]" } } },
+			{ "frames", Figure::Kind::Frames, { "local", "world", "child", "inverse" }, { { "land", 2, "[x, y]" } } },
+			{ "projection", Figure::Kind::Projection, { "ray", "similar", "pixels", "depth", "focal" }, { { "pixel", 1, "a number" } } },
 		};
 
 		// "a", "a or b", "a, b or c".
@@ -191,24 +200,24 @@ namespace editor::lessons {
 			if (it == kind.goals.end())
 				fail("\"goal\" is " + in_quotes(name) + ", not one " + in_quotes(kind.name) + " sets (it has " + one_of(names) + ")");
 			f.goal = name;
-			const bool random = value.is_string() && value.get<std::string>() == "random";
-			switch (it->takes) {
-			case Takes::Pair:
-				if (random) f.random = true;
-				else {
-					if (!value.is_array() || value.size() != 2 || !value[0].is_number() || !value[1].is_number())
-						fail(in_quotes(name) + " is not [x, y] or \"random\"");
-					f.target = { value[0].get<float>(), value[1].get<float>() };
-				}
-				break;
-			case Takes::Number:
-				if (random) f.random = true;
-				else if (value.is_number()) f.target = { value.get<float>() };
-				else fail(in_quotes(name) + " is not a number or \"random\"");
-				break;
-			case Takes::Flag:
+			if (it->numbers == 0) {
 				if (!value.is_boolean() || !value.get<bool>()) fail(in_quotes(name) + " is not true");
-				break;
+				return;
+			}
+			if (value.is_string() && value.get<std::string>() == "random") {
+				f.random = true;
+				return;
+			}
+			const std::string wrong = in_quotes(name) + " is not " + it->shape + " or \"random\"";
+			if (it->numbers == 1) {
+				if (!value.is_number()) fail(wrong);
+				f.target = { value.get<float>() };
+				return;
+			}
+			if (!value.is_array() || static_cast<int>(value.size()) != it->numbers) fail(wrong);
+			for (const json& v : value) {
+				if (!v.is_number()) fail(wrong);
+				f.target.push_back(v.get<float>());
 			}
 		}
 

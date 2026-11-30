@@ -1,0 +1,61 @@
+{
+    "title": "Rotation and scale",
+    "summary": "Turning and stretching with matrices, and one after the other: the order matters.",
+    "steps": [
+        {
+            "title": "Turning",
+            "text": [
+                "Turning the plane by an angle $\\theta$ about the origin takes $\\mathbf{i}$ to $(\\cos\\theta, \\sin\\theta)$, a point on the unit circle, and $\\mathbf{j}$ a quarter turn further on, to $(-\\sin\\theta, \\cos\\theta)$. Those are the columns of the **rotation matrix**: $$R = \\begin{bmatrix} \\cos\\theta & -\\sin\\theta \\\\ \\sin\\theta & \\cos\\theta \\end{bmatrix}$$",
+                "A positive angle turns anticlockwise. Lengths and angles stay as they were: a rotation only turns."
+            ],
+            "try": [
+                "Slide $\\theta$ and watch the matrix: two of its numbers are always equal, and the other two opposites."
+            ],
+            "figure": { "kind": "transform", "show": [ "rotate" ] }
+        },
+        {
+            "title": "Stretching",
+            "text": [
+                "A **scale** stretches each axis by its own amount: $$S = \\begin{bmatrix} s_x & 0 \\\\ 0 & s_y \\end{bmatrix}$$ $s_x = 2$ makes everything twice as wide; a negative one mirrors the plane across an axis."
+            ],
+            "try": [
+                "Make $s_x$ negative: the F faces the other way.",
+                "Make $s_x$ and $s_y$ equal: the F keeps its shape and only changes size."
+            ],
+            "figure": { "kind": "transform", "show": [ "scale" ] }
+        },
+        {
+            "title": "One after the other",
+            "text": [
+                "Doing one matrix after another is doing their **product**, which is one matrix too. Scaling first and then turning is $R\\,S$, read from right to left, the way $R\\,S\\,\\mathbf{p}$ is worked out: $S$ first, on $\\mathbf{p}$.",
+                "The order matters. Scaling first stretches the F along its own axes, then turns it; turning first and then scaling stretches it along the plane's axes, and slants it. The dashed F is the other order, $S\\,R\\,\\mathbf{p}$."
+            ],
+            "try": [
+                "Set a turn and an uneven scale, and compare the two Fs.",
+                "Make $s_x$ and $s_y$ equal: then the order makes no difference."
+            ],
+            "figure": { "kind": "transform", "show": [ "rotate", "scale", "order" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Stretch first, then turn: find the angle by the F's stem, then the stretches by its arms. A mirror and a half turn can look alike: it's the placing that counts."
+            ],
+            "task": "Fit the F onto its dashed ghost.",
+            "figure": { "kind": "transform", "show": [ "rotate", "scale" ], "goal": { "match": "random" } }
+        },
+        {
+            "title": "Turning in 3D",
+            "text": [
+                "In space an object turns about an axis. Turns about x, about y and about z each have a matrix like $R$, with the turning axis left as it is; any way an object can face is three of them, one after the other.",
+                "That is what the Rotation in Raytrail's Inspector holds: three angles, in degrees, about x, y and z, put together in a fixed order. As in the plane, a different order would face the object another way."
+            ],
+            "figure": { "kind": "transform", "show": [ "rotate", "scale" ] }
+        }
+    ],
+    "references": [
+        { "title": "Matrix multiplication as composition, Chapter 4 of Essence of linear algebra", "by": "3Blue1Brown", "url": "https://www.youtube.com/watch?v=XkY2DOUCWMU", "watch": true },
+        { "title": "Rotation matrix", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Rotation_matrix" },
+        { "title": "Transformations", "by": "LearnOpenGL", "url": "https://learnopengl.com/Getting-started/Transformations" }
+    ]
+}

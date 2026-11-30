@@ -79,18 +79,21 @@ namespace editor::ui {
 		};
 
 		struct Node {
-			enum class Kind { Row, Text, Frac, Sqrt, Scripts, Space, Bars };
+			enum class Kind { Row, Text, Frac, Sqrt, Scripts, Space, Bars, Matrix };
 			Kind kind = Kind::Row;
 			std::string text;   // Text: UTF-8
 			Face face;          // Text
 			float gap = 0.0f;   // Text: space each side, in ems (an operator); Space: its width, in ems
 			float after = 0.0f; // Text: space after it, in ems (a comma)
+			float before = 0.0f; // Text: space before it, in ems (an operator's name, such as sin, after a symbol)
 			bool twice = false; // Bars: a double bar (a norm)
+			int cols = 0;       // Matrix: its columns (its kids are its cells, row by row; its text, "pmatrix" or "bmatrix")
 			std::vector<std::unique_ptr<Node>> kids; // Row: items; Frac: num, den; Sqrt: body; Scripts: base, sup, sub (null when absent)
 			// Measured:
 			float size = 0.0f;
 			Box box;
 			float sup_shift = 0.0f, sub_shift = 0.0f; // Scripts
+			std::vector<float> col_w, row_a, row_d;   // Matrix: each column's width, each row's ascent and descent
 		};
 		using NodePtr = std::unique_ptr<Node>;
 
@@ -151,27 +154,75 @@ namespace editor::ui {
 			// Items up to `stop` ('}', or 0 for the end), as one row.
 			NodePtr row(char stop) {
 				auto r = make(Node::Kind::Row);
-				while (!at_end() && *p != stop) {
-					if (*p == '^' || *p == '_') {
-						const bool sup = *p == '^';
-						++p;
-						NodePtr script = item();
-						if (!script) continue;
-						// The script hangs on the item before it (an empty one if none).
-						if (r->kids.empty() || r->kids.back()->kind != Node::Kind::Scripts) {
-							auto s = make(Node::Kind::Scripts);
-							s->kids.resize(3);
-							s->kids[0] = r->kids.empty() ? make(Node::Kind::Row) : std::move(r->kids.back());
-							if (!r->kids.empty()) r->kids.pop_back();
-							r->kids.push_back(std::move(s));
-						}
-						r->kids.back()->kids[sup ? 1 : 2] = std::move(script);
-						continue;
-					}
-					if (NodePtr n = item()) r->kids.push_back(std::move(n));
-				}
+				while (!at_end() && *p != stop) append(*r);
 				if (!at_end() && *p == stop) ++p;
 				return r;
+			}
+
+			// The next item onto row `r`, or a script onto its last item.
+			void append(Node& r) {
+				if (*p == '^' || *p == '_') {
+					const bool sup = *p == '^';
+					++p;
+					NodePtr script = item();
+					if (!script) return;
+					// The script hangs on the item before it (an empty one if none).
+					if (r.kids.empty() || r.kids.back()->kind != Node::Kind::Scripts) {
+						auto s = make(Node::Kind::Scripts);
+						s->kids.resize(3);
+						s->kids[0] = r.kids.empty() ? make(Node::Kind::Row) : std::move(r.kids.back());
+						if (!r.kids.empty()) r.kids.pop_back();
+						r.kids.push_back(std::move(s));
+					}
+					r.kids.back()->kids[sup ? 1 : 2] = std::move(script);
+					return;
+				}
+				if (NodePtr n = item()) r.kids.push_back(std::move(n));
+			}
+
+			// {word}: what's in the braces (an environment's name).
+			std::string braced() {
+				std::string word;
+				while (!at_end() && *p == ' ') ++p;
+				if (at_end() || *p != '{') return word;
+				++p;
+				while (!at_end() && *p != '}') word += *p++;
+				if (!at_end()) ++p;
+				return word;
+			}
+
+			// A matrix's cells, & between them and \\ between rows, up to \end{...}.
+			NodePtr matrix(const std::string& env) {
+				auto m = make(Node::Kind::Matrix);
+				m->text = env;
+				std::vector<std::vector<NodePtr>> rows(1);
+				rows.back().push_back(make(Node::Kind::Row));
+				while (!at_end()) {
+					while (!at_end() && *p == ' ') ++p;
+					if (at_end()) break;
+					if (*p == '&') {
+						++p;
+						rows.back().push_back(make(Node::Kind::Row));
+					} else if (p[0] == '\\' && p + 1 < end && p[1] == '\\') {
+						p += 2;
+						rows.emplace_back();
+						rows.back().push_back(make(Node::Kind::Row));
+					} else if (end - p >= 4 && std::strncmp(p, "\\end", 4) == 0) {
+						p += 4;
+						braced();
+						break;
+					} else {
+						append(*rows.back().back());
+					}
+				}
+				// A last row left empty (a \\ before \end) is no row.
+				if (rows.size() > 1 && rows.back().size() == 1 && rows.back().back()->kids.empty()) rows.pop_back();
+				for (const auto& r : rows) m->cols = std::max(m->cols, static_cast<int>(r.size()));
+				for (auto& r : rows) {
+					while (static_cast<int>(r.size()) < m->cols) r.push_back(make(Node::Kind::Row));
+					for (auto& cell : r) m->kids.push_back(std::move(cell));
+				}
+				return m;
 			}
 
 			// One item: a group, a command, a run of letters or digits, a symbol.
@@ -260,6 +311,21 @@ namespace editor::ui {
 					return b;
 				}
 				if (name == "left" || name == "right") return item(); // the delimiter after it, as is
+				if (name == "begin") {
+					const std::string env = braced();
+					if (env == "pmatrix" || env == "bmatrix" || env == "matrix") return matrix(env);
+					return text_node(env, {});
+				}
+				if (name == "end") {
+					braced();
+					return nullptr;
+				}
+				if (name == "sin" || name == "cos" || name == "tan" || name == "log" || name == "exp") {
+					NodePtr fn = text_node(name, {});
+					fn->before = 0.17f; // kept only after a symbol (see unary_signs)
+					fn->after = 0.17f;
+					return fn;
+				}
 				if (name == ",") return space(0.17f);
 				if (name == ";") return space(0.28f);
 				if (name == "quad") return space(1.0f);
@@ -286,17 +352,18 @@ namespace editor::ui {
 			}
 		};
 
-		// A binary operator with nothing before it (a sign: -x) takes no space.
+		// A binary operator with nothing before it (a sign: -x) takes no space; nor does
+		// an operator's name (sin) at the start, or after an operator, a bracket or a space.
 		void unary_signs(Node& n) {
 			if (n.kind == Node::Kind::Row) {
 				for (size_t i = 0; i < n.kids.size(); ++i) {
 					Node& k = *n.kids[i];
-					if (k.kind == Node::Kind::Text && k.gap > 0.0f && k.gap < 0.2f) {
-						const bool after_nothing = i == 0 ||
-							(n.kids[i - 1]->kind == Node::Kind::Text && (n.kids[i - 1]->gap > 0.0f || n.kids[i - 1]->text == "(" ||
-							n.kids[i - 1]->text == ","));
-						if (after_nothing) k.gap = 0.0f;
-					}
+					if (k.kind != Node::Kind::Text) continue;
+					const bool after_nothing = i == 0 ||
+						(n.kids[i - 1]->kind == Node::Kind::Text && (n.kids[i - 1]->gap > 0.0f || n.kids[i - 1]->text == "(" ||
+						n.kids[i - 1]->text == ","));
+					if (after_nothing && k.gap > 0.0f && k.gap < 0.2f) k.gap = 0.0f;
+					if (k.before > 0.0f && (after_nothing || n.kids[i - 1]->kind == Node::Kind::Space)) k.before = 0.0f;
 				}
 			}
 			for (auto& k : n.kids)
@@ -318,7 +385,7 @@ namespace editor::ui {
 			Box& b = n.box;
 			switch (n.kind) {
 			case Node::Kind::Text:
-				b.width = text_width(n.text.data(), n.text.data() + n.text.size(), size, n.face) + 2.0f * n.gap * size + n.after * size;
+				b.width = text_width(n.text.data(), n.text.data() + n.text.size(), size, n.face) + 2.0f * n.gap * size + (n.before + n.after) * size;
 				b.ascent = cap_ascent(size);
 				b.descent = text_descent(size);
 				break;
@@ -359,6 +426,30 @@ namespace editor::ui {
 				b.descent = body.box.descent + size * 0.06f;
 				break;
 			}
+			case Node::Kind::Matrix: {
+				const int cols = std::max(1, n.cols);
+				const int rows = static_cast<int>(n.kids.size()) / cols;
+				n.col_w.assign(cols, 0.0f);
+				n.row_a.assign(rows, cap_ascent(size));
+				n.row_d.assign(rows, text_descent(size));
+				for (int i = 0; i < static_cast<int>(n.kids.size()); ++i) {
+					Node& cell = *n.kids[i];
+					measure(cell, size, base);
+					n.col_w[i % cols] = std::max(n.col_w[i % cols], cell.box.width);
+					n.row_a[i / cols] = std::max(n.row_a[i / cols], cell.box.ascent);
+					n.row_d[i / cols] = std::max(n.row_d[i / cols], cell.box.descent);
+				}
+				const float col_gap = size * 0.8f, row_gap = size * 0.3f, bracket = size * 0.45f;
+				float w = 2.0f * bracket, h = 0.0f;
+				for (int c = 0; c < cols; ++c) w += n.col_w[c] + (c > 0 ? col_gap : 0.0f);
+				for (int r = 0; r < rows; ++r) h += n.row_a[r] + n.row_d[r] + (r > 0 ? row_gap : 0.0f);
+				// Centred on the math axis, a little above the baseline.
+				const float axis = size * 0.27f;
+				b.width = w;
+				b.ascent = h * 0.5f + axis + size * 0.12f;
+				b.descent = h * 0.5f - axis + size * 0.12f;
+				break;
+			}
 			case Node::Kind::Scripts: {
 				Node& base_node = *n.kids[0];
 				measure(base_node, size, base);
@@ -389,7 +480,7 @@ namespace editor::ui {
 			const float size = n.size;
 			switch (n.kind) {
 			case Node::Kind::Text:
-				draw_text(dl, x + n.gap * size, baseline, n.text.data(), n.text.data() + n.text.size(), size, col, n.face);
+				draw_text(dl, x + (n.gap + n.before) * size, baseline, n.text.data(), n.text.data() + n.text.size(), size, col, n.face);
 				break;
 			case Node::Kind::Space:
 				break;
@@ -436,6 +527,39 @@ namespace editor::ui {
 				dl->AddLine(ImVec2(x + rw * 0.55f, bottom), ImVec2(x + rw, top), col, bar);
 				dl->AddLine(ImVec2(x + rw, top), ImVec2(x + n.box.width, top), col, bar);
 				draw(body, dl, x + rw + size * 0.05f, baseline, col);
+				break;
+			}
+			case Node::Kind::Matrix: {
+				const int cols = std::max(1, n.cols);
+				const int rows = static_cast<int>(n.kids.size()) / cols;
+				const float col_gap = size * 0.8f, row_gap = size * 0.3f, bracket = size * 0.45f;
+				const float top = baseline - n.box.ascent, bottom = baseline + n.box.descent;
+				float y = top + size * 0.12f;
+				for (int r = 0; r < rows; ++r) {
+					const float row_baseline = y + n.row_a[r];
+					float cx = x + bracket;
+					for (int c = 0; c < cols; ++c) {
+						const Node& cell = *n.kids[r * cols + c];
+						draw(cell, dl, cx + (n.col_w[c] - cell.box.width) * 0.5f, row_baseline, col);
+						cx += n.col_w[c] + col_gap;
+					}
+					y = row_baseline + n.row_d[r] + row_gap;
+				}
+				const float t = std::max(1.0f, size * 0.06f);
+				const float l = x + bracket * 0.35f, r = x + n.box.width - bracket * 0.35f;
+				if (n.text == "bmatrix") {
+					const float serif = bracket * 0.4f;
+					dl->AddLine(ImVec2(l, top), ImVec2(l, bottom), col, t);
+					dl->AddLine(ImVec2(l, top), ImVec2(l + serif, top), col, t);
+					dl->AddLine(ImVec2(l, bottom), ImVec2(l + serif, bottom), col, t);
+					dl->AddLine(ImVec2(r, top), ImVec2(r, bottom), col, t);
+					dl->AddLine(ImVec2(r, top), ImVec2(r - serif, top), col, t);
+					dl->AddLine(ImVec2(r, bottom), ImVec2(r - serif, bottom), col, t);
+				} else if (n.text == "pmatrix") {
+					const float bow = bracket * 0.45f, mid = (top + bottom) * 0.5f;
+					dl->AddBezierQuadratic(ImVec2(l + bow, top), ImVec2(l - bow, mid), ImVec2(l + bow, bottom), col, t);
+					dl->AddBezierQuadratic(ImVec2(r - bow, top), ImVec2(r + bow, mid), ImVec2(r - bow, bottom), col, t);
+				}
 				break;
 			}
 			case Node::Kind::Scripts: {
@@ -583,6 +707,12 @@ namespace editor::ui {
 		return ImVec2(root->box.width, root->box.ascent + root->box.descent);
 	}
 
+	FormulaBox formula_box(const char* latex, float size) {
+		NodePtr root = parse(latex);
+		measure(*root, size, size);
+		return { root->box.width, root->box.ascent, root->box.descent };
+	}
+
 	ImVec2 formula_at(ImDrawList* dl, ImVec2 pos, const char* latex, float size, ImU32 color) {
 		NodePtr root = parse(latex);
 		measure(*root, size, size);
@@ -614,9 +744,16 @@ namespace editor::ui {
 				break;
 			case Piece::Kind::Formula:
 			case Piece::Kind::Display: {
-				const float fs = p.kind == Piece::Kind::Display ? size * 1.15f : size;
+				float fs = p.kind == Piece::Kind::Display ? size * 1.15f : size;
 				p.formula = parse(p.text.c_str());
 				measure(*p.formula, fs, fs);
+				// A displayed formula wider than the column is set smaller to fit, down to
+				// two thirds of its size (past that it would be too small to read: it runs over).
+				if (p.kind == Piece::Kind::Display && p.formula->box.width > width) {
+					fs *= std::max(0.66f, 0.98f * width / p.formula->box.width);
+					p.formula = parse(p.text.c_str());
+					measure(*p.formula, fs, fs);
+				}
 				p.width = p.formula->box.width;
 				p.ascent = p.formula->box.ascent;
 				p.descent = p.formula->box.descent;
@@ -678,7 +815,8 @@ namespace editor::ui {
 			const float descent = std::max(l.descent, text_descent(size));
 			const float gap = l.display ? size * 0.5f : 0.0f;
 			const float baseline = y + gap + ascent;
-			float x = origin.x + (l.display ? (width - l.width) * 0.5f : 0.0f);
+			// A displayed formula centred; one still too wide starts where the text does.
+			float x = origin.x + (l.display ? std::max(0.0f, (width - l.width) * 0.5f) : 0.0f);
 			for (size_t i = l.first; i < l.last; ++i) {
 				placed[i] = { x, baseline };
 				x += pieces[i].width;

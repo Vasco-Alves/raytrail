@@ -75,6 +75,27 @@
 //                  centre C and radius r, and the distance from P to C; "hits": where
 //                  the ray meets the circle, t1 and t2, and the discriminant (the ray
 //                  sweeps to and fro by itself). "ray_sphere": the same, of a sphere.
+//   "space":       3D axes and the ground, seen from a view dragged round; a point P set
+//                  by three sliders. "coordinates": its (x, y, z); "box": its feet on
+//                  the ground and the axes; "length": its distance from the origin.
+//   "cross":       3D, two vectors a and b dragged on the ground. "parallelogram": the
+//                  one they span; "cross": a x b; "area": its length, the area; "swap":
+//                  b x a too.
+//   "matrix":      a 2x2 matrix, its columns (where the axes land) dragged. "grid": the
+//                  plane's grid as the matrix moves it; "shape": an F, moved; "point": a
+//                  point and where it lands; "matrix": the matrix, written out.
+//   "transform":   an F turned, stretched and moved. "rotate": an angle, on a slider;
+//                  "scale": sx and sy, on sliders; "translate": its origin, dragged;
+//                  "order": the other order too, ghosted; "homogeneous": the 3x3 matrix;
+//                  "vector": a direction, which moving doesn't move.
+//   "frames":      an object with axes of its own, dragged and turned on the world's.
+//                  "local": its own grid, and a point's coordinates on it; "world": the
+//                  point's world coordinates; "child": a second object on the first;
+//                  "inverse": a world point, and where it is on the object's axes.
+//   "projection":  a camera from the side, its eye and its image, and a point dragged in
+//                  front. "ray": the ray from the point to the eye; "similar": the two
+//                  triangles; "pixels": the image's pixels, the one hit lit; "depth": a
+//                  second point, twice as far; "focal": the image's distance, on a slider.
 //
 // A figure can set an exercise, its "goal", that it checks as the reader drags; the
 // step's "task" says what to do, in words. A goal's target is given, or "random":
@@ -90,6 +111,15 @@
 //   "line":        { "on_line": true }: put Q on the line
 //   "circle":      { "on_circle": true }: put Q on the circle
 //   "ray_circle", "ray_sphere": { "graze": true }: make the ray only just touch it
+//   "space":       { "place": [x, y, z] }: put P there ({x}, {y}, {z})
+//   "cross":       { "area": k }: make |a x b|, the parallelogram's area, k
+//   "matrix":      { "matrix": [a, b, c, d] }: make the matrix [[a, b], [c, d]] ({matrix};
+//                  random: one of a few with names, {name})
+//   "transform":   { "match": [angle, sx, sy, tx, ty] }: fit the F onto its ghost (random:
+//                  only what the figure shows can change)
+//   "frames":      { "land": [x, y] }: move the object so its point lands there
+//   "projection":  { "pixel": k }: put the point where its image lands on pixel k
+//                  (counted from the top, from 1)
 //
 // A step's setup holds only what it changes. Entering a step sets the lab up as
 // the lesson starts it (lesson_defaults) and then applies the setup of every step
@@ -181,7 +211,8 @@ namespace editor::lessons {
 	// A step's figure (see the format above): which one, the parts it shows, and the
 	// exercise it sets, if it sets one.
 	struct Figure {
-		enum class Kind { Point, Vector, VectorSum, Length, Dot, Line, Circle, RayCircle, RaySphere };
+		enum class Kind { Point, Vector, VectorSum, Length, Dot, Line, Circle, RayCircle, RaySphere,
+			Space, Cross, Matrix, Transform, Frames, Projection };
 		Kind kind = Kind::Point;
 		std::vector<std::string> show;
 		std::string goal;          // the exercise ("place", "perpendicular", ...); "" for none
