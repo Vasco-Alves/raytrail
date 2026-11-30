@@ -27,7 +27,11 @@ namespace editor::ui {
 
 		constexpr float kSlant = 0.21f; // italic: how far a glyph leans, per unit of height above the baseline
 
-		float bold_offset(float size) { return std::max(0.6f, size * 0.045f); }
+		// Whole pixels: text starts on a whole pixel (ImGui truncates where it
+		// starts), so a fraction would make the second copy land 0, 1 or 2 pixels
+		// over depending on where the word falls, and the words of a line look of
+		// different weights.
+		float bold_offset(float size) { return std::max(1.0f, std::round(size * 0.05f)); }
 
 		ImU32 faded(ImU32 c, float alpha) {
 			ImVec4 v = ImGui::ColorConvertU32ToFloat4(c);
@@ -45,11 +49,11 @@ namespace editor::ui {
 			return w;
 		}
 
-		// Text with its baseline at `baseline`: bold drawn twice a hair apart,
-		// italic slanted by moving its vertices.
+		// Text with its baseline at `baseline`: bold drawn twice, a whole pixel or two
+		// apart from a whole pixel; italic slanted by moving its vertices.
 		void draw_text(ImDrawList* dl, float x, float baseline, const char* begin, const char* end, float size, ImU32 col, Face face) {
 			ImFont* font = ImGui::GetFont();
-			const ImVec2 pos(x, baseline - font_ascent(size));
+			const ImVec2 pos(std::floor(x), baseline - font_ascent(size));
 			const int first = dl->VtxBuffer.Size;
 			dl->AddText(font, size, pos, col, begin, end);
 			if (face.bold) dl->AddText(font, size, ImVec2(pos.x + bold_offset(size), pos.y), col, begin, end);
@@ -80,6 +84,7 @@ namespace editor::ui {
 			std::string text;   // Text: UTF-8
 			Face face;          // Text
 			float gap = 0.0f;   // Text: space each side, in ems (an operator); Space: its width, in ems
+			float after = 0.0f; // Text: space after it, in ems (a comma)
 			bool twice = false; // Bars: a double bar (a norm)
 			std::vector<std::unique_ptr<Node>> kids; // Row: items; Frac: num, den; Sqrt: body; Scripts: base, sup, sub (null when absent)
 			// Measured:
@@ -199,7 +204,12 @@ namespace editor::ui {
 				case '+': return text_node("+", {}, 0.17f);
 				case '-': return text_node(minus_sign(), {}, 0.17f);
 				case '=': case '<': case '>': return text_node(std::string(1, c), {}, 0.22f);
-				case ',': return text_node(",", {}, 0.0f);
+				case ',': {
+					// Punctuation: a thin space after it, as TeX sets it.
+					NodePtr comma = text_node(",", {}, 0.0f);
+					comma->after = 0.17f;
+					return comma;
+				}
 				case '|': {
 					auto b = make(Node::Kind::Bars);
 					b->twice = false;
@@ -283,7 +293,8 @@ namespace editor::ui {
 					Node& k = *n.kids[i];
 					if (k.kind == Node::Kind::Text && k.gap > 0.0f && k.gap < 0.2f) {
 						const bool after_nothing = i == 0 ||
-							(n.kids[i - 1]->kind == Node::Kind::Text && (n.kids[i - 1]->gap > 0.0f || n.kids[i - 1]->text == "("));
+							(n.kids[i - 1]->kind == Node::Kind::Text && (n.kids[i - 1]->gap > 0.0f || n.kids[i - 1]->text == "(" ||
+							n.kids[i - 1]->text == ","));
 						if (after_nothing) k.gap = 0.0f;
 					}
 				}
@@ -307,7 +318,7 @@ namespace editor::ui {
 			Box& b = n.box;
 			switch (n.kind) {
 			case Node::Kind::Text:
-				b.width = text_width(n.text.data(), n.text.data() + n.text.size(), size, n.face) + 2.0f * n.gap * size;
+				b.width = text_width(n.text.data(), n.text.data() + n.text.size(), size, n.face) + 2.0f * n.gap * size + n.after * size;
 				b.ascent = cap_ascent(size);
 				b.descent = text_descent(size);
 				break;
@@ -448,26 +459,57 @@ namespace editor::ui {
 			std::string text; // a word, or a formula's LaTeX
 			Face face;
 			bool code = false;
+			int link = -1;    // the link it is part of (an index into the paragraph's addresses), or -1
 			NodePtr formula;  // Formula, Display: laid out
 			float width = 0.0f, ascent = 0.0f, descent = 0.0f;
 		};
 
-		// Splits a paragraph into words, spaces and formulas, in their faces.
-		std::vector<Piece> tokenize(const char* text) {
+		// A link's address, if it is one a link may open: a web page.
+		bool web_address(const std::string& url) {
+			return url.rfind("https://", 0) == 0 || url.rfind("http://", 0) == 0;
+		}
+
+		// Splits a paragraph into words, spaces and formulas, in their faces; a
+		// link's words are marked with its address, kept in `urls`.
+		std::vector<Piece> tokenize(const char* text, std::vector<std::string>& urls) {
 			std::vector<Piece> pieces;
 			Face face;
 			std::string word;
 			bool word_code = false;
+			int link = -1;
+			const char* link_end = nullptr; // where the link's words end, at "]("
+			const char* after_link = nullptr; // past its ")"
 			const auto flush = [&]() {
 				if (word.empty()) return;
 				Piece w;
 				w.text = word;
 				w.face = face;
 				w.code = word_code;
+				w.link = link;
 				pieces.push_back(std::move(w));
 				word.clear();
 			};
 			for (const char* p = text; *p;) {
+				if (link >= 0 && p == link_end) {
+					flush();
+					link = -1;
+					p = after_link;
+					continue;
+				}
+				if (p[0] == '[' && link < 0) {
+					// [words](address): a link, if it closes on the same paragraph.
+					const char* mid = std::strstr(p + 1, "](");
+					const char* close = mid ? std::strchr(mid + 2, ')') : nullptr;
+					if (close) {
+						flush();
+						link = static_cast<int>(urls.size());
+						urls.emplace_back(mid + 2, close);
+						link_end = mid;
+						after_link = close + 1;
+						++p;
+						continue;
+					}
+				}
 				if (p[0] == '\\' && p[1] == '$') {
 					word += '$';
 					p += 2;
@@ -513,7 +555,11 @@ namespace editor::ui {
 					p += 1;
 				} else if (p[0] == ' ' || p[0] == '\n') {
 					flush();
-					if (pieces.empty() || pieces.back().kind != Piece::Kind::Space) pieces.push_back({ Piece::Kind::Space });
+					if (pieces.empty() || pieces.back().kind != Piece::Kind::Space) {
+						Piece space{ Piece::Kind::Space };
+						space.link = link; // underlined with the link's words
+						pieces.push_back(std::move(space));
+					}
 					++p;
 				} else {
 					word += *p++;
@@ -554,7 +600,8 @@ namespace editor::ui {
 		const float space_w = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, " ").x;
 
 		// Measure.
-		std::vector<Piece> pieces = tokenize(text);
+		std::vector<std::string> urls;
+		std::vector<Piece> pieces = tokenize(text, urls);
 		for (Piece& p : pieces) {
 			switch (p.kind) {
 			case Piece::Kind::Word:
@@ -617,10 +664,14 @@ namespace editor::ui {
 		}
 		close_line(pieces.size());
 
-		// Draw.
+		// Where each piece goes: the lines, one under the other.
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		const ImVec2 origin = ImGui::GetCursorScreenPos();
 		const float leading = size * 0.42f;
+		struct Placed {
+			float x, baseline;
+		};
+		std::vector<Placed> placed(pieces.size(), Placed{ 0.0f, 0.0f });
 		float y = origin.y;
 		for (const Line& l : lines) {
 			const float ascent = std::max(l.ascent, cap_ascent(size));
@@ -629,29 +680,65 @@ namespace editor::ui {
 			const float baseline = y + gap + ascent;
 			float x = origin.x + (l.display ? (width - l.width) * 0.5f : 0.0f);
 			for (size_t i = l.first; i < l.last; ++i) {
-				const Piece& p = pieces[i];
-				switch (p.kind) {
-				case Piece::Kind::Word:
-					if (p.code) {
-						dl->AddRectFilled(ImVec2(x, baseline - cap_ascent(size) - size * 0.12f),
-							ImVec2(x + p.width, baseline + text_descent(size) + size * 0.06f), code_bg, size * 0.18f);
-						draw_text(dl, x + code_pad, baseline, p.text.data(), p.text.data() + p.text.size(), size, code_col, {});
-					} else {
-						draw_text(dl, x, baseline, p.text.data(), p.text.data() + p.text.size(), size, base_col, p.face);
-					}
-					break;
-				case Piece::Kind::Formula:
-				case Piece::Kind::Display:
-					draw(*p.formula, dl, x, baseline, base_col);
-					break;
-				case Piece::Kind::Space:
-					break;
-				}
-				x += p.width;
+				placed[i] = { x, baseline };
+				x += pieces[i].width;
 			}
 			y = baseline + descent + gap + leading;
 		}
 		const float height = std::max(0.0f, y - origin.y - leading);
+
+		// The link under the mouse: underlined, the hand, its address, and a click opens it.
+		int hovered_link = -1;
+		if (!urls.empty() && style.alpha > 0.5f && ImGui::IsWindowHovered()) {
+			for (size_t i = 0; i < pieces.size() && hovered_link < 0; ++i) {
+				const Piece& p = pieces[i];
+				if (p.link < 0 || p.kind == Piece::Kind::Space) continue;
+				const ImVec2 a(placed[i].x, placed[i].baseline - cap_ascent(size) - size * 0.15f);
+				const ImVec2 b(placed[i].x + p.width, placed[i].baseline + text_descent(size) + size * 0.1f);
+				if (ImGui::IsMouseHoveringRect(a, b)) hovered_link = p.link;
+			}
+		}
+		if (hovered_link >= 0) {
+			const std::string& url = urls[hovered_link];
+			ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+			ImGui::SetTooltip("%s", url.c_str());
+			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && web_address(url)) {
+				if (ImGuiPlatformIO& io = ImGui::GetPlatformIO(); io.Platform_OpenInShellFn)
+					io.Platform_OpenInShellFn(ImGui::GetCurrentContext(), url.c_str());
+			}
+		}
+
+		// Draw.
+		const ImU32 link_col = faded(ImGui::GetColorU32(col::accent_text), style.alpha);
+		for (size_t i = 0; i < pieces.size(); ++i) {
+			const Piece& p = pieces[i];
+			const float x = placed[i].x, baseline = placed[i].baseline;
+			const ImU32 colour = p.link >= 0 ? link_col : base_col;
+			switch (p.kind) {
+			case Piece::Kind::Word:
+				if (p.code) {
+					dl->AddRectFilled(ImVec2(x, baseline - cap_ascent(size) - size * 0.12f),
+						ImVec2(x + p.width, baseline + text_descent(size) + size * 0.06f), code_bg, size * 0.18f);
+					draw_text(dl, x + code_pad, baseline, p.text.data(), p.text.data() + p.text.size(), size, code_col, {});
+				} else {
+					draw_text(dl, x, baseline, p.text.data(), p.text.data() + p.text.size(), size, colour, p.face);
+				}
+				break;
+			case Piece::Kind::Formula:
+			case Piece::Kind::Display:
+				draw(*p.formula, dl, x, baseline, colour);
+				break;
+			case Piece::Kind::Space:
+				break;
+			}
+			// A link is underlined while the mouse is on it, its spaces too (not
+			// one that ends a line).
+			if (p.link >= 0 && p.link == hovered_link && (p.kind != Piece::Kind::Space ||
+				(i + 1 < pieces.size() && pieces[i + 1].link == p.link && placed[i + 1].baseline == baseline))) {
+				const float u = baseline + std::max(1.0f, size * 0.09f);
+				dl->AddLine(ImVec2(x, u), ImVec2(x + p.width, u), link_col, std::max(1.0f, size * 0.06f));
+			}
+		}
 		ImGui::Dummy(ImVec2(width, height));
 		return height;
 	}

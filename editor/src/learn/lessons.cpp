@@ -143,14 +143,29 @@ namespace editor::lessons {
 			return in;
 		}
 
-		// The figures, and the parts each can show (learn/figures.hpp draws them).
+		// The figures: the parts each can show and the exercises it can set
+		// (learn/figures.hpp draws them and checks the exercises).
+		struct GoalKind {
+			const char* name;
+			enum class Takes { Pair, Number, Flag } takes; // [x, y] or "random"; a number or "random"; true
+		};
 		struct FigureKind {
 			const char* name;
 			Figure::Kind kind;
 			std::vector<const char*> parts;
+			std::vector<GoalKind> goals;
 		};
+		using Takes = GoalKind::Takes;
 		const FigureKind kFigures[] = {
-			{ "ray_sphere", Figure::Kind::RaySphere, { "point", "sphere", "hits" } },
+			{ "point", Figure::Kind::Point, { "coordinates", "projections", "quadrants" }, { { "place", Takes::Pair } } },
+			{ "vector", Figure::Kind::Vector, { "components", "label", "copies", "origin" }, { { "make", Takes::Pair } } },
+			{ "vector_sum", Figure::Kind::VectorSum, { "sum", "parallelogram", "scale", "difference" }, { { "sum", Takes::Pair } } },
+			{ "length", Figure::Kind::Length, { "triangle", "length", "unit" }, { { "length", Takes::Number } } },
+			{ "dot", Figure::Kind::Dot, { "value", "angle", "projection" }, { { "perpendicular", Takes::Flag }, { "dot", Takes::Number } } },
+			{ "line", Figure::Kind::Line, { "point", "ray", "segment", "normal" }, { { "on_line", Takes::Flag } } },
+			{ "circle", Figure::Kind::Circle, { "distance", "equation" }, { { "on_circle", Takes::Flag } } },
+			{ "ray_circle", Figure::Kind::RayCircle, { "point", "circle", "hits" }, { { "graze", Takes::Flag } } },
+			{ "ray_sphere", Figure::Kind::RaySphere, { "point", "sphere", "hits" }, { { "graze", Takes::Flag } } },
 		};
 
 		// "a", "a or b", "a, b or c".
@@ -159,6 +174,42 @@ namespace editor::lessons {
 			for (size_t i = 0; i < names.size(); ++i)
 				s += (i == 0 ? "" : i + 1 == names.size() ? " or " : ", ") + in_quotes(names[i]);
 			return s;
+		}
+
+		void get_goal(const json& j, const FigureKind& kind, Figure& f) {
+			std::vector<const char*> names;
+			for (const GoalKind& g : kind.goals) names.push_back(g.name);
+			if (!j.is_object() || j.size() != 1)
+				fail("\"goal\" is not an object of one key (" + in_quotes(kind.name) + " has " + one_of(names) + ")");
+			std::string name;
+			json value;
+			for (const auto& [k, v] : j.items()) {
+				name = k;
+				value = v;
+			}
+			const auto it = std::find_if(kind.goals.begin(), kind.goals.end(), [&](const GoalKind& g) { return name == g.name; });
+			if (it == kind.goals.end())
+				fail("\"goal\" is " + in_quotes(name) + ", not one " + in_quotes(kind.name) + " sets (it has " + one_of(names) + ")");
+			f.goal = name;
+			const bool random = value.is_string() && value.get<std::string>() == "random";
+			switch (it->takes) {
+			case Takes::Pair:
+				if (random) f.random = true;
+				else {
+					if (!value.is_array() || value.size() != 2 || !value[0].is_number() || !value[1].is_number())
+						fail(in_quotes(name) + " is not [x, y] or \"random\"");
+					f.target = { value[0].get<float>(), value[1].get<float>() };
+				}
+				break;
+			case Takes::Number:
+				if (random) f.random = true;
+				else if (value.is_number()) f.target = { value.get<float>() };
+				else fail(in_quotes(name) + " is not a number or \"random\"");
+				break;
+			case Takes::Flag:
+				if (!value.is_boolean() || !value.get<bool>()) fail(in_quotes(name) + " is not true");
+				break;
+			}
 		}
 
 		Figure get_figure(const json& j) {
@@ -178,6 +229,10 @@ namespace editor::lessons {
 			f.kind = kind->kind;
 			for (const auto& [key, value] : j.items()) {
 				if (key == "kind") continue;
+				if (key == "goal") {
+					get_goal(value, *kind, f);
+					continue;
+				}
 				if (key != "show") fail("\"figure\" has an unknown key " + in_quotes(key));
 				if (!value.is_array()) fail("\"show\" is not a list");
 				for (const json& part : value) {
@@ -189,6 +244,50 @@ namespace editor::lessons {
 				}
 			}
 			return f;
+		}
+
+		bool web_address(const std::string& url) {
+			return url.rfind("https://", 0) == 0 || url.rfind("http://", 0) == 0;
+		}
+
+		Image get_image(const json& j) {
+			if (!j.is_object()) fail("\"image\" is not an object");
+			Image image;
+			for (const auto& [key, value] : j.items()) {
+				if (key == "file") image.file = get_string(value, key);
+				else if (key == "caption") image.caption = get_string(value, key);
+				else fail("\"image\" has an unknown key " + in_quotes(key));
+			}
+			if (image.file.empty()) fail("\"image\" has no \"file\"");
+			// PNG: the one kind of image raylib is built to read here (no JPG).
+			if (std::filesystem::path(image.file).extension().string() != ".png")
+				fail("\"image\" is " + in_quotes(image.file) + ", not a PNG");
+			return image;
+		}
+
+		Reference get_reference(const json& j) {
+			if (!j.is_object()) fail("it is not an object");
+			Reference r;
+			for (const auto& [key, value] : j.items()) {
+				if (key == "title") r.title = get_string(value, key);
+				else if (key == "by") r.by = get_string(value, key);
+				else if (key == "url") r.url = get_string(value, key);
+				else if (key == "watch") r.watch = get_bool(value, key);
+				else fail("unknown key " + in_quotes(key));
+			}
+			if (r.title.empty()) fail("it has no \"title\"");
+			if (!web_address(r.url)) fail("its \"url\" is not a web address (http:// or https://)");
+			return r;
+		}
+
+		// Every [words](address) in a piece of rich text goes to the web.
+		void check_links(const std::string& text) {
+			for (size_t at = text.find("]("); at != std::string::npos; at = text.find("](", at + 2)) {
+				const size_t close = text.find(')', at + 2);
+				if (close == std::string::npos) continue;
+				const std::string url = text.substr(at + 2, close - at - 2);
+				if (!web_address(url)) fail("a link goes to " + in_quotes(url) + ", not a web address (http:// or https://)");
+			}
 		}
 
 		Setup get_setup(const json& j) {
@@ -236,18 +335,29 @@ namespace editor::lessons {
 				if (key == "title") step.title = get_string(value, key);
 				else if (key == "text") step.text = get_paragraphs(value, key);
 				else if (key == "try") step.try_this = get_paragraphs(value, key);
+				else if (key == "task") step.task = get_string(value, key);
 				else if (key == "figure") step.figure = get_figure(value);
+				else if (key == "image") step.image = get_image(value);
 				else if (key == "setup") {
 					try {
 						step.setup = get_setup(value);
 					} catch (const ParseError& e) {
 						fail("setup: " + e.message);
 					}
+					step.has_setup = true;
 				}
 				else fail("unknown key " + in_quotes(key));
 			}
 			if (step.title.empty()) fail("it has no \"title\"");
 			if (step.text.empty()) fail("it has no \"text\"");
+			// An exercise has its words and its goal, or neither.
+			const bool goal = step.figure && !step.figure->goal.empty();
+			if (goal && step.task.empty()) fail("its figure sets a \"goal\" but it has no \"task\" to say it");
+			if (!goal && !step.task.empty()) fail("it has a \"task\" but no figure with a \"goal\" to check it");
+			for (const std::string& p : step.text) check_links(p);
+			for (const std::string& t : step.try_this) check_links(t);
+			check_links(step.task);
+			if (step.image) check_links(step.image->caption);
 			return step;
 		}
 
@@ -273,11 +383,26 @@ namespace editor::lessons {
 						}
 					}
 				}
+				else if (key == "references") {
+					if (!value.is_array()) fail("\"references\" is not a list");
+					for (size_t i = 0; i < value.size(); ++i) {
+						try {
+							lesson.references.push_back(get_reference(value[i]));
+						} catch (const ParseError& e) {
+							fail("reference " + std::to_string(i + 1) + ", " + e.message);
+						}
+					}
+				}
 				else fail("unknown key " + in_quotes(key));
 			}
 			if (lesson.title.empty()) fail("it has no \"title\"");
-			if (lesson.scene.empty()) fail("it has no \"scene\"");
 			if (!has_steps || lesson.steps.empty()) fail("it has no \"steps\"");
+			// A page lesson has no scene to set up.
+			if (!lesson.has_scene()) {
+				for (size_t i = 0; i < lesson.steps.size(); ++i)
+					if (lesson.steps[i].has_setup)
+						fail("step " + std::to_string(i + 1) + " has a \"setup\", but the lesson has no \"scene\" to set up");
+			}
 			return lesson;
 		} catch (const ParseError& e) {
 			error = e.message;
@@ -315,11 +440,22 @@ namespace editor::lessons {
 			}
 			lesson->file = name;
 			lesson->id = std::filesystem::path(name).stem().string();
-			lesson->scene_path = dir / lesson->scene;
 			std::error_code ec;
-			if (!std::filesystem::is_regular_file(lesson->scene_path, ec)) {
-				errors.push_back(name + ": its scene " + in_quotes(lesson->scene) + " isn't there");
-				return std::nullopt;
+			if (lesson->has_scene()) {
+				lesson->scene_path = dir / lesson->scene;
+				if (!std::filesystem::is_regular_file(lesson->scene_path, ec)) {
+					errors.push_back(name + ": its scene " + in_quotes(lesson->scene) + " isn't there");
+					return std::nullopt;
+				}
+			}
+			for (size_t i = 0; i < lesson->steps.size(); ++i) {
+				auto& image = lesson->steps[i].image;
+				if (!image) continue;
+				image->path = dir / image->file;
+				if (!std::filesystem::is_regular_file(image->path, ec)) {
+					errors.push_back(name + ": step " + std::to_string(i + 1) + ", its image " + in_quotes(image->file) + " isn't there");
+					return std::nullopt;
+				}
 			}
 			return lesson;
 		}

@@ -1,0 +1,55 @@
+{
+    "title": "Lines, rays and segments",
+    "summary": "A point and a direction make a line; cut it at one end for a ray, at both for a segment; and which side of a line a point is on.",
+    "steps": [
+        {
+            "title": "A point and a direction",
+            "text": [
+                "A line through a point $\\mathbf{O}$, going in a direction $\\mathbf{D}$, is every point you can reach from $\\mathbf{O}$ by adding some multiple of $\\mathbf{D}$: $$\\mathbf{P}(t) = \\mathbf{O} + t\\,\\mathbf{D}$$ Each number $t$ gives one point of the line, and each point of the line has its own $t$.",
+                "$t = 0$ is $\\mathbf{O}$ itself; $t = 1$ is one whole $\\mathbf{D}$ along; a negative $t$ goes backwards."
+            ],
+            "try": [
+                "Slide $t$ and watch $\\mathbf{P}$ walk along the line.",
+                "Drag the tip of $\\mathbf{D}$: the line turns about $\\mathbf{O}$. Make $\\mathbf{D}$ longer: the same $t$ goes further."
+            ],
+            "figure": { "kind": "line", "show": [ "point" ] }
+        },
+        {
+            "title": "Rays and segments",
+            "text": [
+                "Keep only $t \\geq 0$ and the line becomes a **ray**: it starts at $\\mathbf{O}$ and goes on for ever one way. A camera's ray, a ray of light: each starts somewhere and goes one way.",
+                "Keep only $0 \\leq t \\leq 1$ and it becomes a **segment**, from $\\mathbf{O}$ to $\\mathbf{O} + \\mathbf{D}$: a piece with two ends, like the edge of a triangle."
+            ],
+            "try": [
+                "Slide $t$ below zero: $\\mathbf{P}$ leaves the ray, though it is still on the line.",
+                "Slide $t$ past 1: $\\mathbf{P}$ leaves the segment, though it is still on the ray."
+            ],
+            "figure": { "kind": "line", "show": [ "point", "ray", "segment" ] }
+        },
+        {
+            "title": "Which side",
+            "text": [
+                "Turn $\\mathbf{D}$ a quarter turn and you have a **normal** of the line, at right angles to it: $\\mathbf{n} = (-d_y,\\; d_x)$.",
+                "For any point $\\mathbf{Q}$, the dot product $\\mathbf{n} \\cdot (\\mathbf{Q} - \\mathbf{O})$ says which side of the line it is on: positive on the side $\\mathbf{n}$ points to, negative on the other, and zero exactly on the line.",
+                "This little test is how a rasterizer decides which pixels a triangle covers: a pixel is inside when it is on the inner side of all three of its edges."
+            ],
+            "try": [
+                "Drag $\\mathbf{Q}$ across the line and watch the sign flip.",
+                "Turn $\\mathbf{D}$ round: the normal turns with it, and the sides swap over."
+            ],
+            "figure": { "kind": "line", "show": [ "normal" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "On the line, the side test gives exactly zero. The points snap to the grid, and the line passes through grid points every whole $\\mathbf{D}$ along."
+            ],
+            "task": "Put $\\mathbf{Q}$ on the line, somewhere other than $\\mathbf{O}$ and the tip of $\\mathbf{D}$.",
+            "figure": { "kind": "line", "show": [ "normal" ], "goal": { "on_line": true } }
+        }
+    ],
+    "references": [
+        { "title": "Line (geometry)", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Line_(geometry)" },
+        { "title": "Ray Tracing in One Weekend: Rays, a Simple Camera, and Background", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" }
+    ]
+}

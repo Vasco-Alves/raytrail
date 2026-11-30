@@ -16,10 +16,12 @@ namespace editor {
 
 	namespace {
 
+		namespace col = ui::col;
+
 		// A small dim caps label over a group ("PART 1").
-		void caps(const char* text) {
+		void caps(const char* text, const ImVec4& colour = col::text_faint) {
 			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
-			ImGui::TextColored(ui::col::text_faint, "%s", text);
+			ImGui::TextColored(colour, "%s", text);
 			ImGui::PopFont();
 		}
 
@@ -28,19 +30,19 @@ namespace editor {
 		void progress_mark(ImDrawList* dl, ImVec2 centre, float r, float fraction, bool done) {
 			const float s = ui::ui_scale();
 			if (done) {
-				dl->AddCircleFilled(centre, r, ImGui::GetColorU32(ui::col::success), 32);
+				dl->AddCircleFilled(centre, r, ImGui::GetColorU32(col::success), 32);
 				ImGui::PushFont(nullptr, ui::kFontSizeSmall);
 				const ImVec2 ts = ImGui::CalcTextSize(ICON_FA_CHECK);
-				dl->AddText(ImVec2(centre.x - ts.x * 0.5f, centre.y - ts.y * 0.5f), ImGui::GetColorU32(ui::col::chrome), ICON_FA_CHECK);
+				dl->AddText(ImVec2(centre.x - ts.x * 0.5f, centre.y - ts.y * 0.5f), ImGui::GetColorU32(col::chrome), ICON_FA_CHECK);
 				ImGui::PopFont();
 				return;
 			}
-			dl->AddCircle(centre, r, ImGui::GetColorU32(ui::col::border), 32, 2.0f * s);
+			dl->AddCircle(centre, r, ImGui::GetColorU32(col::border), 32, 2.0f * s);
 			if (fraction > 0.0f) {
 				constexpr float kPi = 3.14159265358979f;
 				const float a0 = -kPi * 0.5f; // from the top, clockwise
 				dl->PathArcTo(centre, r, a0, a0 + 2.0f * kPi * std::min(fraction, 1.0f), 32);
-				dl->PathStroke(ImGui::GetColorU32(ui::col::accent), 0, 2.5f * s);
+				dl->PathStroke(ImGui::GetColorU32(col::accent), 0, 2.5f * s);
 			}
 		}
 
@@ -54,6 +56,12 @@ namespace editor {
 		m_Step = 0;
 	}
 
+	void LearnPanel::unload_images() {
+		for (auto& [file, texture] : m_Images)
+			if (texture.id != 0) UnloadTexture(texture);
+		m_Images.clear();
+	}
+
 	void LearnPanel::begin(int lesson, int step) {
 		m_Lesson = std::clamp(lesson, -1, static_cast<int>(m_Course.lessons.size()) - 1);
 		if (m_Lesson < 0) return;
@@ -64,6 +72,7 @@ namespace editor {
 		m_Dots.assign(count, 0.0f);
 		m_Reveal = m_ScrollTop = true;
 		m_Figure.reset();
+		m_Counted = 0;
 		reached(m_Step, false);
 	}
 
@@ -139,26 +148,53 @@ namespace editor {
 
 	void LearnPanel::on_imgui_render() {
 		const float s = ui::ui_scale();
+		if (page()) {
+			// A page of its own over Learn's place, its words in a column as wide as
+			// they read well.
+			const ImGuiViewport* viewport = ImGui::GetMainViewport();
+			ImGui::SetNextWindowPos(viewport->WorkPos);
+			ImGui::SetNextWindowSize(viewport->WorkSize);
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+			ImGui::PushStyleColor(ImGuiCol_WindowBg, col::panel);
+			const bool open = ImGui::Begin("##LearnPage", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
+				ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+			ImGui::PopStyleColor();
+			ImGui::PopStyleVar(2);
+			if (open) {
+				const float avail = ImGui::GetContentRegionAvail().x;
+				const float width = std::min(avail - 32.0f * s, 960.0f * s);
+				ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + (avail - width) * 0.5f, ImGui::GetCursorPosY() + 8.0f * s));
+				ImGui::BeginChild("##Column", ImVec2(width, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+				draw_contents();
+				ImGui::EndChild();
+			}
+			ImGui::End();
+			m_Reveal = false;
+			return;
+		}
 		ImGui::SetNextWindowSize(ImVec2(520.0f * s, 680.0f * s), ImGuiCond_FirstUseEver);
 		if (m_Reveal) ImGui::SetNextWindowFocus();
 		m_Reveal = false;
-		if (ImGui::Begin("Learn", nullptr, ImGuiWindowFlags_NoCollapse)) {
-			if (taking()) {
-				draw_lesson();
-			} else {
-				ImGui::BeginChild("##Course");
-				ui::heading("Learn", ui::kFontSizeTitle);
-				ImGui::PushTextWrapPos(0.0f);
-				ImGui::TextColored(ui::col::text_dim, "How a path tracer makes an image, from a single ray to a clear picture. "
-					"Each lesson moves the lab as it goes: the figures on its page, and the scene beside it.");
-				ImGui::PopTextWrapPos();
-				ImGui::Spacing();
-				ImGui::Spacing();
-				draw_course();
-				ImGui::EndChild();
-			}
-		}
+		if (ImGui::Begin("Learn", nullptr, ImGuiWindowFlags_NoCollapse)) draw_contents();
 		ImGui::End();
+	}
+
+	void LearnPanel::draw_contents() {
+		if (taking()) {
+			draw_lesson();
+			return;
+		}
+		ImGui::BeginChild("##Course");
+		ui::heading("Learn", ui::kFontSizeTitle);
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextColored(col::text_dim, "From the geometry of the plane to how a path tracer makes an image, a step at a time. "
+			"Each lesson's figures move, and can be dragged; its exercises check themselves; a lesson with a scene moves the lab as it goes.");
+		ImGui::PopTextWrapPos();
+		ImGui::Spacing();
+		ImGui::Spacing();
+		draw_course();
+		ImGui::EndChild();
 	}
 
 	void LearnPanel::draw_course() {
@@ -168,7 +204,6 @@ namespace editor {
 			empty_state(ICON_FA_GRADUATION_CAP, "No lessons", "None were found in assets/lessons.");
 			return;
 		}
-		const ImGuiStyle& style = ImGui::GetStyle();
 		const int total = static_cast<int>(m_Course.lessons.size());
 		const int done = finished();
 
@@ -241,24 +276,26 @@ namespace editor {
 				const bool started = it != progress.end() && !finished;
 				const int steps = static_cast<int>(lesson.steps.size());
 				const int at = started ? std::clamp(it->second.step, 0, steps - 1) : 0;
+				const int solved = it != progress.end() ? it->second.solved : 0;
 
 				ImGui::PushID(i);
 				const float w = ImGui::GetContentRegionAvail().x;
 				const float pad = 9.0f * s;
 				const float mark_r = 9.0f * s;
 				const float text_x = 8.0f * s + mark_r * 2.0f + 14.0f * s;
-				char right[48];
+				char right[64];
 				if (started) std::snprintf(right, sizeof(right), "step %d of %d", at + 1, steps);
 				else std::snprintf(right, sizeof(right), "%d steps", steps);
 				ImGui::PushFont(nullptr, kFontSizeSmall);
 				const float small = ImGui::GetFontSize();
 				const float right_w = ImGui::CalcTextSize(right).x;
+				const char* kind = lesson.has_scene() ? ICON_FA_CUBE "  with a scene" : ICON_FA_FILE_LINES "  a page";
 				ImGui::PopFont();
 				const float line = ImGui::GetTextLineHeight();
 				const float wrap_w = std::max(40.0f, w - text_x - 12.0f * s);
 				const ImVec2 summary_size = lesson.summary.empty() ? ImVec2(0.0f, 0.0f)
 					: ImGui::GetFont()->CalcTextSizeA(small, FLT_MAX, wrap_w, lesson.summary.c_str());
-				const float row_h = pad + line + (lesson.summary.empty() ? 0.0f : 3.0f * s + summary_size.y) + pad;
+				const float row_h = pad + line + (lesson.summary.empty() ? 0.0f : 3.0f * s + summary_size.y) + 3.0f * s + small + pad;
 
 				const ImVec2 p0 = ImGui::GetCursorScreenPos();
 				if (ImGui::Selectable("##Lesson", false, ImGuiSelectableFlags_None, ImVec2(w, row_h)) && on_start)
@@ -273,14 +310,19 @@ namespace editor {
 				dl->AddText(ImVec2(p0.x + text_x, p0.y + pad), ImGui::GetColorU32(col::text), title);
 				dl->AddText(ImGui::GetFont(), small, ImVec2(p0.x + w - right_w - 10.0f * s, p0.y + pad + (line - small) * 0.5f),
 					ImGui::GetColorU32(started ? col::accent_text : col::text_faint), right);
+				float y = p0.y + pad + line + 3.0f * s;
 				if (!lesson.summary.empty()) {
-					dl->AddText(ImGui::GetFont(), small, ImVec2(p0.x + text_x, p0.y + pad + line + 3.0f * s),
-						ImGui::GetColorU32(col::text_dim), lesson.summary.c_str(), nullptr, wrap_w);
+					dl->AddText(ImGui::GetFont(), small, ImVec2(p0.x + text_x, y), ImGui::GetColorU32(col::text_dim),
+						lesson.summary.c_str(), nullptr, wrap_w);
+					y += summary_size.y + 3.0f * s;
 				}
+				// What kind of lesson, and the exercises solved in it.
+				std::string extra = kind;
+				if (solved > 0) extra += "     " ICON_FA_STAR "  " + std::to_string(solved) + (solved == 1 ? " exercise solved" : " exercises solved");
+				dl->AddText(ImGui::GetFont(), small, ImVec2(p0.x + text_x, y), ImGui::GetColorU32(col::text_faint), extra.c_str());
 				ImGui::PopID();
 			}
 		}
-		(void)style;
 	}
 
 	void LearnPanel::draw_dots(int count) {
@@ -298,16 +340,108 @@ namespace editor {
 			if (hovered) ImGui::SetTooltip("%d. %s", i + 1, m_Course.lessons[m_Lesson].steps[i].title.c_str());
 			m_Dots[i] = ui::approach(m_Dots[i], i == m_Step ? 1.0f : 0.0f, dt, 10.0f);
 			const float r = (3.5f + 2.5f * m_Dots[i]) * s;
-			const ImVec4 colour = i == m_Step || hovered ? ui::col::accent
-				: i < m_Step ? ui::col::alpha(ui::col::accent, 0.45f) : ui::col::border;
+			const ImVec4 colour = i == m_Step || hovered ? col::accent
+				: i < m_Step ? col::alpha(col::accent, 0.45f) : col::border;
 			dl->AddCircleFilled(ImVec2(p.x + pitch * 0.5f, p.y + h * 0.5f), r, ImGui::GetColorU32(colour));
 			ImGui::PopID();
 		}
 	}
 
+	void LearnPanel::draw_exercise(const lessons::Step& step, float width) {
+		const FigureView::Exercise& ex = m_Figure.exercise();
+		if (!ex.active) return;
+		const float s = ui::ui_scale();
+		const ImVec4 tint = ex.solved ? col::success : col::accent;
+
+		ImGui::PushStyleColor(ImGuiCol_ChildBg, col::alpha(tint, 0.10f));
+		ImGui::PushStyleColor(ImGuiCol_Border, col::alpha(tint, 0.55f));
+		ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f * s);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * s, 12.0f * s));
+		ImGui::BeginChild("##Exercise", ImVec2(width, 0.0f),
+			ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_Borders);
+		const float inner = ImGui::GetContentRegionAvail().x;
+		caps(ex.solved ? ICON_FA_CIRCLE_CHECK "  SOLVED" : ICON_FA_PEN_TO_SQUARE "  YOUR TURN", ex.solved ? col::success : col::accent_text);
+		ui::RichStyle words;
+		words.size = ImGui::GetFontSize() * 1.1f;
+		ui::rich_text(m_Figure.task_words(step.task).c_str(), inner, words);
+		ImGui::Spacing();
+		ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+		const char* status = ex.solved ? "That's it."
+			: ex.done ? "Solved before: it's checked again as you let go."
+			: "Drag in the figure: it checks as you let go.";
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextColored(ex.solved ? col::success : col::text_dim, "%s", status);
+		if (ex.solved_count > 0) {
+			ImGui::SameLine(0.0f, 14.0f * s);
+			ImGui::TextColored(col::text_faint, ICON_FA_STAR "  %d solved", ex.solved_count);
+		}
+		ImGui::PopFont();
+		if (ex.random) {
+			const char* label = ICON_FA_SHUFFLE "  Another one";
+			const float bw = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+			ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - bw));
+			if (ui::button(label, ex.done ? ui::Kind::Primary : ui::Kind::Secondary)) m_Figure.another();
+			ui::tooltip("A new target, to practise");
+		}
+		ImGui::EndChild();
+		ImGui::PopStyleVar(2);
+		ImGui::PopStyleColor(2);
+	}
+
+	void LearnPanel::draw_image(const lessons::Image& image, float width) {
+		auto it = m_Images.find(image.file);
+		if (it == m_Images.end()) {
+			Texture2D texture = LoadTexture(image.path.string().c_str());
+			if (texture.id != 0) {
+				GenTextureMipmaps(&texture); // drawn smaller than it is, smoothly
+				SetTextureFilter(texture, TEXTURE_FILTER_TRILINEAR);
+			} else {
+				raytrail::logger::warn("Learn: could not load the image " + image.path.generic_string());
+			}
+			it = m_Images.emplace(image.file, texture).first;
+		}
+		const Texture2D& texture = it->second;
+		if (texture.id == 0 || texture.width <= 0) return;
+		const float s = ui::ui_scale();
+		const float w = std::min(width, static_cast<float>(texture.width) * s);
+		const float h = w * static_cast<float>(texture.height) / static_cast<float>(texture.width);
+		const ImVec2 p = ImGui::GetCursorScreenPos();
+		ImGui::GetWindowDrawList()->AddImageRounded(ImTextureID(texture.id), p, ImVec2(p.x + w, p.y + h), ImVec2(0.0f, 0.0f),
+			ImVec2(1.0f, 1.0f), IM_COL32_WHITE, 6.0f * s);
+		ImGui::Dummy(ImVec2(w, h));
+		if (!image.caption.empty()) {
+			ImGui::Dummy(ImVec2(0.0f, 2.0f * s));
+			ui::RichStyle caption;
+			caption.size = ImGui::GetFontSize() * 0.95f;
+			caption.color = ImGui::GetColorU32(col::text_dim);
+			ui::rich_text(image.caption.c_str(), w, caption);
+		}
+	}
+
+	void LearnPanel::draw_references(const lessons::Lesson& lesson, float width) {
+		if (lesson.references.empty()) return;
+		ImGui::Dummy(ImVec2(0.0f, 6.0f * ui::ui_scale()));
+		caps(ICON_FA_BOOK_OPEN "  TO READ AND WATCH NEXT");
+		ImGui::Spacing();
+		ui::RichStyle style;
+		style.size = ImGui::GetFontSize() * 1.05f;
+		const float icon_w = ImGui::GetFontSize() * 1.6f;
+		for (const lessons::Reference& r : lesson.references) {
+			const ImVec2 at = ImGui::GetCursorPos();
+			ImGui::TextColored(col::accent_text, "%s", r.watch ? ICON_FA_CIRCLE_PLAY : ICON_FA_BOOK);
+			ImGui::SetCursorPos(ImVec2(at.x + icon_w, at.y));
+			std::string text = "[" + r.title + "](" + r.url + ")";
+			if (!r.by.empty()) text += ", " + r.by;
+			if (r.watch) text += " (video)";
+			ui::rich_text(text.c_str(), width - icon_w, style);
+			ImGui::Dummy(ImVec2(0.0f, 2.0f));
+		}
+	}
+
 	void LearnPanel::draw_page(int index, float alpha, float shift, float width) {
 		if (alpha <= 0.001f || index < 0) return;
-		const lessons::Step& step = m_Course.lessons[m_Lesson].steps[index];
+		const lessons::Lesson& lesson = m_Course.lessons[m_Lesson];
+		const lessons::Step& step = lesson.steps[index];
 		const float size = ImGui::GetFontSize() * 1.1f;
 		ImGui::PushID(index);
 
@@ -330,20 +464,27 @@ namespace editor {
 		if (!step.try_this.empty()) {
 			ImGui::Dummy(ImVec2(0.0f, size * 0.2f));
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + shift);
-			ImGui::TextColored(ui::col::alpha(ui::col::accent_text, alpha), ICON_FA_HAND_POINTER "  Try it");
+			ImGui::TextColored(col::alpha(col::accent_text, alpha), ICON_FA_HAND_POINTER "  Try it");
 			ImGui::Dummy(ImVec2(0.0f, size * 0.15f));
 			ui::RichStyle item = body;
-			item.color = ImGui::GetColorU32(ui::col::text_dim);
+			item.color = ImGui::GetColorU32(col::text_dim);
 			const float indent = size * 1.3f;
 			ImDrawList* dl = ImGui::GetWindowDrawList();
 			for (const std::string& t : step.try_this) {
 				const ImVec2 at = ImGui::GetCursorScreenPos();
 				dl->AddText(ImGui::GetFont(), size, ImVec2(at.x + shift, at.y),
-					ImGui::GetColorU32(ui::col::alpha(ui::col::accent_text, alpha)), ICON_FA_ANGLE_RIGHT);
+					ImGui::GetColorU32(col::alpha(col::accent_text, alpha)), ICON_FA_ANGLE_RIGHT);
 				ImGui::SetCursorPosX(ImGui::GetCursorPosX() + shift + indent);
 				ui::rich_text(t.c_str(), width - indent, item);
 				ImGui::Dummy(ImVec2(0.0f, size * 0.3f));
 			}
+		}
+		// After the last step: what to read or watch next.
+		if (index + 1 == static_cast<int>(lesson.steps.size()) && alpha > 0.5f) {
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + shift);
+			ImGui::BeginGroup();
+			draw_references(lesson, width);
+			ImGui::EndGroup();
 		}
 		ImGui::PopID();
 	}
@@ -370,14 +511,16 @@ namespace editor {
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextColored(col::text_faint, "Part %d   " ICON_FA_ANGLE_RIGHT "   %s", part + 1, m_Course.parts[part].title.c_str());
 		}
-		const char* create = ICON_FA_CUBE "  Open in Create";
-		const float create_w = ImGui::CalcTextSize(create).x + style.FramePadding.x * 2.0f;
-		ImGui::SameLine(std::max(ImGui::GetCursorPosX() + style.ItemSpacing.x, ImGui::GetContentRegionMax().x - create_w));
-		if (button(create, Kind::Ghost)) {
-			if (on_open_in_create) on_open_in_create();
-			return;
+		if (lesson.has_scene()) {
+			const char* create = ICON_FA_CUBE "  Open in Create";
+			const float create_w = ImGui::CalcTextSize(create).x + style.FramePadding.x * 2.0f;
+			ImGui::SameLine(std::max(ImGui::GetCursorPosX() + style.ItemSpacing.x, ImGui::GetContentRegionMax().x - create_w));
+			if (button(create, Kind::Ghost)) {
+				if (on_open_in_create) on_open_in_create();
+				return;
+			}
+			tooltip("Takes this scene over to Create as it is now: change it, render it, keep it.");
 		}
-		tooltip("Takes this scene over to Create as it is now: change it, render it, keep it.");
 
 		// The lesson's title and its steps.
 		ImGui::Spacing();
@@ -388,7 +531,8 @@ namespace editor {
 		ImGui::TextColored(col::text_faint, "Step %d of %d", m_Step + 1, count);
 		ImGui::Separator();
 
-		// The step, scrolling above the buttons: its figure, then its words.
+		// The step, scrolling above the buttons: its figure and exercise, its image,
+		// then its words.
 		const float footer = ImGui::GetFrameHeight() + style.ItemSpacing.y * 2.0f + style.WindowPadding.y;
 		if (ImGui::BeginChild("##Step", ImVec2(0.0f, -footer))) {
 			if (m_ScrollTop) ImGui::SetScrollY(0.0f);
@@ -396,7 +540,20 @@ namespace editor {
 			ImGui::Spacing();
 			const float width = ImGui::GetContentRegionAvail().x;
 			if (step.figure) {
-				m_Figure.draw(*step.figure, width, std::min(width * 0.56f, 380.0f * s));
+				const float cap = (page() ? 470.0f : 380.0f) * s;
+				m_Figure.draw(*step.figure, width, std::min(width * 0.56f, cap));
+				ImGui::Dummy(ImVec2(0.0f, 8.0f * s));
+				draw_exercise(step, width);
+				// Each exercise solved counts in the lesson's progress.
+				if (m_Figure.exercise().solved_count > m_Counted) {
+					progress[lesson.id].solved += m_Figure.exercise().solved_count - m_Counted;
+					m_Counted = m_Figure.exercise().solved_count;
+					if (on_progress) on_progress();
+				}
+				ImGui::Dummy(ImVec2(0.0f, 8.0f * s));
+			}
+			if (step.image) {
+				draw_image(*step.image, width);
 				ImGui::Dummy(ImVec2(0.0f, 10.0f * s));
 			}
 			// The old page leaves first and the new one comes in as it goes: never
@@ -427,7 +584,7 @@ namespace editor {
 		ImGui::EndDisabled();
 		ImGui::SameLine();
 		if (button(ICON_FA_ROTATE_LEFT, Kind::Ghost)) go(m_Step);
-		tooltip("Sets this step up again, as it began.");
+		tooltip(lesson.has_scene() ? "Sets this step up again, as it began." : "Shows this step again, from its top.");
 		const bool last_step = m_Step + 1 == count;
 		const char* label = last_step ? ICON_FA_CHECK "  Finish" : "Next  " ICON_FA_ARROW_RIGHT;
 		const float width = ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.0f;

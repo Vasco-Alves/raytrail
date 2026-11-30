@@ -192,6 +192,7 @@ namespace editor {
 
 	void EditorApp::on_shutdown() {
 		save_engine_config(); // the window as it is left
+		m_LearnPanel.unload_images();
 		raytrail::physics::shutdown();
 		raytrail::render::shutdown();
 		m_ViewportPanel.on_shutdown();
@@ -296,6 +297,16 @@ namespace editor {
 
 		if (!m_IsProjectLoaded) {
 			update_window_title(); // the hub's: no project in it
+			return;
+		}
+
+		// Learn as a page shows no scene: nothing to play, nor to trace, nor to
+		// edit (the editor's shortcuts would act on a scene out of sight).
+		if (m_Workspace == Workspace::Learn && m_LearnPanel.page()) {
+			end_fly();
+			if (m_SceneState == SceneState::Play) on_stop();
+			if (m_SceneState == SceneState::Render) exit_render_mode();
+			update_window_title();
 			return;
 		}
 
@@ -471,18 +482,22 @@ namespace editor {
 			}
 		}
 
+		// Learn as a page (the course's map, a lesson without a scene): no scene on
+		// screen, nothing of it to draw, no panels but the page.
+		const bool learn_page = m_Workspace == Workspace::Learn && m_LearnPanel.page();
+
 		// The path tracer's image replaces the raster view in Render mode and in
 		// RT Play: drawing the scene (and its shadow map) there would be thrown away.
 		const bool rt_view = (m_SceneState == SceneState::Render) ||
 			(m_SceneState == SceneState::Play && m_RaytracePlayMode);
-		if (!rt_view) draw_raster_view(view_t, view_c);
+		if (!rt_view && !learn_page) draw_raster_view(view_t, view_c);
 
 		// The path inspector's Trail View, rasterized like the viewport and before
 		// the UI (in Render mode the rasterizer has nothing else to draw).
-		if (trail_view_shown())
+		if (trail_view_shown() && !learn_page)
 			m_TrailViewPanel.render(m_PathInspectorPanel, m_Raytracer, m_EditorCamera, m_EditorCameraTransform);
 		// And what a scene camera sees.
-		if (active_panels().camera_preview && !m_IsExporting)
+		if (active_panels().camera_preview && !m_IsExporting && !learn_page)
 			m_CameraPreviewPanel.render(m_HierarchyPanel.get_selected_entity(), m_ExportGameW, m_ExportGameH);
 
 		// 2. Render the UI
@@ -545,7 +560,7 @@ namespace editor {
 		// The Trail View's first time on screen (no layout has it yet): beside the
 		// Scene View, taking part of its place, so neither covers the other or the
 		// panels around them, as a floating window would.
-		if (trail_view_shown() && !ImGui::FindWindowByName("Trail View") &&
+		if (trail_view_shown() && !learn_page && !ImGui::FindWindowByName("Trail View") &&
 			!ImGui::FindWindowSettingsByID(ImHashStr("Trail View"))) {
 			if (ImGuiWindow* scene_view = ImGui::FindWindowByName("Scene View"); scene_view && scene_view->DockId) {
 				ImGuiID trail_node = 0, scene_node = 0;
@@ -556,8 +571,17 @@ namespace editor {
 		}
 
 		draw_menu_bar();
-		draw_toolbar();
+		if (!learn_page) draw_toolbar();
 		draw_status_bar();
+
+		// Learn as a page: the page alone, over the dockspace its panels wait in.
+		if (learn_page) {
+			m_LearnPanel.on_imgui_render();
+			draw_modals();
+			ui::draw_toasts();
+			rlImGuiEnd();
+			return;
+		}
 
 		// --- Draw Panels (per-mode visibility; toggled in View > Panels) ---
 		PanelSet& panels = active_panels();
@@ -1390,7 +1414,11 @@ namespace editor {
 	// editors; the star marks unsaved changes.
 	void EditorApp::update_window_title() {
 		std::string title = "Raytrail";
-		if (m_IsProjectLoaded) {
+		if (m_IsProjectLoaded && m_Workspace == Workspace::Learn && m_LearnPanel.page()) {
+			// Learn as a page: the lesson, or the course.
+			title = (m_LearnPanel.taking() ? m_LearnPanel.lessons()[m_LearnPanel.lesson()].title : std::string("The course")) +
+				"  -  Raytrail  [Learn]";
+		} else if (m_IsProjectLoaded) {
 			std::string scene = !m_CurrentScenePath.empty() ? m_CurrentScenePath
 				: m_LearnPanel.taking() ? "Lesson: " + m_LearnPanel.lessons()[m_LearnPanel.lesson()].title : "Untitled";
 			if (auto pos = scene.find_last_of('/'); pos != std::string::npos) scene = scene.substr(pos + 1);
@@ -1737,6 +1765,7 @@ namespace editor {
 							LearnPanel::Progress progress;
 							progress.step = std::max(0, p.value("step", 0));
 							progress.done = p.value("done", false);
+							progress.solved = std::max(0, p.value("solved", 0));
 							m_LearnPanel.progress[id] = progress;
 						}
 					}
@@ -1776,7 +1805,7 @@ namespace editor {
 		j["panels_learn"] = write_panels(m_PanelsLearn);
 		{
 			nlohmann::json lessons = nlohmann::json::object();
-			for (const auto& [id, p] : m_LearnPanel.progress) lessons[id] = { {"step", p.step}, {"done", p.done} };
+			for (const auto& [id, p] : m_LearnPanel.progress) lessons[id] = { {"step", p.step}, {"done", p.done}, {"solved", p.solved} };
 			j["learn"] = { {"last", m_LearnPanel.last}, {"lessons", lessons} };
 		}
 		j["hub_tab"] = m_HubPanel.learn_tab() ? "learn" : "create";

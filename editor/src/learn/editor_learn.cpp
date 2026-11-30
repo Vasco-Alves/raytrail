@@ -156,7 +156,9 @@ namespace editor {
 		// Play runs on a copy of the scene that Stop puts back: stop first, as any
 		// change of scene does.
 		if (m_SceneState == SceneState::Play) on_stop();
-		if (m_SceneDirty) {
+		// A lesson with a scene of its own takes the scene's place: ask about the
+		// one there first. A page lesson leaves it be.
+		if (m_SceneDirty && m_LearnPanel.lessons()[lesson].has_scene()) {
 			m_PendingAction = PendingAction::StartLesson;
 			m_PendingLesson = lesson;
 			m_PendingLessonStep = step;
@@ -171,6 +173,13 @@ namespace editor {
 		const lessons::Lesson& l = m_LearnPanel.lessons()[lesson];
 		if (m_SceneState == SceneState::Play) on_stop();
 		if (m_SceneState == SceneState::Render) exit_render_mode();
+		m_PathInspectorPanel.clear();
+
+		// A page lesson: its words and figures alone, the scene left as it is.
+		if (!l.has_scene()) {
+			m_LearnPanel.begin(lesson, step);
+			return;
+		}
 
 		// Its scene, untitled (see the SceneLoadedEvent handler).
 		m_LoadingLessonScene = true;
@@ -190,7 +199,8 @@ namespace editor {
 
 	void EditorApp::go_to_lesson_step(int step) {
 		if (!m_LearnPanel.taking()) return;
-		apply_lesson_setup(lessons::setup_at(m_LearnPanel.lessons()[m_LearnPanel.lesson()], step));
+		const lessons::Lesson& lesson = m_LearnPanel.lessons()[m_LearnPanel.lesson()];
+		if (lesson.has_scene()) apply_lesson_setup(lessons::setup_at(lesson, step));
 	}
 
 	void EditorApp::apply_lesson_setup(const lessons::Setup& s) {

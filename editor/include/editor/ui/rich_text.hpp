@@ -7,6 +7,7 @@
 //
 // The markup of a paragraph:
 //   **bold**   *italic*   `code`   $formula$ (inline)   $$formula$$ (on its own line, centred)
+//   [words](https://address): a link, opened in the browser (web addresses only)
 // A formula: letters in italic, digits and operators upright, spaced as TeX
 // spaces them; a^{b} a_{b} \frac{a}{b} \sqrt{x} \mathbf{x} (bold, upright: a
 // vector) \text{words} \cdot \pm \times \leq \geq \neq \approx \to \infty

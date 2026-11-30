@@ -1,0 +1,71 @@
+{
+    "title": "The dot product",
+    "summary": "Two vectors multiplied into one number that says how far apart they point: the angle, right angles, shadows, and how bright a surface is.",
+    "steps": [
+        {
+            "title": "Multiply and add",
+            "text": [
+                "The **dot product** of two vectors multiplies their components pair by pair, and adds what comes out. The answer is one number, not a vector: $$\\mathbf{a} \\cdot \\mathbf{b} = a_x b_x + a_y b_y$$"
+            ],
+            "try": [
+                "Drag $\\mathbf{a}$ and $\\mathbf{b}$, and work the number out yourself before you read it off the figure.",
+                "What is $\\mathbf{a} \\cdot \\mathbf{a}$? Compare it with $\\mathbf{a}$'s length."
+            ],
+            "figure": { "kind": "dot", "show": [ "value" ] }
+        },
+        {
+            "title": "What it says about the angle",
+            "text": [
+                "The same number comes out another way, from the two lengths and the angle $\\theta$ between the vectors: $$\\mathbf{a} \\cdot \\mathbf{b} = \\lVert \\mathbf{a} \\rVert \\, \\lVert \\mathbf{b} \\rVert \\cos\\theta$$",
+                "So its sign tells the angle without working it out: positive when the two are less than 90° apart, zero at exactly 90°, negative when they are more. In the figure the number changes colour as it crosses zero."
+            ],
+            "try": [
+                "Turn $\\mathbf{b}$ slowly round $\\mathbf{a}$ and watch the sign.",
+                "Point them opposite ways: the dot product is as negative as it can be for their lengths."
+            ],
+            "figure": { "kind": "dot", "show": [ "value", "angle" ] }
+        },
+        {
+            "title": "Right angles",
+            "text": [
+                "When $\\mathbf{a} \\cdot \\mathbf{b} = 0$, and neither is zero, the two are at right angles: **perpendicular**. It is the quickest test there is for a right angle, two products and a sum.",
+                "Turning $(x, y)$ a quarter turn gives $(-y, x)$, and the dot product of the two is $-xy + yx = 0$."
+            ],
+            "task": "Make $\\mathbf{a}$ and $\\mathbf{b}$ perpendicular.",
+            "figure": { "kind": "dot", "show": [ "value", "angle" ], "goal": { "perpendicular": true } }
+        },
+        {
+            "title": "A shadow",
+            "text": [
+                "Shine a light straight down onto the line of $\\mathbf{b}$: the shadow $\\mathbf{a}$ casts on it is the **projection** of $\\mathbf{a}$ onto $\\mathbf{b}$. Its length is the dot product over $\\mathbf{b}$'s length: $$\\frac{\\mathbf{a} \\cdot \\mathbf{b}}{\\lVert \\mathbf{b} \\rVert} = \\lVert \\mathbf{a} \\rVert \\cos\\theta$$",
+                "When $\\mathbf{b}$ is a unit vector there is nothing to divide by: the dot product *is* the length of the shadow, how far $\\mathbf{a}$ goes in $\\mathbf{b}$'s direction."
+            ],
+            "try": [
+                "Make the shadow fall behind the origin: what sign does the dot product have then?"
+            ],
+            "figure": { "kind": "dot", "show": [ "value", "projection" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "The figure won't work it out for you this time: pick $\\mathbf{b}$ first, then find an $\\mathbf{a}$ that gives the number."
+            ],
+            "task": "Make $\\mathbf{a} \\cdot \\mathbf{b} = {k}$.",
+            "figure": { "kind": "dot", "goal": { "dot": "random" } }
+        },
+        {
+            "title": "How bright a surface is",
+            "text": [
+                "Here is the dot product at work in every path tracer. Light falling on a surface at a slant spreads over more of it, so each bit of it gets less: the brightness goes with $\\cos\\theta$, $\\theta$ the angle between the surface's normal $\\mathbf{n}$ and the direction to the light $\\mathbf{l}$. That is **Lambert's cosine law**.",
+                "With both at length 1, $\\cos\\theta$ is simply $\\mathbf{n} \\cdot \\mathbf{l}$: one dot product per light, per point. A negative one means the light is behind the surface, and it gets none.",
+                "The lesson *Shadows and direct light* shows it in a scene."
+            ],
+            "figure": { "kind": "dot", "show": [ "value", "angle" ] }
+        }
+    ],
+    "references": [
+        { "title": "Dot products and duality, Chapter 9 of Essence of linear algebra", "by": "3Blue1Brown", "url": "https://www.youtube.com/watch?v=LyGKycYT2v0", "watch": true },
+        { "title": "Dot product, chapter 3 of Immersive Linear Algebra", "by": "J. Ström, K. Åström and T. Akenine-Möller", "url": "http://immersivemath.com/ila/ch03_dotproduct/ch03.html" },
+        { "title": "Dot product", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Dot_product" }
+    ]
+}

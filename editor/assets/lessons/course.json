@@ -1,9 +1,23 @@
 {
     "parts": [
         {
+            "title": "Geometry in 2D",
+            "summary": "The plane, its points and vectors, lengths and angles, lines and circles: the maths a ray tracer is made of, one figure at a time, with exercises to practise on.",
+            "lessons": [
+                "points_and_coordinates.json",
+                "vectors.json",
+                "adding_and_scaling.json",
+                "length_and_direction.json",
+                "the_dot_product.json",
+                "lines_rays_and_segments.json",
+                "circles.json",
+                "where_a_ray_meets_a_circle.json"
+            ]
+        },
+        {
             "title": "Rays",
-            "summary": "An image made of rays: one through each pixel, and the maths of where it lands.",
-            "lessons": [ "one_ray_per_pixel.json", "where_a_ray_meets_a_sphere.json" ]
+            "summary": "An image made of rays: one from the camera through each pixel, and what it finds where it lands.",
+            "lessons": [ "one_ray_per_pixel.json" ]
         },
         {
             "title": "Light",

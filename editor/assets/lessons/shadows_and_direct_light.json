@@ -35,7 +35,7 @@
         {
             "title": "How much light: the angle and the distance",
             "text": [
-                "A light in sight still lights a surface more or less. Facing it squarely, the surface takes all it can; tilted, the same light spreads over more of it and each point gets less, by the cosine of the angle (Lambert's law). Facing away, it gets none, and the tracer doesn't even send the shadow ray: from this point on the front of the ball, none goes to the sun.",
+                "A light in sight still lights a surface more or less. Facing it squarely, the surface takes all it can; tilted, the same light spreads over more of it and each point gets less, by the cosine of the angle (Lambert's law: a dot product, as the lesson *The dot product* shows). Facing away, it gets none, and the tracer doesn't even send the shadow ray: from this point on the front of the ball, none goes to the sun.",
                 "The bulb also dims with distance, with its square: twice as far, a quarter of the light. The sun doesn't: it is so far away that a few metres change nothing."
             ],
             "try": [

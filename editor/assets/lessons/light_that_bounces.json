@@ -73,6 +73,10 @@
                 "Drag the Bounce slider (Raytracer Settings, View) from 0 up to 4 and watch the image build up.",
                 "Turn Global Illumination off and on (Raytracer Settings, Features)."
             ],
+            "image": {
+                "file": "images/light_by_bounce.png",
+                "caption": "The same, in another scene, Raytrail's demo: the direct light (bounce 0); bounce 1 alone, the reflections in the metals and the sky's light on every surface; bounce 2 alone, dimmer, the light through the glass and the colour bleeding off the spheres; and all of them added up, the image."
+            },
             "setup": {
                 "light_bounce": 4,
                 "light_bounce_only": false

@@ -1,0 +1,62 @@
+{
+    "title": "Length and direction",
+    "summary": "How long a vector is, from Pythagoras; the distance between two points; and a direction on its own, the unit vector.",
+    "steps": [
+        {
+            "title": "How long",
+            "text": [
+                "A vector's **length**, written $\\lVert \\mathbf{v} \\rVert$, is how far its move goes in a straight line. Its two components are the legs of a right-angled triangle, and the vector is the long side across from the right angle.",
+                "Pythagoras says how long that side is: the squares of the two legs add up to the square of the long side. So $$\\lVert \\mathbf{v} \\rVert = \\sqrt{x^2 + y^2}$$"
+            ],
+            "try": [
+                "Make $\\mathbf{v} = (3, 4)$: its length is a whole number.",
+                "Lay $\\mathbf{v}$ along an axis: its length is the one component left, without its sign."
+            ],
+            "figure": { "kind": "length", "show": [ "triangle", "length" ] }
+        },
+        {
+            "title": "Distance",
+            "text": [
+                "The distance between two points is the length of the vector from one to the other: $$d = \\lVert \\mathbf{B} - \\mathbf{A} \\rVert = \\sqrt{(b_x - a_x)^2 + (b_y - a_y)^2}$$ In the figure, $\\mathbf{v}$'s length is the distance from the origin to its tip.",
+                "The square root takes time to work out, and often it isn't needed. To tell which of two points is nearer, compare the squares of their distances: the nearer one has the smaller square too. Ray tracers do this all the time."
+            ],
+            "try": [
+                "Find two other vectors as long as $(3, 4)$ that don't lie on an axis."
+            ],
+            "figure": { "kind": "length", "show": [ "triangle", "length" ] }
+        },
+        {
+            "title": "A direction on its own",
+            "text": [
+                "Divide a vector by its own length and what's left is a vector of length 1 pointing the same way: its **unit vector**, its direction alone. $$\\frac{\\mathbf{v}}{\\lVert \\mathbf{v} \\rVert}$$ Making a vector length 1 like this is called **normalizing** it.",
+                "Every unit vector ends on the **unit circle**, the circle of radius 1 around the origin."
+            ],
+            "try": [
+                "Drag $\\mathbf{v}$ far out and back in again, in the same direction: its unit vector doesn't move.",
+                "Turn $\\mathbf{v}$ round the origin: its unit vector goes round the unit circle."
+            ],
+            "figure": { "kind": "length", "show": [ "length", "unit" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "The square of the length is $x^2 + y^2$: find two whole numbers whose squares add up to the square of the length asked for."
+            ],
+            "task": "Make a vector of length ${length}$.",
+            "figure": { "kind": "length", "show": [ "triangle" ], "goal": { "length": "random" } }
+        },
+        {
+            "title": "Why directions are kept at length 1",
+            "text": [
+                "In a path tracer almost every direction is a unit vector: a ray's direction, a surface's normal, the way to a light. Kept at length 1, the $t$ in $\\mathbf{O} + t\\,\\mathbf{D}$ is a true distance, and the dot product in the next lesson gives an angle straight away.",
+                "A direction that has drifted from length 1 makes the light come out wrong in quiet ways, which is why a renderer normalizes so often."
+            ],
+            "figure": { "kind": "length", "show": [ "unit" ] }
+        }
+    ],
+    "references": [
+        { "title": "Pythagorean theorem", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Pythagorean_theorem" },
+        { "title": "Unit vector", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Unit_vector" },
+        { "title": "Points, Vectors and Normals", "by": "Scratchapixel", "url": "https://www.scratchapixel.com/lessons/mathematics-physics-for-computer-graphics/geometry/points-vectors-and-normals.html" }
+    ]
+}

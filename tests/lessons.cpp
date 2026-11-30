@@ -106,7 +106,7 @@ namespace {
 		const std::string textless = error_of(R"({ "title": "T", "scene": "s.json", "steps": [ { "title": "A" } ] })");
 		check(contains(textless, "\"text\""), "a step needs its text: " + textless);
 		check(contains(error_of(R"({ "title": "T", "scene": "s.json", "steps": [] })"), "\"steps\""), "a lesson needs steps");
-		check(contains(error_of(R"({ "title": "T", "steps": [ { "title": "A", "text": "x" } ] })"), "\"scene\""), "a lesson needs a scene");
+		check(error_of(R"({ "title": "T", "steps": [ { "title": "A", "text": "x" } ] })").empty(), "a lesson without a scene parses: a page lesson");
 		check(contains(error_of(R"({ "titel": "T", "scene": "s.json", "steps": [ { "title": "A", "text": "x" } ] })"), "\"titel\""),
 			"an unknown key of the lesson is named");
 	}
@@ -143,6 +143,61 @@ namespace {
 			bool named = !e.empty();
 			for (const char* part : m.says) named = named && contains(e, part);
 			check(named, std::string("a figure's mistake is caught and named: ") + m.figure + " -> " + e);
+		}
+	}
+
+	// Exercises (a figure's goal, a step's task), images, references and links, and
+	// lessons without a scene.
+	void test_exercises_and_media() {
+		std::string error;
+		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "steps": [
+			{ "title": "A", "text": "x", "task": "Put P at $({x}, {y})$.", "figure": { "kind": "point", "goal": { "place": "random" } } },
+			{ "title": "B", "text": "y", "task": "Make them meet.", "figure": { "kind": "dot", "goal": { "perpendicular": true } } },
+			{ "title": "C", "text": "A [link](https://example.com).", "task": "Make it 5.", "figure": { "kind": "length", "goal": { "length": 5 } },
+			  "image": { "file": "images/a.png", "caption": "Seen *here*." } }
+		], "references": [ { "title": "A book", "by": "Someone", "url": "https://example.com/book" },
+		                   { "title": "A video", "url": "https://example.com/video", "watch": true } ] })"), error);
+		check(lesson.has_value(), "a page lesson with exercises, an image and references parses " + error);
+		if (lesson) {
+			check(!lesson->has_scene(), "a lesson without a scene is a page lesson");
+			const auto& f0 = lesson->steps[0].figure;
+			check(f0 && f0->goal == "place" && f0->random && f0->target.empty(), "a random goal has no target of its own");
+			const auto& f1 = lesson->steps[1].figure;
+			check(f1 && f1->kind == Figure::Kind::Dot && f1->goal == "perpendicular", "a goal that is a flag");
+			const auto& f2 = lesson->steps[2].figure;
+			check(f2 && f2->goal == "length" && f2->target.size() == 1 && f2->target[0] == 5.0f, "a goal with a number");
+			check(lesson->steps[2].image && lesson->steps[2].image->file == "images/a.png", "a step's image");
+			check(lesson->references.size() == 2 && lesson->references[1].watch && !lesson->references[0].watch &&
+				lesson->references[0].by == "Someone", "a lesson's references, to read and to watch");
+		}
+
+		const struct {
+			const char* lesson;
+			std::vector<const char*> says;
+		} mistakes[] = {
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "figure": { "kind": "point", "goal": { "make": [ 1, 2 ] } }, "task": "t" } ] })",
+				{ "step 1", "\"make\"", "\"place\"" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "figure": { "kind": "point", "goal": { "place": [ 1 ] } }, "task": "t" } ] })",
+				{ "\"place\"", "[x, y]" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "figure": { "kind": "dot", "goal": { "perpendicular": false } }, "task": "t" } ] })",
+				{ "\"perpendicular\"", "true" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "figure": { "kind": "point", "goal": { "place": "random" } } } ] })",
+				{ "step 1", "\"goal\"", "\"task\"" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "task": "t" } ] })", { "step 1", "\"task\"", "\"goal\"" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "setup": { "samples": 4 } } ] })", { "step 1", "\"setup\"", "\"scene\"" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "image": { "file": "a.gif" } } ] })", { "\"image\"", "PNG" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "image": { "caption": "c" } } ] })", { "\"image\"", "\"file\"" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "See [this](file:///etc/passwd)." } ] })", { "step 1", "link", "web address" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x" } ], "references": [ { "title": "R", "url": "ftp://x" } ] })",
+				{ "reference 1", "\"url\"", "web address" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x" } ], "references": [ { "url": "https://x" } ] })",
+				{ "reference 1", "\"title\"" } },
+		};
+		for (const auto& m : mistakes) {
+			const std::string e = error_of(m.lesson);
+			bool named = !e.empty();
+			for (const char* part : m.says) named = named && contains(e, part);
+			check(named, std::string("a mistake is caught and named -> ") + e);
 		}
 	}
 
@@ -246,7 +301,18 @@ namespace {
 			int w, h;
 		};
 		const Size sizes[] = { { 160, 90 }, { 120, 90 }, { 240, 100 } }; // 16:9, 4:3, 2.4:1
+		int pages = 0;
 		for (const Lesson& lesson : lessons) {
+			// A page lesson: no scene to check. Its exercises must be ones a reader can
+			// do: every step with a goal says it in its task.
+			if (!lesson.has_scene()) {
+				++pages;
+				bool tasks = true;
+				for (const Step& step : lesson.steps)
+					tasks = tasks && ((step.figure && !step.figure->goal.empty()) == !step.task.empty());
+				check(tasks, lesson.file + ": a page lesson, every exercise with its task");
+				continue;
+			}
 			raytrail::Registry reg;
 			const bool loaded = raytrail::scene_manager::load(reg, lesson.scene_path.generic_string());
 			check(loaded, lesson.file + ": its scene opens");
@@ -300,6 +366,7 @@ namespace {
 			check(lands, lesson.file + ": every pixel inspected sees a surface");
 			check(reaches, lesson.file + ": the camera's ray reaches every point inspected");
 		}
+		std::printf("       (%d page lessons, %d in the lab)\n", pages, static_cast<int>(lessons.size()) - pages);
 	}
 
 } // namespace
@@ -307,6 +374,7 @@ namespace {
 int main() {
 	test_format();
 	test_figures();
+	test_exercises_and_media();
 	test_setups_add_up();
 	test_course_format();
 	test_shipped_lessons();

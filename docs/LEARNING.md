@@ -1,47 +1,59 @@
 # Learning with Raytrail
 
-Raytrail is a lab for learning how a path tracer makes an image. It has two ways in, on the same project and the same scene:
+Raytrail is a place to learn, and to practise, the mathematics and the ideas behind 3D graphics: the geometry of the plane and of space, vectors and the dot product, then rays, light and how a path tracer makes an image. It has two ways in, on the same project and the same scene:
 
-- **Learn**, a course: lessons that walk through the ideas a step at a time, each step's page beside the scene it talks about.
+- **Learn**, a course: lessons that teach one idea at a time, with figures that move and can be dragged, exercises that check themselves, and scenes the path tracer renders while you watch.
 - **Create**, the editor: scenes of your own, to build, light, render and animate, for experiments, pictures and videos.
 
 The two are one program on purpose. A lesson's scene can be taken over to Create to change and keep (*Open in Create*), and Create's tools (the Path Inspector, the Trail View, the debug views, the timeline) are the ones the lessons point at. This document is about Learn: what a lesson is made of, and where the course is going.
 
 ## What a lesson is made of
 
-The course is `editor/assets/lessons/course.json`: parts, each a few lessons in order. A lesson is a JSON file beside it, written by hand, with its scene in `scenes/`. Its steps each have:
+The course is `editor/assets/lessons/course.json`: parts, each a few lessons in order. A lesson is a JSON file beside it, written by hand. Its steps each have:
 
-- **words**: paragraphs of rich text, with **bold**, *italic*, `code` and formulas in a small part of LaTeX, inline or on a line of their own;
-- **a figure** (optional): a drawing above the words that moves by itself and can be dragged, its parts coming and going as the steps go by;
-- **a setup**: what the lab looks like as the step begins (Render or Edit mode, the camera, the view, the techniques, a split screen, the pixel or the point the Path Inspector shows, how much of its path plays, the Trail View);
+- **words**: paragraphs of rich text, with **bold**, *italic*, `code`, [links](https://raytracing.github.io/) and formulas in a small part of LaTeX, inline or on a line of their own;
+- **a figure** (optional): a drawing above the words that moves by itself and can be dragged, its points snapping to the grid, its parts coming and going as the steps go by;
+- **an exercise** (optional): a goal the figure checks as the reader lets go ("put P at (3, −2)", "make a and b perpendicular"), with a target that can be random, and Another one after each solved, to practise;
+- **an image** (optional): a PNG, with its caption;
 - **things to try**.
 
-A step looks the same however it is reached, by Next, by Back or by its dot: its setup is the lesson's defaults with every step's setup up to it laid on top. The full format, every key and its range, is in `editor/include/editor/learn/lessons.hpp`. The parser names any mistake and where it is, and the `lessons` test checks every lesson shipped: it reads, its scene opens, and every pixel it inspects is on the image and sees a surface.
+A lesson can end with **references**: books, pages and videos to read or watch next, opened in the browser.
 
-Figures are C++ (`editor/src/learn/figures.cpp`), one per kind, each with the parts a step can show. So far there is one: `ray_sphere`, a ray, a sphere and where they meet.
+There are two kinds of lesson. A **page lesson** is words, figures and exercises alone: it fills Learn like a page of a book. A **lesson with a scene** is taken in the lab: its page beside the scene, and each step sets the lab up for what it says (Render or Edit mode, the camera, the view, the techniques, a split screen, the pixel or the point the Path Inspector shows, how much of its path plays, the Trail View). A step looks the same however it is reached, by Next, by Back or by its dot: its setup is the lesson's defaults with every step's setup up to it laid on top.
+
+The full format, every key and its range, is in `editor/include/editor/learn/lessons.hpp`. The parser names any mistake and where it is, and the `lessons` test checks every lesson shipped: it reads; every exercise has its words; a scene lesson's scene opens, and every pixel it inspects is on the image and sees a surface.
+
+Figures are C++ (`editor/src/learn/figures.cpp`), one per kind, each with the parts a step can show and the exercises it can set: `point`, `vector`, `vector_sum`, `length`, `dot`, `line`, `circle`, and `ray_circle` (or `ray_sphere`).
+
+How far each lesson got, and how many of its exercises were solved, is kept in the editor's config; the course's map shows it, and Continue goes on where you left off.
 
 ## The course, as it is
 
 | Part | Lessons |
 | --- | --- |
-| Rays | One ray per pixel · Where a ray meets a sphere |
+| Geometry in 2D | Points and coordinates · Vectors · Adding and scaling vectors · Length and direction · The dot product · Lines, rays and segments · Circles · Where a ray meets a circle |
+| Rays | One ray per pixel |
 | Light | Shadows and direct light · Light that bounces |
 | Less noise | Noise · Importance sampling · Multiple importance sampling · Russian roulette |
 | Speed | The BVH |
 
+Geometry in 2D builds every idea on the one before: a point is two numbers; a vector is the move between two points; moves add up and scale; a vector has a length and a direction; the dot product says how far apart two directions point; a point and a direction make a line, cut into a ray; a circle is every point at one distance from a centre; and where a ray meets a circle is a quadratic, the same one a ray tracer solves for every ray and every sphere. Each lesson has an exercise to practise on, and links to read or watch more (3Blue1Brown's *Essence of linear algebra*, *Immersive Linear Algebra*, Scratchapixel, *Ray Tracing in One Weekend*).
+
 ## Where it is going
 
-The course should start from nothing a student doesn't have, and get to a path tracer through pictures that move. In the order it's meant to be built:
+The course should start from nothing a student doesn't have, and get to a path tracer, and to graphics programming in general, through pictures that move and exercises to practise on. In the order it's meant to be built:
 
-1. **Geometry in 2D.** Points and vectors, adding and scaling them, length, the dot product and what it says about angles, lines and rays, circles, and where a ray meets a circle. All of it fits in figures like `ray_sphere`, and the step from a circle to a sphere is a small one.
+1. **Geometry in 2D**: done. Next for it: more exercises, angles and trigonometry (sine and cosine as the unit circle), and reflection off a line.
 2. **3D.** Coordinates in three dimensions, the cross product, and matrices: what a matrix does to space, translation, rotation and scale, local and world coordinates, a hierarchy of objects, and the camera as one more transform. Figures in 2D first, then the same ideas on the scene's own objects.
-3. **Ray tracing**, in the order of *[Ray Tracing in One Weekend](https://raytracing.github.io/)* by Peter Shirley, Trevor David Black and Steve Hollasch (the series is public domain, CC0): rays and the camera, a sphere, normals, many objects, antialiasing, diffuse surfaces, metal, glass, a camera that can be placed, defocus blur. Then *The Next Week*'s BVH, lights and instances (the 3D part's matrices again), and *The Rest of Your Life*'s Monte Carlo and importance sampling. Each lesson's own words and figures, with a link to the book's section for anyone who wants to write the code.
+3. **Ray tracing**, in the order of *[Ray Tracing in One Weekend](https://raytracing.github.io/)* by Peter Shirley, Trevor David Black and Steve Hollasch (the series is public domain, CC0): rays and the camera, normals, many objects, antialiasing, diffuse surfaces, metal, glass, a camera that can be placed, defocus blur. Then *The Next Week*'s BVH, lights and instances (the 3D part's matrices again), and *The Rest of Your Life*'s Monte Carlo and importance sampling. Each lesson's own words and figures, with a link to the book's section for anyone who wants to write the code.
 4. **Path tracing**: the lessons there are now, light, bounces, noise and the techniques that clear it, the BVH.
-5. **Challenges**: tasks with a check at the end, in the figures (aim the ray so it only grazes the sphere) and in the scene (light a room so the noise drops under a level within so many samples).
+5. **Graphics programming**: how the rasterizer draws the same scene (projection, the depth buffer, shading), and small pieces of code to write and test, a ray-sphere intersection first.
+6. **Practice**: more exercises in every part, challenges that check a whole scene (light a room so the noise drops under a level within so many samples), and a record of what was practised.
 
 Alongside the course, the tools that make it:
 
 - **Annotations and animation shared with Create**: arrows, labels and values drawn over the scene, everything animatable, so that a lesson is a script of states, like a video, and the same machinery makes videos in Create.
+- **Media**: links and images are in. Videos are linked, to watch in the browser: playing them inside would need a video decoder as big as the rest of the program, and the figures are animations that can be touched. Short clips, as animated GIFs (which raylib reads), could come later.
 - **More figures**, and a way to write simple ones without C++.
 - **Translations**: Spanish and English to begin with.
 - **For teachers**: lessons are files, so a teacher can write their own, and a class can share them.

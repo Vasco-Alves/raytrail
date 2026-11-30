@@ -1,17 +1,16 @@
 #pragma once
 
-// Lessons: a scene and a few steps of text that walk through how a path tracer
-// makes an image, each step setting the lab up for what it says: the camera, the
-// view, the techniques, the pixel the Path Inspector shows. One JSON file per
-// lesson in assets/lessons, its scene in assets/lessons/scenes, and the course
-// that orders them, course.json, beside them: parts of a few lessons each.
+// Lessons: a few steps of words and moving figures that teach one idea at a time,
+// from the geometry of the plane to how a path tracer makes an image. One JSON
+// file per lesson in assets/lessons, and the course that orders them,
+// course.json, beside them: parts of a few lessons each.
 //
 //   {
 //     "parts": [
 //       {
 //         "title": "Rays",
 //         "summary": "One sentence, for the course's map.",
-//         "lessons": [ "one_ray_per_pixel.json", "where_a_ray_meets_a_sphere.json" ]
+//         "lessons": [ "one_ray_per_pixel.json", "where_a_ray_meets_a_circle.json" ]
 //       }
 //     ]
 //   }
@@ -29,24 +28,68 @@
 //         "text": [ "A paragraph.", "Another paragraph." ],
 //         "try": [ "Something to try, in a line or two." ],
 //         "figure": { "kind": "ray_sphere", "show": [ "point" ] },
+//         "image": { "file": "images/a_picture.png", "caption": "What it shows." },
 //         "setup": { "inspect": { "at": [ -1.3, 1, 0 ] }, "trail_view": true }
 //       }
+//     ],
+//     "references": [
+//       { "title": "Ray Tracing in One Weekend", "by": "Peter Shirley and others",
+//         "url": "https://raytracing.github.io/", "watch": false }
 //     ]
 //   }
 //
-// The paragraphs and the things to try are rich text (ui/rich_text.hpp): **bold**,
-// *italic*, `code`, and formulas in a little LaTeX, $inline$ or $$on a line of
-// their own$$. A step's figure is drawn above its text (learn/figures.hpp), and
-// "show" names the parts of it the step shows, besides what it always shows:
+// A lesson with a "scene" (in assets/lessons/scenes) is taken in the lab: its page
+// beside the scene, and each step's "setup" sets the lab up for what it says. One
+// without is a page of its own, all words and figures, and its steps have no setup.
+// Its "references" are for reading or watching more (a video: "watch": true), shown
+// at its end; web addresses only.
 //
-//   "ray_sphere":  a ray, O + t D, that can be dragged by its origin and by the tip of
-//                  its direction. "point": P(t) running along it, with its t;
-//                  "sphere": a sphere, its centre C and its radius r, and the distance
-//                  from P to C; "hits": where the ray meets the sphere, t1 and t2, and
-//                  the discriminant (the ray sweeps to and fro by itself).
+// The paragraphs, the things to try, a task and a caption are rich text
+// (ui/rich_text.hpp): **bold**, *italic*, `code`, [links](https://...) and formulas
+// in a little LaTeX, $inline$ or $$on a line of their own$$. An image (a PNG, in
+// assets/lessons) shows under the step's figure, with its caption.
 //
-// The parts ease in and out as the steps go by, and what was done to the figure
-// (a point dragged) stays while the lesson lasts.
+// A step's figure is drawn above its words (learn/figures.hpp). "show" names the
+// parts it shows besides what it always shows; they ease in and out as the steps go
+// by, and what was done to the figure (a point dragged) stays while the lesson lasts:
+//
+//   "point":       the plane, its axes, and a point P to drag. "coordinates": P's (x, y);
+//                  "projections": P's feet on the axes; "quadrants": the signs of x and y.
+//   "vector":      two points A and B, and the vector from A to B. "components": its two
+//                  legs, across and up; "label": B - A, worked out; "copies": the same
+//                  vector at other places; "origin": the same vector from the origin.
+//   "vector_sum":  two vectors u and v from the origin. "sum": v from u's tip, and u + v;
+//                  "parallelogram": u from v's tip too; "scale": k u, k on a slider;
+//                  "difference": u - v, from v's tip to u's.
+//   "length":      a vector v from the origin. "triangle": its legs, at right angles;
+//                  "length": its length, worked out; "unit": the unit circle and v / |v|.
+//   "dot":         two vectors a and b from the origin. "value": a . b, worked out;
+//                  "angle": the angle between them; "projection": a's shadow on b.
+//   "line":        a point O and a direction D, and the line through them. "point": P(t),
+//                  t on a slider; "ray": the half where t >= 0; "segment": from t = 0 to
+//                  1; "normal": a normal n, and a point Q coloured by its side.
+//   "circle":      a centre C, a point on the circle that sets its radius, and a point Q.
+//                  "distance": |Q - C| against r; "equation": the circle's equation.
+//   "ray_circle":  a ray, O + t D, dragged by its origin and the tip of its direction.
+//                  "point": P(t) running along it, with its t; "circle": a circle, its
+//                  centre C and radius r, and the distance from P to C; "hits": where
+//                  the ray meets the circle, t1 and t2, and the discriminant (the ray
+//                  sweeps to and fro by itself). "ray_sphere": the same, of a sphere.
+//
+// A figure can set an exercise, its "goal", that it checks as the reader drags; the
+// step's "task" says what to do, in words. A goal's target is given, or "random":
+// a new one each time, and Another one after each solved, to practise. The task's
+// words can show the target: {x} and {y}, {k}, {length}.
+//
+//   "point":       { "place": [x, y] }: put P there
+//   "vector":      { "make": [x, y] }: make B - A that vector
+//   "vector_sum":  { "sum": [x, y] }: make u + v that vector
+//   "length":      { "length": l }: make |v| that length ("random": the square root of
+//                  a whole number, {length})
+//   "dot":         { "perpendicular": true }, or { "dot": k }: make a . b that number
+//   "line":        { "on_line": true }: put Q on the line
+//   "circle":      { "on_circle": true }: put Q on the circle
+//   "ray_circle", "ray_sphere": { "graze": true }: make the ray only just touch it
 //
 // A step's setup holds only what it changes. Entering a step sets the lab up as
 // the lesson starts it (lesson_defaults) and then applies the setup of every step
@@ -135,20 +178,42 @@ namespace editor::lessons {
 		std::optional<bool> walk_bvh;
 	};
 
-	// A step's figure (see the format above): which one, and the parts it shows.
+	// A step's figure (see the format above): which one, the parts it shows, and the
+	// exercise it sets, if it sets one.
 	struct Figure {
-		enum class Kind { RaySphere };
-		Kind kind = Kind::RaySphere;
+		enum class Kind { Point, Vector, VectorSum, Length, Dot, Line, Circle, RayCircle, RaySphere };
+		Kind kind = Kind::Point;
 		std::vector<std::string> show;
+		std::string goal;          // the exercise ("place", "perpendicular", ...); "" for none
+		std::vector<float> target; // its target: [x, y], or [k]; none when random or a flag
+		bool random = false;       // a new target each time
 		bool shows(const char* part) const;
+	};
+
+	// An image in a step, under its figure.
+	struct Image {
+		std::string file;           // as written: relative to the lesson's folder
+		std::filesystem::path path; // and resolved, when loaded from a folder
+		std::string caption;        // rich text
+	};
+
+	// Something to read or watch elsewhere, after a lesson.
+	struct Reference {
+		std::string title;
+		std::string by;
+		std::string url;    // a web address
+		bool watch = false; // a video
 	};
 
 	struct Step {
 		std::string title;
 		std::vector<std::string> text;     // paragraphs
 		std::vector<std::string> try_this; // things to try, one each
+		std::string task;                  // the figure's exercise, in words ("" without one)
 		std::optional<Figure> figure;
+		std::optional<Image> image;
 		Setup setup;
+		bool has_setup = false;            // the step has a "setup" (only a lesson with a scene can)
 	};
 
 	struct Lesson {
@@ -156,9 +221,11 @@ namespace editor::lessons {
 		std::string file;                  // the lesson's file name, for errors
 		std::string title;
 		std::string summary;
-		std::string scene;                 // as written: relative to the lesson's folder
+		std::string scene;                 // as written: relative to the lesson's folder ("": a page lesson)
 		std::filesystem::path scene_path;  // and resolved, when loaded from a folder
 		std::vector<Step> steps;
+		std::vector<Reference> references;
+		bool has_scene() const { return !scene.empty(); }
 	};
 
 	// A part of the course: a few lessons, in order.
