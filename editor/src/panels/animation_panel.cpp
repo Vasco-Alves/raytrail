@@ -44,6 +44,7 @@ namespace editor {
 		const ImU32 kColTrailKey = IM_COL32(175, 145, 255, 255);
 		const ImU32 kColPlaybackKey = IM_COL32(235, 235, 245, 255);
 		const ImU32 kColSamplesKey = IM_COL32(255, 210, 90, 255);
+		const ImU32 kColWalkKey = IM_COL32(150, 228, 255, 255);
 		const ImU32 kColEntityKey = IM_COL32(120, 180, 255, 255);
 		const ImU32 kColKeySelected = IM_COL32(255, 255, 255, 255);
 
@@ -154,6 +155,12 @@ namespace editor {
 			k.count = static_cast<float>(inspector.sample_count());
 			put_key(anim.samples_keys, k);
 		}
+		void capture_walk_key(SceneAnimation& anim, float t, const PathInspectorPanel& inspector) {
+			PlaybackKeyframe k;
+			k.time = t;
+			k.progress = inspector.walk_progress();
+			put_key(anim.walk_keys, k);
+		}
 
 		// Capture the tracked component's current state into a key at time t.
 		void capture_entity_key(EntityTrack& tr, float t, raytrail::Registry& reg) {
@@ -218,6 +225,7 @@ namespace editor {
 		if (targets.inspector && !anim.playback_keys.empty()) targets.inspector->set_playback_progress(anim.evaluate_playback(t));
 		if (targets.inspector && !anim.samples_keys.empty())
 			targets.inspector->set_sample_count(static_cast<int>(std::lround(anim.evaluate_samples(t))));
+		if (targets.inspector && !anim.walk_keys.empty()) targets.inspector->set_walk_progress(anim.evaluate_walk(t));
 	}
 
 	void AnimationPanel::apply(SceneAnimation& anim, float t,
@@ -326,6 +334,11 @@ namespace editor {
 				kColSamplesKey, anim.samples_keys,
 				[&](float t) { if (targets.inspector) capture_samples_key(anim, t, *targets.inspector); }, targets.inspector != nullptr,
 				"Open the Path Inspector (Render mode) to capture it"),
+			fixed_track(kSelWalk, "BVH Walk", "Capture how far the BVH walk has played back, at the playhead",
+				kColWalkKey, anim.walk_keys,
+				[&](float t) { if (targets.inspector) capture_walk_key(anim, t, *targets.inspector); },
+				targets.inspector != nullptr && targets.inspector->walking(),
+				"Walk a ray's BVH (Path Inspector, a ray's properties: Walk the BVH) to capture it"),
 		};
 		const int fixed_rows = static_cast<int>(fixed.size());
 		const auto find_fixed = [&](int id) -> const FixedTrack* {
@@ -865,6 +878,14 @@ namespace editor {
 					float percent = anim.playback_keys[m_SelKey].progress * 100.0f;
 					if (ImGui::SliderFloat("Played", &percent, 0.0f, 100.0f, "%.0f%% of the path"))
 						anim.playback_keys[m_SelKey].progress = percent / 100.0f;
+					track_value_edit();
+					ImGui::TreePop();
+				}
+			} else if (m_SelTrack == kSelWalk && m_SelKey >= 0 && m_SelKey < (int)anim.walk_keys.size()) {
+				if (ImGui::TreeNode("Key Values")) {
+					float percent = anim.walk_keys[m_SelKey].progress * 100.0f;
+					if (ImGui::SliderFloat("Walked", &percent, 0.0f, 100.0f, "%.0f%% of the walk"))
+						anim.walk_keys[m_SelKey].progress = percent / 100.0f;
 					track_value_edit();
 					ImGui::TreePop();
 				}

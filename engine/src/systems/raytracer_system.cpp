@@ -431,6 +431,13 @@ namespace raytrail::systems {
 		return record;
 	}
 
+	raytrail::raytracing::BvhWalk RaytracerSystem::walk_bvh(const raytrail::raytracing::Ray& ray, float max_t,
+		raytrail::raytracing::BvhWalk::Query query) const {
+		const float length = Vector3Length(ray.direction);
+		if (!(length > 0.0f)) return {};
+		return raytrail::raytracing::record_bvh_walk(m_BVH, ray.origin, Vector3Scale(ray.direction, 1.0f / length), max_t, query);
+	}
+
 	Vector3 RaytracerSystem::clamp_firefly(const Vector3& sample) const {
 		// The firefly clamp, as on_update applies it to every sample.
 		if (firefly_clamp <= 0.0f) return sample;
@@ -870,12 +877,12 @@ namespace raytrail::systems {
 		using namespace raytrail::raytracing;
 		Vector3 direct = { 0.0f, 0.0f, 0.0f };
 		// Adds one light sample's contribution (and records it for the inspector).
-		const auto add = [&](ShadowSample::Light light, int index, const Vector3& dir, float length,
+		const auto add = [&](ShadowSample::Light light, int index, const Vector3& dir, float length, float range,
 			const Vector3& vis, const Vector3& radiance, float share = 1.0f) {
 			direct.x += radiance.x;
 			direct.y += radiance.y;
 			direct.z += radiance.z;
-			if (shadows) shadows->push_back({ light, index, shadow_origin, dir, length, vis, radiance, share });
+			if (shadows) shadows->push_back({ light, index, shadow_origin, dir, length, range, vis, radiance, share });
 		};
 
 		// Each light sample is weighted by the BRDF toward the viewer. Point and
@@ -927,7 +934,7 @@ namespace raytrail::systems {
 			// The light's intensity is its irradiance at unit distance times pi:
 			// a white Lambert surface facing it at that distance shows it as is.
 			float   w = ndotl * l.intensity * falloff * PI;
-			add(ShadowSample::Light::Point, light_index, ldir, ldist, vis,
+			add(ShadowSample::Light::Point, light_index, ldir, ldist, ldist, vis,
 				{ vis.x * lcolor.x * f.x * w, vis.y * lcolor.y * f.y * w, vis.z * lcolor.z * f.z * w });
 		}
 
@@ -944,7 +951,7 @@ namespace raytrail::systems {
 
 			Vector3 vis = shadow_transmittance(shadow_origin, ldir, FLT_MAX);
 			const float w = ndotl * dl.intensity * PI;
-			add(ShadowSample::Light::Directional, light_index, ldir, FLT_MAX, vis,
+			add(ShadowSample::Light::Directional, light_index, ldir, FLT_MAX, FLT_MAX, vis,
 				{ vis.x * lcolor.x * f.x * w, vis.y * lcolor.y * f.y * w, vis.z * lcolor.z * f.z * w });
 		}
 
@@ -1002,7 +1009,7 @@ namespace raytrail::systems {
 
 			// Radiance times the cone's solid angle: the cone sample's 1 / pdf.
 			float w = ndotl * omega;
-			add(ShadowSample::Light::Emitter, light_index, ldir, reach, vis,
+			add(ShadowSample::Light::Emitter, light_index, ldir, reach, dist + em.radius, vis,
 				{ vis.x * em.emission.x * f.x * w, vis.y * em.emission.y * f.y * w, vis.z * em.emission.z * f.z * w }, share);
 		}
 		return direct;

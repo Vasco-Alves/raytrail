@@ -14,6 +14,7 @@ Render mode is where the path tracer works in the open:
 
 - **Path Inspector** — pick a pixel and see one of its paths drawn over the image: the camera ray, each bounce, the shadow rays toward the lights, and what happened at every vertex: the surface, the lights it sampled, the bounce it chose and what each step added to the pixel. Play it back ray by ray, each step explained, among the faint paths of the pixel's other samples. Click a ray to see all its properties (where it goes, how the tracer chose it, what it carries and what it brings back), or a point where the path bounced to see the light arriving there and what it sends on toward the camera. Or pick a point of the world and see the paths that leave it: the shape of its lobe, and the Monte Carlo estimate of the light it sends back settling sample by sample.
 - **Trail View** — the same paths in 3D, from a camera of your own: the scene, the rays, and the render camera with its image on the image plane and the camera ray through the picked pixel, which from the render camera itself is a single point. Orbit it, fly it like the Scene View's camera, or let it follow the ray as the path plays.
+- **The BVH at work** — take any ray of a path, a camera ray, a bounce or a shadow ray, and watch how the BVH finds what it hits, box by box: the root's box around the whole scene, how each box splits in two, the nearer half first and the other kept on a stack for later, the halves the ray misses left out with everything in them, the shapes of a leaf tested one by one, and once a hit is found, every box beyond it passed over. A model's triangles have a BVH of their own, walked inside it. A shadow ray stops at the first opaque surface it meets, nearest or not. The walk is recorded from the tracer's own query, so it counts exactly what the BVH Cost view shows.
 - **Light by bounce** — the image made of the light of some bounces only: the direct light, then what each bounce ray brings back. Watch it build up bounce by bounce, or see one bounce alone, and read how any pixel's light splits between them.
 
   ![The demo scene's light, bounce by bounce](docs/images/light_by_bounce.jpg)
@@ -25,13 +26,13 @@ Render mode is where the path tracer works in the open:
   *Next event estimation on the left, off on the right: without shadow rays the sun lights nothing (no ray can hit a directional light), and what light is left, from the sky and the glowing cube, comes only when a bounce happens to find it.*
 
 - **Debug views** — the surface normals, the base colours, the BVH's cost per camera ray, the number of bounces per path or how noisy each pixel still is instead of the image, each with a key to its colours and, under the mouse, the numbers behind every pixel. The noise view shows the error halving each time the samples quadruple, and with Compare, a technique's noise pixel by pixel.
-- **Made for videos** — all of it can be keyed on the timeline: the camera and the scene, the Trail View's camera, how far a path has played back, how many of its samples show, the bounces of Light by bounce fading in one after another; and an animation can render the Trail View instead of the image.
+- **Made for videos** — all of it can be keyed on the timeline: the camera and the scene, the Trail View's camera, how far a path or a BVH walk has played back, how many of its samples show, the bounces of Light by bounce fading in one after another; and an animation can render the Trail View instead of the image.
 
 ### A first tour
 
 1. Open the demo project (every new project starts with it) and press **RENDER**.
 2. In the **Path Inspector** panel, press **Pick a pixel** and click the blue cube: its paths fan out from the spot, one per sample. Press **Space** to play the path back, or step through it with **←/→**.
-3. Click a ray to read its properties, or a numbered point to see the light arriving there.
+3. Click a ray to read its properties, or a numbered point to see the light arriving there. Under the ray's properties, **Walk the BVH** plays back how the BVH found what it hits.
 4. Press the cube button for the **Trail View**: drag to orbit, hold the right button and use **WASD** to fly.
 5. In **Raytracer Settings**, set **View** to *Light by bounce*; or under **Techniques**, set **Compare** to a technique and drag the line that splits the view.
 
@@ -249,7 +250,7 @@ This produces `raytrail-<version>-win64.zip` containing the editor, the game run
 
 ## Roadmap / known limitations
 
-- **The lab, next** — a ray's walk through the BVH, box by box, in the Trail View, with the BVH as a technique to switch; a denoiser fed by the normals and the albedo; and a light bake for the real-time viewport. Further out: rays that aren't light, such as sound.
+- **The lab, next** — the BVH as a technique to switch (every ray testing every shape, to see what the BVH spares it); a denoiser fed by the normals and the albedo; and a light bake for the real-time viewport. Further out: rays that aren't light, such as sound.
 - **Animation** — entity keys hold whole-component snapshots (edit them via "Update From Scene"); entity tracks re-bind by entity *name* across scene loads.
 - **No 2D rendering** — the engine is 3D-focused; the early 2D scaffolding was removed and can return later (a component is one registry entry + one inspector row).
 - **Adding a component type is one registration per side** — an entry in `engine/src/ecs/component_registry.cpp` and a row in the editor's `inspector_components()` table.

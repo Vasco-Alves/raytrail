@@ -342,6 +342,11 @@ namespace editor {
 		// start to as far as it has grown (for a camera following it).
 		bool focused = false;
 		Vector3 focus_from{}, focus_to{};
+		// While a BVH walk plays back (bvh_walk_view.hpp): the box or shape of
+		// the step on screen, as a sphere around it (for a camera following it).
+		bool boxed = false;
+		Vector3 box_centre{};
+		float box_radius = 0.0f;
 		bool empty() const { return lines.empty() && markers.empty(); }
 	};
 

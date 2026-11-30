@@ -52,6 +52,15 @@ target_link_libraries(debug_views_test PRIVATE engine raylib Jolt)
 
 add_test(NAME debug_views COMMAND debug_views_test)
 
+# Headless tests for the BVH walk (raytracing/bvh_walk.hpp): a walk recorded as
+# the tracer's query runs finds what the query finds, counts what the BVH Cost
+# view counts and keeps the query's stack, in the scene and inside a model.
+add_executable(bvh_walk_test bvh_walk.cpp)
+target_include_directories(bvh_walk_test PRIVATE "${CMAKE_SOURCE_DIR}/editor/include")
+target_link_libraries(bvh_walk_test PRIVATE engine raylib Jolt)
+
+add_test(NAME bvh_walk COMMAND bvh_walk_test)
+
 # Dev tool: regenerates the specular albedo table in raytracing_math.cpp from
 # the GGX lobe itself; run it after changing the BRDF or its sampling
 # (specular_albedo_lut <repo root>). Writes files, so not in CTest.

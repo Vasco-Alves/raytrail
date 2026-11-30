@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace editor {
 
@@ -206,6 +207,7 @@ namespace editor {
 			m_Mode = Mode::Pixel;
 			++m_PickId;
 			m_Selected = {};
+			stop_walk();
 		}
 		m_Hovered = -1;
 	}
@@ -226,6 +228,7 @@ namespace editor {
 		if (id.sample >= 0) m_Sample = id.sample;
 		m_Selected = { id.kind, -1, id.vertex, id.shadow };
 		m_RevealRay = true;
+		if (m_WalkOn && m_Selected.kind != RayId::Kind::Vertex && !(m_Selected == m_WalkRay)) start_walk(m_Selected);
 		return true;
 	}
 
@@ -248,6 +251,7 @@ namespace editor {
 		++m_PickId;
 		m_Hovered = -1;
 		m_Selected = {};
+		stop_walk();
 	}
 
 	void PathInspectorPanel::clear() {
@@ -268,6 +272,7 @@ namespace editor {
 		m_Playback = PathPlayback{};
 		m_Playback.speed = speed;
 		m_Played = false;
+		stop_walk();
 	}
 
 	void PathInspectorPanel::update_paths(raytrail::systems::RaytracerSystem& raytracer,
@@ -341,6 +346,7 @@ namespace editor {
 		m_Steps = path_steps(m_Record);
 		// Playing on, another pixel, point or sample plays from its start.
 		if (new_path && m_Playback.playing()) m_Playback.restart();
+		if (m_WalkOn) m_WalkDirty = true;
 	}
 
 	void PathInspectorPanel::on_imgui_render(raytrail::systems::RaytracerSystem& raytracer,
@@ -348,9 +354,13 @@ namespace editor {
 		bool& show_trail_view) {
 		// Before the window: the viewport draws the paths even while this tab is hidden.
 		update_paths(raytracer, camera, cam_transform);
+		update_walk(raytracer);
 		apply_progress_request();
 		const int steps = static_cast<int>(m_Steps.size());
-		if (!m_ExportClock) m_Playback.update(ImGui::GetIO().DeltaTime, steps);
+		if (!m_ExportClock) {
+			m_Playback.update(ImGui::GetIO().DeltaTime, steps);
+			m_WalkPlayback.update(ImGui::GetIO().DeltaTime, static_cast<int>(m_WalkSteps.size()));
+		}
 		// The ray the views found under the mouse last frame (none if none did).
 		m_RayHover = m_RayHoverNext;
 		m_RayHoverNext = {};
@@ -377,17 +387,80 @@ namespace editor {
 	}
 
 	void PathInspectorPanel::apply_progress_request() {
-		if (m_ProgressRequest < 0.0f) return;
-		const int steps = static_cast<int>(m_Steps.size());
-		m_Playback.seek(m_ProgressRequest * static_cast<float>(steps), steps);
-		m_ProgressRequest = -1.0f;
+		if (m_ProgressRequest >= 0.0f) {
+			const int steps = static_cast<int>(m_Steps.size());
+			m_Playback.seek(m_ProgressRequest * static_cast<float>(steps), steps);
+			m_ProgressRequest = -1.0f;
+		}
+		if (m_WalkProgressRequest >= 0.0f) {
+			const int steps = static_cast<int>(m_WalkSteps.size());
+			if (m_WalkOn) m_WalkPlayback.seek(m_WalkProgressRequest * static_cast<float>(steps), steps);
+			m_WalkProgressRequest = -1.0f;
+		}
 	}
 
 	void PathInspectorPanel::refresh(raytrail::systems::RaytracerSystem& raytracer,
 		const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) {
 		update_paths(raytracer, camera, cam_transform);
+		update_walk(raytracer);
 		apply_progress_request();
 		build_overlay(cam_transform.world_position());
+	}
+
+	float PathInspectorPanel::walk_progress() const {
+		const int steps = static_cast<int>(m_WalkSteps.size());
+		return m_WalkOn && steps > 0 ? m_WalkPlayback.position(steps) / static_cast<float>(steps) : 1.0f;
+	}
+
+	void PathInspectorPanel::start_walk(const RayId& ray) {
+		if (ray.kind != RayId::Kind::Path && ray.kind != RayId::Kind::Shadow) return;
+		m_WalkOn = true;
+		m_WalkRay = { ray.kind, -1, ray.vertex, ray.shadow };
+		m_WalkDirty = true;
+		m_WalkStart = true;
+	}
+
+	void PathInspectorPanel::stop_walk() {
+		m_WalkOn = false;
+		m_WalkRay = {};
+		m_WalkDirty = m_WalkStart = false;
+		m_Walk = raytrail::raytracing::BvhWalk{};
+		m_WalkSteps.clear();
+		m_WalkPlayback.pause();
+	}
+
+	void PathInspectorPanel::update_walk(raytrail::systems::RaytracerSystem& raytracer) {
+		using raytrail::raytracing::BvhWalk;
+		if (!m_WalkOn || !m_WalkDirty) return;
+		m_WalkDirty = false;
+		// The ray, on the path shown: a camera or bounce ray looks for the
+		// nearest hit, however far; a shadow ray as its light sample looked,
+		// within its range: any opaque hit, or for an emitter (which it must
+		// reach itself) the nearest.
+		const RayId& r = m_WalkRay;
+		const int vertices = static_cast<int>(m_Record.vertices.size());
+		if (r.vertex < 0 || r.vertex >= vertices) {
+			stop_walk();
+			return;
+		}
+		const PathVertex& v = m_Record.vertices[static_cast<size_t>(r.vertex)];
+		if (r.kind == RayId::Kind::Path) {
+			m_Walk = raytracer.walk_bvh({ v.ray_origin, v.ray_direction }, FLT_MAX, BvhWalk::Query::Nearest);
+		} else {
+			if (r.shadow < 0 || r.shadow >= static_cast<int>(v.shadows.size())) {
+				stop_walk();
+				return;
+			}
+			const ShadowSample& s = v.shadows[static_cast<size_t>(r.shadow)];
+			m_Walk = raytracer.walk_bvh({ s.origin, s.direction }, s.range,
+				s.light == ShadowSample::Light::Emitter ? BvhWalk::Query::Nearest : BvhWalk::Query::Any);
+		}
+		m_WalkSteps = walk_steps(m_Walk);
+		if (m_WalkStart) {
+			m_WalkStart = false;
+			m_WalkPlayback.restart();
+			m_WalkPlayback.play(static_cast<int>(m_WalkSteps.size()));
+		}
 	}
 
 	void PathInspectorPanel::build_overlay(const Vector3& eye) {
@@ -405,6 +478,32 @@ namespace editor {
 		m_Overlay.pixel = m_Mode == Mode::Pixel && !m_Record.empty();
 		m_Overlay.uv = { m_U, m_V };
 		m_Overlay.pick = m_PickId;
+
+		if (m_WalkOn && !m_WalkSteps.empty() && m_WalkRay.vertex >= 0 && m_WalkRay.vertex < static_cast<int>(m_Record.vertices.size())) {
+			// The walked ray in its own colour, as the path draws it.
+			const PathVertex& v = m_Record.vertices[static_cast<size_t>(m_WalkRay.vertex)];
+			const bool shadow = m_WalkRay.kind == RayId::Kind::Shadow && m_WalkRay.shadow >= 0
+				&& m_WalkRay.shadow < static_cast<int>(v.shadows.size());
+			WalkOverlayInput wi;
+			wi.walk = &m_Walk;
+			wi.steps = &m_WalkSteps;
+			wi.playback = &m_WalkPlayback;
+			wi.ray = shadow ? shadow_colour(v.shadows[static_cast<size_t>(m_WalkRay.shadow)])
+				: arriving_colour(m_Record, static_cast<size_t>(m_WalkRay.vertex));
+			const PathOverlay walk = build_walk_overlay(wi);
+			// The path under it, faint (its rays can still be pointed at and
+			// clicked: another ray walks then), and no following its playback.
+			for (PathOverlay::Line& l : m_Overlay.lines) l.colour.a = static_cast<unsigned char>(l.colour.a / 4);
+			for (PathOverlay::Dot& d : m_Overlay.dots) d.colour.a = static_cast<unsigned char>(d.colour.a / 4);
+			m_Overlay.lines.insert(m_Overlay.lines.end(), walk.lines.begin(), walk.lines.end());
+			m_Overlay.dots.insert(m_Overlay.dots.end(), walk.dots.begin(), walk.dots.end());
+			m_Overlay.labels.insert(m_Overlay.labels.end(), walk.labels.begin(), walk.labels.end());
+			m_Overlay.vertices.insert(m_Overlay.vertices.end(), walk.vertices.begin(), walk.vertices.end());
+			m_Overlay.focused = false;
+			m_Overlay.boxed = walk.boxed;
+			m_Overlay.box_centre = walk.box_centre;
+			m_Overlay.box_radius = walk.box_radius;
+		}
 	}
 
 	void PathInspectorPanel::draw_panel(const raytrail::systems::RaytracerSystem& raytracer, bool& show_trail_view) {
@@ -449,11 +548,21 @@ namespace editor {
 		// the focus (not while flying the camera, nor typing).
 		if ((ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || window_focused("Scene View") || window_focused("Trail View"))
 			&& !ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
-			if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) { m_Playback.prev(steps); m_Played = true; }
-			if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) { m_Playback.next(steps); m_Played = true; }
-			if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) { m_Playback.toggle(steps); m_Played = true; }
-			if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) { m_Playback.first(steps); m_Played = true; }
-			if (ImGui::IsKeyPressed(ImGuiKey_End, false)) { m_Playback.last(); m_Played = false; }
+			if (m_WalkOn) {
+				// The BVH walk, while it shows.
+				const int walk = static_cast<int>(m_WalkSteps.size());
+				if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) m_WalkPlayback.prev(walk);
+				if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) m_WalkPlayback.next(walk);
+				if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) m_WalkPlayback.toggle(walk);
+				if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) m_WalkPlayback.first(walk);
+				if (ImGui::IsKeyPressed(ImGuiKey_End, false)) m_WalkPlayback.last();
+			} else {
+				if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) { m_Playback.prev(steps); m_Played = true; }
+				if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) { m_Playback.next(steps); m_Played = true; }
+				if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) { m_Playback.toggle(steps); m_Played = true; }
+				if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) { m_Playback.first(steps); m_Played = true; }
+				if (ImGui::IsKeyPressed(ImGuiKey_End, false)) { m_Playback.last(); m_Played = false; }
+			}
 		}
 
 		ImGui::Spacing();
@@ -502,6 +611,10 @@ namespace editor {
 			ui::dim_text("Click a ray in the view or the Trail View to see all its properties, or a numbered point to see the "
 				"light that arrives there.");
 			ImGui::PopTextWrapPos();
+			ImGui::Spacing();
+		}
+		if (m_WalkOn && ui::section_header("##BvhWalk", ICON_FA_SITEMAP, "BVH Walk")) {
+			draw_walk();
 			ImGui::Spacing();
 		}
 
@@ -1023,6 +1136,284 @@ namespace editor {
 			value("##shadow_pixel", Vector3Multiply(v.throughput, sh.radiance), true);
 		}
 		ui::end_properties();
+
+		// Its BVH walk.
+		ImGui::Spacing();
+		const RayId walked{ id.kind, -1, id.vertex, id.shadow };
+		const bool walking = m_WalkOn && m_WalkRay == walked;
+		if (ui::button(walking ? ICON_FA_SITEMAP "  Stop walking the BVH" : ICON_FA_SITEMAP "  Walk the BVH",
+			walking ? ui::Kind::Primary : ui::Kind::Secondary, ImVec2(ImGui::GetContentRegionAvail().x, 0.0f))) {
+			if (walking) stop_walk();
+			else start_walk(walked);
+		}
+		ui::tooltip(walking ? "Stop the walk: the views show the path again"
+			: id.kind == RayId::Kind::Shadow
+			? "See how the BVH finds what blocks this ray, box by box: the boxes it enters, those it leaves out, the shapes "
+			"it tests. A shadow ray stops at the first opaque surface it finds."
+			: "See how the BVH finds what this ray hits, box by box: the boxes it enters, nearest first, those it leaves "
+			"out, the shapes it tests, and how the nearest hit so far cuts the rest short.");
+	}
+
+	std::string PathInspectorPanel::walk_title() const {
+		const RayId& r = m_WalkRay;
+		if (r.vertex < 0 || r.vertex >= static_cast<int>(m_Record.vertices.size())) return "The ray";
+		const PathVertex& v = m_Record.vertices[static_cast<size_t>(r.vertex)];
+		if (r.kind == RayId::Kind::Shadow) {
+			if (r.shadow < 0 || r.shadow >= static_cast<int>(v.shadows.size())) return "A shadow ray";
+			const ShadowSample& s = v.shadows[static_cast<size_t>(r.shadow)];
+			return std::string("Shadow ray to ") + light_name(s.light) + " " + std::to_string(s.index + 1);
+		}
+		if (r.vertex == 0) return m_Mode == Mode::Point ? "The ray to the point" : "The camera ray";
+		return "Bounce " + std::to_string(r.vertex) + ", " + bounce_name(m_Record.vertices[static_cast<size_t>(r.vertex - 1)].next);
+	}
+
+	void PathInspectorPanel::draw_walk() {
+		using raytrail::raytracing::BvhWalk;
+		const int steps = static_cast<int>(m_WalkSteps.size());
+		const float b = ImGui::GetFrameHeight();
+		const float gap = 2.0f * ui::ui_scale();
+
+		// The ray walked, and a button to stop.
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextColored(ui::col::accent_text, "%s", walk_title().c_str());
+		ImGui::SameLine();
+		ImGui::TextColored(ui::col::text_dim, "%s", m_Walk.query == BvhWalk::Query::Any ? "any hit" : "nearest hit");
+		ui::tooltip(m_Walk.query == BvhWalk::Query::Any
+			? "A shadow ray toward a point or directional light: any opaque surface in the way blocks the light, so the walk "
+			"stops at the first it finds, the nearest or not, and goes on past glass."
+			: "The walk looks for the nearest surface the ray hits: a camera or bounce ray, or a shadow ray toward an emitter, "
+			"which has to reach the emitter itself.");
+		ImGui::SameLine();
+		ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - b));
+		if (ui::icon_button(ICON_FA_XMARK, false, b)) {
+			stop_walk();
+			return;
+		}
+		ui::tooltip("Stop the walk: the views show the path again");
+
+		// Its playback, as a path's.
+		if (ui::icon_button(ICON_FA_BACKWARD_FAST, false, b)) m_WalkPlayback.first(steps);
+		ui::tooltip("First step: the root's box", "Home");
+		ImGui::SameLine(0.0f, gap);
+		if (ui::icon_button(ICON_FA_BACKWARD_STEP, false, b)) m_WalkPlayback.prev(steps);
+		ui::tooltip("One step back", "Left");
+		ImGui::SameLine(0.0f, gap);
+		const bool playing = m_WalkPlayback.playing();
+		if (ui::icon_button(playing ? ICON_FA_PAUSE : ICON_FA_PLAY, playing, b)) m_WalkPlayback.toggle(steps);
+		ui::tooltip(playing ? "Pause" : "Play the walk: from the root's box down to the leaves, box by box", "Space");
+		ImGui::SameLine(0.0f, gap);
+		if (ui::icon_button(ICON_FA_FORWARD_STEP, false, b)) m_WalkPlayback.next(steps);
+		ui::tooltip("One step on", "Right");
+		ImGui::SameLine(0.0f, gap);
+		if (ui::icon_button(ICON_FA_FORWARD_FAST, false, b)) m_WalkPlayback.last();
+		ui::tooltip("The end: what the walk found, and every box it entered", "End");
+
+		ImGui::SameLine();
+		ImGui::AlignTextToFramePadding();
+		const int current = m_WalkPlayback.current(steps);
+		ImGui::Text("Step %d of %d", std::max(0, current + 1), steps);
+		ImGui::SameLine();
+		if (ImGui::GetContentRegionAvail().x < 60.0f * ui::ui_scale()) ImGui::NewLine();
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		ImGui::SliderFloat("##walk_speed", &m_WalkPlayback.speed, 0.25f, 8.0f, "%.2gx", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+		ui::tooltip("Playback speed, in steps per second.");
+
+		// What the step on screen does.
+		std::string caption;
+		if (current < 0) {
+			char buf[256];
+			std::snprintf(buf, sizeof(buf), "%d steps. The walk starts at the root's box, around the whole scene, and goes down "
+				"the tree box by box, testing only the shapes in the boxes the ray crosses.", steps);
+			caption = buf;
+		} else {
+			caption = walk_caption(current);
+		}
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextColored(ui::col::text_dim, "%s", caption.c_str());
+		ImGui::PopTextWrapPos();
+
+		// Its work so far, as the BVH Cost view counts it.
+		const WalkTally tally = walk_tally(m_Walk, current >= 0 ? m_WalkSteps[static_cast<size_t>(current)].last : 0);
+		if (ui::begin_properties("##walk_tally")) {
+			ui::property("Boxes entered", "The nodes whose box the ray crosses, nearer than the nearest hit so far: the walk "
+				"looks inside them.");
+			ImGui::Text("%d", tally.nodes);
+			ui::property("Tests", "The shapes, and the triangles of models, tested against the ray.");
+			ImGui::Text("%d", tally.tests);
+			ui::property("Work", "Boxes entered plus tests, so far and in all: the count the BVH Cost view shows (at a pixel, "
+				"for its camera ray).");
+			ImGui::Text("%d of %d", tally.nodes + tally.tests, m_Walk.cost.total());
+			ui::property("On the stack", "The boxes crossed and kept for later. The nearer goes on top, so it comes off first.");
+			ImGui::Text("%d", tally.stacked);
+			ui::end_properties();
+		}
+
+		ImGui::Spacing();
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextColored(ui::col::text_dim, "Boxes: yellow the one the walk enters, blue those kept on the stack for later, "
+			"red those left out or passed over (the ray misses them, or meets them beyond the nearest hit so far), grey those "
+			"around it; a model's own boxes violet. Shapes and triangles: green the nearest hit so far, orange a hit beyond "
+			"it (or glass a shadow ray goes through), red a miss.");
+		ImGui::PopTextWrapPos();
+	}
+
+	std::string PathInspectorPanel::walk_caption(int step) const {
+		using raytrail::raytracing::BvhWalk;
+		using Kind = BvhWalk::Event::Kind;
+		if (step < 0 || step >= static_cast<int>(m_WalkSteps.size())) return {};
+		const WalkStep& st = m_WalkSteps[static_cast<size_t>(step)];
+		const bool any = m_Walk.query == BvhWalk::Query::Any;
+		const auto plural = [](int n, const char* one, const char* many) {
+			return std::to_string(n) + " " + (n == 1 ? one : many);
+		};
+		const auto away = [](float t) {
+			char b[48];
+			std::snprintf(b, sizeof(b), "%.2f away", t);
+			return std::string(b);
+		};
+		char buf[768];
+
+		// The end: what it found, and what that took.
+		if (st.event < 0) {
+			const WalkTally t = walk_tally(m_Walk, st.last);
+			const std::string work = "entering " + plural(t.nodes, "box", "boxes") + " and making " + plural(t.tests, "test", "tests");
+			if (any) {
+				if (m_Walk.hit) {
+					std::snprintf(buf, sizeof(buf), "Done: %s blocks the light. The walk found it after %s, and stopped there: "
+						"one opaque surface in the way is enough for a shadow ray, the nearest or not.", entity_name(m_Walk.entity).c_str(), work.c_str());
+				} else {
+					std::snprintf(buf, sizeof(buf), "Done: nothing opaque is in the way, so the light gets here. The walk made sure "
+						"by %s.%s", work.c_str(), m_Walk.glass ? " The ray crossed glass, which lets light through: the tracer then "
+						"follows it through, surface by surface, to see how much of the light gets here." : "");
+				}
+			} else if (m_Walk.hit) {
+				const bool camera_ray = m_Mode == Mode::Pixel && m_WalkRay.kind == RayId::Kind::Path && m_WalkRay.vertex == 0;
+				std::snprintf(buf, sizeof(buf), "Done: the nearest hit is %s, %s. The walk found it by %s: %d in all, %s. "
+					"Without a BVH, the ray would test every shape and every triangle of every model: %lld tests.",
+					entity_name(m_Walk.entity).c_str(), away(m_Walk.t).c_str(), work.c_str(), t.nodes + t.tests,
+					camera_ray ? "the count the BVH Cost view shows at this pixel" : "as the BVH Cost view counts the work",
+					m_Walk.tests_without);
+			} else {
+				std::snprintf(buf, sizeof(buf), "Done: the ray hits nothing, and leaves the scene. The walk made sure by %s: %d "
+					"in all, where testing every shape and triangle would take %lld.", work.c_str(), t.nodes + t.tests, m_Walk.tests_without);
+			}
+			return buf;
+		}
+
+		const BvhWalk::Event& e = m_Walk.events[static_cast<size_t>(st.event)];
+		const std::string name = entity_name(e.entity);
+		// A node: which box it is, and where the ray enters it.
+		const auto box = [&]() {
+			if (e.depth == 0) return e.model ? "The root of " + name + "'s own BVH, around the whole model" : std::string("The root's box, around the whole scene");
+			char b[160];
+			std::snprintf(b, sizeof(b), "%s %d level%s down%s%s", e.count > 0 ? "A leaf" : "A box", e.depth, e.depth == 1 ? "" : "s",
+				e.model ? " in " : "", e.model ? name.c_str() : "");
+			return std::string(b);
+		};
+		const auto enters = [&](float t) { return t < 0.0f ? std::string("the ray starts inside it") : "the ray enters it " + away(t); };
+		const float best = e.best;
+		const bool any_best = best < 1e30f;
+
+		switch (e.kind) {
+		case Kind::Enter: {
+			if (e.count > 0 && !e.model) {
+				std::snprintf(buf, sizeof(buf), "%s: %s. It holds %s.", box().c_str(), enters(e.t).c_str(),
+					e.count == 1 ? "one shape, which the walk tests next" : (std::to_string(e.count) + " shapes, which the walk "
+					"tests one by one").c_str());
+				return buf;
+			}
+			if (e.count > 0) {
+				// A leaf of a model: its triangles, tested.
+				const BvhWalk::Event* hit = nullptr;
+				const BvhWalk::Event* beyond = nullptr;
+				for (int i = st.event + 1; i < st.last; ++i) {
+					const BvhWalk::Event& f = m_Walk.events[static_cast<size_t>(i)];
+					if (f.kind != Kind::Triangle) continue;
+					if (f.hit) hit = &f;
+					else if (f.t < 1e30f && f.t > 0.0f) beyond = &f;
+				}
+				std::string outcome;
+				if (hit) outcome = "one is hit " + away(hit->t) + ", the nearest so far";
+				else if (beyond) outcome = "the ray meets one only " + away(beyond->t) + ", beyond the nearest hit so far";
+				else outcome = e.count == 1 ? "the ray misses it" : "the ray misses them";
+				std::snprintf(buf, sizeof(buf), "%s: %s. It holds %s, tested: %s.", box().c_str(), enters(e.t).c_str(),
+					plural(e.count, "triangle", "triangles").c_str(), outcome.c_str());
+				return buf;
+			}
+			if (any && !e.model) {
+				std::snprintf(buf, sizeof(buf), "%s: %s. A shadow ray only asks whether anything is in the way, not what is "
+					"nearest: both halves go on the stack untested, and each box is tested when its turn comes.", box().c_str(), enters(e.t).c_str());
+				return buf;
+			}
+			std::vector<const BvhWalk::Event*> pushed, culled;
+			for (int i = st.event + 1; i < st.last; ++i) {
+				const BvhWalk::Event& f = m_Walk.events[static_cast<size_t>(i)];
+				if (f.kind == Kind::Push) pushed.push_back(&f);
+				else if (f.kind == Kind::Cull) culled.push_back(&f);
+			}
+			const std::string what = e.model ? "triangles" : "shapes";
+			if (pushed.size() == 2) {
+				const float near = std::min(pushed[0]->t, pushed[1]->t), far = std::max(pushed[0]->t, pushed[1]->t);
+				std::snprintf(buf, sizeof(buf), "%s: %s. It splits in two, and the ray crosses both halves, %.2f and %.2f away: "
+					"the walk goes into the nearer first, and keeps the other on the stack for later.", box().c_str(),
+					enters(e.t).c_str(), near, far);
+			} else if (pushed.size() == 1 && culled.size() == 1) {
+				const BvhWalk::Event& c = *culled[0];
+				const std::string other = c.t < 1e30f && any_best
+					? "meets the other only " + away(c.t) + ", beyond the nearest hit so far (" + away(best) + "): nothing in it "
+					"could be nearer, so it is left out with all its " + what
+					: "misses the other, which is left out with all its " + what;
+				std::snprintf(buf, sizeof(buf), "%s: %s. It splits in two: the ray crosses one half, %s, and %s.", box().c_str(),
+					enters(e.t).c_str(), away(pushed[0]->t).c_str(), other.c_str());
+			} else {
+				std::snprintf(buf, sizeof(buf), "%s: %s, but it misses both halves (or meets them beyond the nearest hit so far): "
+					"none of the %s below can be hit.", box().c_str(), enters(e.t).c_str(), what.c_str());
+			}
+			return buf;
+		}
+		case Kind::Skip:
+			if (e.t >= 1e30f) {
+				if (e.depth == 0 && !e.model) std::snprintf(buf, sizeof(buf), "The ray misses the root's box, around the whole "
+					"scene: it hits nothing, and not a single shape needs testing.");
+				else if (e.depth == 0) std::snprintf(buf, sizeof(buf), "The ray misses %s's own box, the root of its BVH: the box "
+					"the scene keeps for the model, lined up with the world's axes, fits it only loosely.", name.c_str());
+				else std::snprintf(buf, sizeof(buf), "%s comes off the stack. Tested now, its box is missed: everything in it is "
+					"passed over.", box().c_str());
+			} else {
+				std::snprintf(buf, sizeof(buf), "%s comes off the stack: the ray enters it %s, beyond the nearest hit so far (%s). "
+					"Nothing in it can be nearer, so it is passed over with everything in it.", box().c_str(), away(e.t).c_str(),
+					away(best).c_str());
+			}
+			return buf;
+		case Kind::Test: {
+			if (e.shape == BvhWalk::Shape::Model) {
+				std::snprintf(buf, sizeof(buf), "%s is a model: its triangles have a BVH of their own, built around them in the "
+					"model's space. The ray goes into it, carried there by the inverse of the model's matrix.", name.c_str());
+				return buf;
+			}
+			const char* kind = e.shape == BvhWalk::Shape::Sphere ? "a sphere" : e.shape == BvhWalk::Shape::Cube ? "a cube"
+				: e.shape == BvhWalk::Shape::Plane ? "a plane" : "a shape";
+			std::string outcome;
+			if (e.hit && any) outcome = e.glass ? "hit " + away(e.t) + ", but it's glass, which lets light through: the walk goes on"
+				: "hit " + away(e.t) + ". It's opaque, so it blocks the light: the shadow ray stops here";
+			else if (e.hit) outcome = "hit " + away(e.t) + ", the nearest so far. From now on, boxes beyond it are passed over";
+			else if (e.t < 1e30f && any) outcome = "the ray meets it only " + away(e.t) + ", past the light";
+			else if (e.t < 1e30f) outcome = "the ray meets it " + away(e.t) + ", beyond the nearest hit so far (" + away(best) + ")";
+			else outcome = "missed";
+			std::snprintf(buf, sizeof(buf), "Tests %s (%s): %s.", name.c_str(), kind, outcome.c_str());
+			return buf;
+		}
+		case Kind::Result:
+			if (e.hit && any && !e.glass) std::snprintf(buf, sizeof(buf), "Out of %s: a triangle is hit %s. It blocks the light: "
+				"the shadow ray stops here.", name.c_str(), away(e.t).c_str());
+			else if (e.hit) std::snprintf(buf, sizeof(buf), "Out of %s: its nearest triangle, %s, is the nearest hit so far.",
+				name.c_str(), away(e.t).c_str());
+			else if (any_best) std::snprintf(buf, sizeof(buf), "Out of %s: none of its triangles is hit nearer than %.2f.", name.c_str(), best);
+			else std::snprintf(buf, sizeof(buf), "Out of %s: none of its triangles is hit.", name.c_str());
+			return buf;
+		default:
+			return {};
+		}
 	}
 
 	void PathInspectorPanel::draw_arriving(const raytrail::systems::RaytracerSystem& raytracer) {

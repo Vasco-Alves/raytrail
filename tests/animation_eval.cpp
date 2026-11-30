@@ -176,9 +176,16 @@ namespace {
 		check(near(back.trail_keys[1].camera.distance, 100.0f) && near(back.trail_keys[1].camera.yaw, c1.camera.yaw)
 			&& near(back.trail_keys[1].camera.target.x, 4.0f), "with their values");
 		check(near(back.evaluate_samples(2.0f), 66.0f) && back.samples_keys[1].easing == 1, "and their easing");
+
+		// The BVH walk's playback: blends like the path's, and is saved.
+		anim.walk_keys = { p0, p1 };
+		check(near(anim.evaluate_walk(2.0f), 0.5f) && near(anim.evaluate_walk(9.0f), 1.0f), "the BVH walk blends, clamped to its keys");
+		editor::SceneAnimation walked;
+		walked.from_json(anim.to_json());
+		check(walked.walk_keys.size() == 2 && near(walked.evaluate_walk(2.0f), 0.5f), "the BVH walk's track is saved");
 		editor::SceneAnimation old;
 		old.from_json(nlohmann::json{ {"camera_track", nlohmann::json::array()} });
-		check(old.trail_keys.empty() && near(old.speed, 1.0f), "an older file reads with no inspector tracks, at speed 1");
+		check(old.trail_keys.empty() && old.walk_keys.empty() && near(old.speed, 1.0f), "an older file reads with no inspector tracks, at speed 1");
 	}
 
 	// The Light by bounce track: the bounce blends (the next one fades in),

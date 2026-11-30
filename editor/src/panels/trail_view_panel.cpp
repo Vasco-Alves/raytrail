@@ -248,8 +248,14 @@ namespace editor {
 		if (m_FrameRequest || !m_Framed || (overlay.pick != m_FramedPick && !m_UserMoved && !m_Follow))
 			frame(inspector, camera, cam_transform);
 		// Following: onto the ray the playback is on, eased so cuts between
-		// rays turn into moves.
-		if (m_Follow && overlay.focused) {
+		// rays turn into moves; or, while a BVH walk plays, onto the box it is
+		// in (from where the camera looks: a zoom in as the boxes shrink).
+		if (m_Follow && overlay.boxed) {
+			OrbitCamera want = m_Orbit;
+			want.target = overlay.box_centre;
+			want.distance = std::clamp(1.2f * overlay.box_radius / std::sin(kFov * 0.5f * DEG2RAD), 0.3f, 500.0f);
+			m_Orbit = blend_orbit(m_Orbit, want, 1.0f - std::exp(-3.0f * std::max(0.0f, dt)));
+		} else if (m_Follow && overlay.focused) {
 			const OrbitCamera want = follow_camera(overlay.focus_from, overlay.focus_to);
 			m_Orbit = blend_orbit(m_Orbit, want, 1.0f - std::exp(-3.0f * std::max(0.0f, dt)));
 		}
@@ -459,7 +465,8 @@ namespace editor {
 		ImGui::SameLine(0.0f, gap);
 		if (ui::icon_button(ICON_FA_LOCATION_ARROW, m_Follow, b)) set_following(!m_Follow);
 		ui::tooltip(m_Follow ? "Stop following the ray"
-			: "Follow the ray: while a path plays back, the camera goes along with the ray on screen, bounce after bounce");
+			: "Follow the ray: while a path plays back, the camera goes along with the ray on screen, bounce after bounce; "
+			"while a BVH walk plays, it closes in on the box the walk is in");
 		ImGui::SameLine(0.0f, gap);
 		ImGui::BeginDisabled(!has_keys);
 		if (ui::icon_button(ICON_FA_KEY, keyed, b)) set_on_keys(!m_OnKeys);

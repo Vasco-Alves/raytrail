@@ -5,6 +5,7 @@
 #include <raytrail/render/path_record.hpp>
 #include <raytrail/render/raytracing_math.hpp>
 
+#include "editor/panels/bvh_walk_view.hpp"
 #include "editor/panels/path_view.hpp"
 
 #include <algorithm>
@@ -33,7 +34,8 @@ namespace editor {
 	// samples are drawn faint around it, so their spread shows. The CPU
 	// tracer re-traces the paths whenever the accumulation restarts, so they
 	// follow the scene and the settings as they change; the GPU renders with
-	// the same algorithm.
+	// the same algorithm. And any ray of the path can walk the BVH: how the
+	// BVH finds what the ray hits, box by box, played back in the views.
 	class PathInspectorPanel {
 	public:
 		// `show_trail_view` is the Trail View's visibility, which the panel's cube
@@ -92,7 +94,21 @@ namespace editor {
 		// a frame takes as long to render as it takes, and the video still plays
 		// the path at its pace.
 		void set_export_clock(bool on) { m_ExportClock = on; }
-		void advance_playback(float dt) { m_Playback.update(dt, static_cast<int>(m_Steps.size())); }
+		void advance_playback(float dt) {
+			m_Playback.update(dt, static_cast<int>(m_Steps.size()));
+			m_WalkPlayback.update(dt, static_cast<int>(m_WalkSteps.size()));
+		}
+
+		// The BVH walk of a ray of the path shown (Walk the BVH, in the ray's
+		// properties): how the BVH found what it hits, box by box, recorded on
+		// the CPU (RaytracerSystem::walk_bvh) and played back step by step.
+		// While it shows, the views draw it over the path, which goes faint.
+		bool walking() const { return m_WalkOn; }
+		// What the animation's BVH Walk track drives: how far the walk's
+		// playback has gone (0: nothing of it yet, 1: all of it). A progress
+		// set now applies once this frame's walk is recorded.
+		float walk_progress() const;
+		void set_walk_progress(float progress) { m_WalkProgressRequest = std::clamp(progress, 0.0f, 1.0f); }
 
 	private:
 		// What the paths start from: a pixel (each sample through its own spot
@@ -132,6 +148,21 @@ namespace editor {
 		// Moves the playback where the animation asked, now that the paths are traced.
 		void apply_progress_request();
 
+		// The BVH walk: walks `ray` (a Path or Shadow ray of the path shown)
+		// from its start, or stops walking.
+		void start_walk(const RayId& ray);
+		void stop_walk();
+		// Records the walk again when its ray or the paths changed (on the
+		// next sample, the same ray of that sample's path); none when the
+		// path no longer has the ray.
+		void update_walk(raytrail::systems::RaytracerSystem& raytracer);
+		// The BVH Walk section: its playback, what each step does, the work so far.
+		void draw_walk();
+		// What a step of the walk does, in a sentence or two.
+		std::string walk_caption(int step) const;
+		// The ray walked, in words ("The camera ray", "Shadow ray to Point light 1").
+		std::string walk_title() const;
+
 		Pick m_Picking = Pick::None;
 		Mode m_Mode = Mode::Pixel;
 		bool m_HasPick = false;
@@ -170,6 +201,16 @@ namespace editor {
 		SampleStats m_Stats;           // of their values, after the firefly clamp
 		Vector3 m_Direct{};            // a point's: the mean light its light samples add (and the ambient fill)
 		Vector3 m_Indirect{};          // and the mean light its bounces bring back
+
+		// The BVH walk, of the ray m_WalkRay of the path shown, and its playback.
+		bool m_WalkOn = false;
+		RayId m_WalkRay{};
+		bool m_WalkDirty = false;      // record it again (its ray, or the paths, changed)
+		bool m_WalkStart = false;      // just asked for: play it from its start once recorded
+		raytrail::raytracing::BvhWalk m_Walk;
+		std::vector<WalkStep> m_WalkSteps;
+		PathPlayback m_WalkPlayback;
+		float m_WalkProgressRequest = -1.0f; // a progress the animation asked for (-1: none)
 
 		// What the paths were traced for: they are traced again when it changes.
 		struct TraceKey {

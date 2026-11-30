@@ -4,6 +4,7 @@
 #include <raytrail/ecs/ecs.hpp>
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/render/bvh.hpp>
+#include <raytrail/render/bvh_walk.hpp>
 #include <raytrail/render/gpu_types.hpp>
 #include <raytrail/render/path_record.hpp>
 #include <algorithm>
@@ -101,6 +102,16 @@ namespace raytrail::systems {
 		// the compared side of the image (see Compare), not the others'. Uses
 		// the scene as last built; changes nothing.
 		raytrail::raytracing::PathRecord inspect_ray(const raytrail::raytracing::Ray& ray, int sample = 0, bool compared = false);
+
+		// The BVH walk of a ray (bvh_walk.hpp): how the BVH finds what it hits,
+		// node by node, recorded as the tracer's own query runs. Nearest: the
+		// nearest hit within max_t, as camera and bounce rays look for it (and
+		// the shadow rays aimed at emitters, with their range); Any: any opaque
+		// hit, as the shadow rays of point and directional lights look. The
+		// ray's direction needn't be unit length. Uses the scene as last built;
+		// changes nothing.
+		raytrail::raytracing::BvhWalk walk_bvh(const raytrail::raytracing::Ray& ray, float max_t,
+			raytrail::raytracing::BvhWalk::Query query) const;
 
 		// What the debug views show at pixel (x, y) of a width x height image,
 		// in numbers: the editor's readout under the mouse, and the tests. The

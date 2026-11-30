@@ -23,11 +23,40 @@ namespace raytrail::assets {
 
 namespace raytrail::raytracing {
 
+	// What a BVH query tells whoever listens, as it goes: the BVH Cost view
+	// counts its work (BvhCost), the BVH walk records it step by step
+	// (bvh_walk.hpp). A listener inherits these hooks, which do nothing (and
+	// compile away), and defines the ones it needs. `model`: in a model's own
+	// BVH (its nodes and triangles, in its space), while the model is tested.
+	struct BvhListener {
+		void node() {}      // a node entered: its box crossed, nearer than the best hit so far
+		void primitive() {} // a shape or a triangle tested (a model counts through its own nodes and triangles)
+		// A node taken off the stack: entered, or passed over (its box missed,
+		// or met beyond the best hit so far).
+		void popped(bool /*model*/, uint32_t /*node*/, bool /*entered*/) {}
+		// An inner node entered by a nearest-hit query: its children's boxes,
+		// crossed at t_left and t_right (FLT_MAX: missed, or met beyond the best
+		// hit). Those crossed go on the stack, the nearer on top (the left one
+		// when level).
+		void opened(bool /*model*/, uint32_t /*node*/, float /*t_left*/, float /*t_right*/) {}
+		// An inner node entered by an any-hit query: both children go on the
+		// stack untested, the left one on top.
+		void opened_any(uint32_t /*node*/) {}
+		// A shape or a model about to be tested (a model: its own walk follows),
+		// and the result: whether it hits nearer than the best so far, at t.
+		void testing(uint32_t /*prim*/) {}
+		void tested(uint32_t /*prim*/, bool /*hit*/, float /*t*/) {}
+		// A model's triangle tested (which of its triangles): where the ray
+		// crosses it (model units; FLT_MAX: it doesn't), and whether that is a
+		// hit nearer than the best so far.
+		void triangle(uint32_t /*tri*/, bool /*hit*/, float /*t*/) {}
+	};
+
 	// The work of one nearest-hit query, for the BVH Cost debug view: the nodes
 	// it enters (those whose box the ray crosses, top-level and model BVHs
 	// alike) and the shapes and triangles it tests. A model counts through its
 	// own nodes and triangles. raytracer.comp counts the same things.
-	struct BvhCost {
+	struct BvhCost : BvhListener {
 		int nodes = 0;
 		int primitives = 0;
 		void node() { ++nodes; }
@@ -36,11 +65,8 @@ namespace raytrail::raytracing {
 	};
 
 	namespace detail {
-		// What the queries count with when nobody asks: nothing (compiled away).
-		struct NoCost {
-			void node() {}
-			void primitive() {}
-		};
+		// What the queries listen with when nobody asks: nothing (compiled away).
+		struct NoCost : BvhListener {};
 	}
 
 	// ============================================================
@@ -118,7 +144,8 @@ namespace raytrail::raytracing {
 			return intersect(local_origin, local_dir, out_t, out_normal, max_t, none);
 		}
 
-		// The same query, adding the nodes it enters and the triangles it tests to `cost`.
+		// The same query, telling `cost` (a BvhListener) what it does: the nodes
+		// it enters and the triangles it tests.
 		template <class Cost>
 		bool intersect(const Vector3& local_origin, const Vector3& local_dir, float& out_t, Vector3& out_normal,
 			float max_t, Cost& cost) const {
@@ -138,12 +165,15 @@ namespace raytrail::raytracing {
 			stack[top++] = 0;
 
 			while (top > 0) {
-				const TriangleNode& node = m_nodes[stack[--top]];
+				const uint32_t index = stack[--top];
+				const TriangleNode& node = m_nodes[index];
 
 				// Check if the ray hits this box at all
 				if (node.bounds.intersect(local_origin, inv_dir, closest_t) == FLT_MAX) {
+					cost.popped(true, index, false);
 					continue;
 				}
+				cost.popped(true, index, true);
 				cost.node();
 
 				if (node.is_leaf()) {
@@ -152,7 +182,9 @@ namespace raytrail::raytracing {
 						const Triangle& tri = m_triangles[m_triangle_indices[i]];
 						cost.primitive();
 						float t, u, v;
-						if (intersect_triangle(local_origin, local_dir, tri.v0, tri.v1, tri.v2, t, u, v)) {
+						const bool crossed = intersect_triangle(local_origin, local_dir, tri.v0, tri.v1, tri.v2, t, u, v);
+						cost.triangle(m_triangle_indices[i], crossed && t > 0.001f && t < closest_t, crossed ? t : FLT_MAX);
+						if (crossed) {
 							if (t > 0.001f && t < closest_t) {
 								closest_t = t;
 								hit = true;
@@ -166,6 +198,7 @@ namespace raytrail::raytracing {
 					// Push children (closest first for early pruning)
 					float tL = m_nodes[node.left_child].bounds.intersect(local_origin, inv_dir, closest_t);
 					float tR = m_nodes[node.left_child + 1].bounds.intersect(local_origin, inv_dir, closest_t);
+					cost.opened(true, index, tL, tR);
 
 					if (tL != FLT_MAX && tR != FLT_MAX) {
 						if (tL <= tR) { stack[top++] = node.left_child + 1; stack[top++] = node.left_child; } else { stack[top++] = node.left_child; stack[top++] = node.left_child + 1; }
@@ -500,8 +533,9 @@ namespace raytrail::raytracing {
 			return traverse(origin, dir, inv_dir, max_dist, none);
 		}
 
-		// The same query, adding the nodes it enters and the shapes and
-		// triangles it tests to `cost` (the BVH Cost debug view).
+		// The same query, telling `cost` (a BvhListener) what it does: the
+		// nodes it enters and the shapes and triangles it tests (the BVH Cost
+		// debug view counts them), or every step (the BVH walk).
 		template <class Cost>
 		std::optional<HitPayload> traverse(
 			const Vector3& origin,
@@ -521,17 +555,24 @@ namespace raytrail::raytracing {
 			stack[top++] = 0; // push root
 
 			while (top > 0) {
-				const BVHNode& node = m_nodes[stack[--top]];
+				const uint32_t index = stack[--top];
+				const BVHNode& node = m_nodes[index];
 
-				if (node.bounds.intersect(origin, inv_dir, best_t) == FLT_MAX)
+				if (node.bounds.intersect(origin, inv_dir, best_t) == FLT_MAX) {
+					cost.popped(false, index, false);
 					continue; // whole subtree is behind us or farther than best hit
+				}
+				cost.popped(false, index, true);
 				cost.node();
 
 				if (node.is_leaf()) {
 					for (uint32_t i = node.first_triangle_index;
 						i < node.first_triangle_index + node.triangle_count; ++i) {
 						float t; Vector3 n;
-						if (test_primitive(m_prim_indices[i], origin, dir, best_t, t, n, cost)) {
+						cost.testing(m_prim_indices[i]);
+						const bool hit = test_primitive(m_prim_indices[i], origin, dir, best_t, t, n, cost);
+						cost.tested(m_prim_indices[i], hit, hit ? t : FLT_MAX);
+						if (hit) {
 							best_t = t;
 							best_n = n;
 							best_prim = m_prim_indices[i];
@@ -542,6 +583,7 @@ namespace raytrail::raytracing {
 					// and prune more of the tree on subsequent nodes.
 					float tL = m_nodes[node.left_child].bounds.intersect(origin, inv_dir, best_t);
 					float tR = m_nodes[node.right_child()].bounds.intersect(origin, inv_dir, best_t);
+					cost.opened(false, index, tL, tR);
 
 					if (tL != FLT_MAX && tR != FLT_MAX) {
 						// Both children are candidates — push far one first
@@ -586,35 +628,62 @@ namespace raytrail::raytracing {
 		// the way, the only case where the caller needs the nearest-first walk.
 		// ----------------------------------------------------------
 		bool occluded(const Vector3& origin, const Vector3& dir, const Vector3& inv_dir, float max_dist, bool& glass) const {
+			detail::NoCost none;
+			return occluded(origin, dir, inv_dir, max_dist, glass, none);
+		}
+
+		// The same query, telling `listener` (a BvhListener) what it does.
+		template <class Listener>
+		bool occluded(const Vector3& origin, const Vector3& dir, const Vector3& inv_dir, float max_dist, bool& glass,
+			Listener& listener) const {
 			glass = false;
 			if (m_nodes.empty()) return false;
 
 			uint32_t stack[64];
 			int      top = 0;
 			stack[top++] = 0;
-			detail::NoCost none;
 
 			while (top > 0) {
-				const BVHNode& node = m_nodes[stack[--top]];
-				if (node.bounds.intersect(origin, inv_dir, max_dist) == FLT_MAX) continue;
+				const uint32_t index = stack[--top];
+				const BVHNode& node = m_nodes[index];
+				if (node.bounds.intersect(origin, inv_dir, max_dist) == FLT_MAX) {
+					listener.popped(false, index, false);
+					continue;
+				}
+				listener.popped(false, index, true);
+				listener.node();
 
 				if (node.is_leaf()) {
 					for (uint32_t i = node.first_triangle_index;
 						i < node.first_triangle_index + node.triangle_count; ++i) {
 						const uint32_t prim = m_prim_indices[i];
 						float t; Vector3 n;
-						if (!test_primitive(prim, origin, dir, max_dist, t, n, none)) continue;
+						listener.testing(prim);
+						const bool hit = test_primitive(prim, origin, dir, max_dist, t, n, listener);
+						listener.tested(prim, hit, hit ? t : FLT_MAX);
+						if (!hit) continue;
 						if (m_prims[prim].surface.transmission <= 0.0f) return true;
 						glass = true;
 					}
 				} else {
 					// No nearest-first order to keep: each child box is tested once,
 					// when it is popped.
+					listener.opened_any(index);
 					stack[top++] = node.right_child();
 					stack[top++] = node.left_child;
 				}
 			}
 			return false;
+		}
+
+		// Where the ray meets primitive `prim` (an index into m_prims), however
+		// far: FLT_MAX if it doesn't. The BVH walk asks it of a shape whose test
+		// failed, to tell a miss from a hit beyond the best one.
+		float distance_to(uint32_t prim, const Vector3& origin, const Vector3& dir) const {
+			if (prim >= m_prims.size()) return FLT_MAX;
+			float t; Vector3 n;
+			detail::NoCost none;
+			return test_primitive(prim, origin, dir, FLT_MAX, t, n, none) ? t : FLT_MAX;
 		}
 
 		bool empty() const { return m_nodes.empty(); }

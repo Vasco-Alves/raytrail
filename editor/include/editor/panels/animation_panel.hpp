@@ -86,6 +86,7 @@ namespace editor {
 		static constexpr int kSelPlayback = -5;
 		static constexpr int kSelSamples = -6;
 		static constexpr int kSelLight = -7;
+		static constexpr int kSelWalk = -8;
 		int  m_SelTrack = kSelNone;
 		int  m_SelKey = -1;
 
