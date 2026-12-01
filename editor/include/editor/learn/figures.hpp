@@ -4,6 +4,7 @@
 
 #include <imgui.h>
 
+#include <functional>
 #include <map>
 #include <random>
 #include <set>
@@ -57,8 +58,29 @@ namespace editor {
 		void draw_transform(FigureCanvas& c, const lessons::Figure& f);
 		void draw_frames(FigureCanvas& c, const lessons::Figure& f);
 		void draw_projection(FigureCanvas& c, const lessons::Figure& f);
+		// Ray tracing (learn/figures_rays.cpp).
+		void draw_normal(FigureCanvas& c, const lessons::Figure& f);
+		void draw_closest(FigureCanvas& c, const lessons::Figure& f);
+		void draw_pixel_samples(FigureCanvas& c, const lessons::Figure& f);
+		void draw_scatter(FigureCanvas& c, const lessons::Figure& f);
+		void draw_gamma(FigureCanvas& c, const lessons::Figure& f);
+		void draw_reflect(FigureCanvas& c, const lessons::Figure& f);
+		void draw_refract(FigureCanvas& c, const lessons::Figure& f);
+		void draw_camera(FigureCanvas& c, const lessons::Figure& f);
+		void draw_lens(FigureCanvas& c, const lessons::Figure& f);
 		// A 3D figure's view turned by dragging the figure where nothing else is.
 		void orbit(FigureCanvas& c);
+		// The ray of the ray tracing figures, as m_Origin and m_Angle: dragged by its
+		// origin (when `origin`) or by its direction's tip; left alone, swept to and fro
+		// by `sweep` radians about `rest`, until dragged (m_Aimed). Its handles are
+		// drawn by draw_aim, over the rest, and the button that lets it go by let_go.
+		void aim_ray(FigureCanvas& c, bool origin, float rest, float sweep);
+		void draw_aim(FigureCanvas& c, bool origin);
+		void let_go(FigureCanvas& c, ImVec2 home, float home_angle);
+		// A random target for a ray tracing figure's goal; false for another figure's.
+		bool pick_ray_target();
+		// What the reader did to the figure since its exercise began, or since Another one.
+		void touched() { m_Touched = true; }
 
 		// A figure of another kind (or the first): its points where they start.
 		void start(lessons::Figure::Kind kind);
@@ -77,6 +99,7 @@ namespace editor {
 		void slider(FigureCanvas& c, int index, const char* name, float& value, float lo, float hi, float step, ImU32 colour,
 			const char* unit = "");
 
+		std::vector<std::function<void()>> m_Overlay; // drawn over the figure once it is: its sliders
 		float m_Clock = 0.0f;   // the figure's time
 		float m_Dt = 0.0f;      // this frame's
 		bool m_Started = false;
@@ -107,6 +130,25 @@ namespace editor {
 		ImVec2 m_Origin{ -3.0f, -0.55f };
 		float m_Angle = 0.12f;
 		bool m_Aimed = false; // dragged: the ray stays where it was left
+		int m_RayHot = -1;    // the ray's handle under the mouse: 0 its origin, 1 its tip
+
+		// Ray tracing's figures.
+		float m_Samples = 1.0f;   // pixel_samples: samples per pixel
+		float m_GammaV = 0.5f;    // gamma: the value stored
+		float m_Fuzz = 0.3f;      // reflect: the fuzz
+		float m_Ior = 1.5f;       // refract: the glass's index
+		float m_EyeH = 2.0f;      // camera: the eye's height
+		float m_Fov = 50.0f;      // camera: the field of view, in degrees
+		float m_Roll = 0.0f;      // camera: the up vector's tilt, in degrees
+		float m_Aperture = 0.6f;  // lens: its radius
+		float m_Focus = 6.0f;     // lens: the distance in focus
+		bool m_Touched = false;   // dragged since the exercise began
+		// scatter and reflect: the bounces drawn, newest last (their angles), the ones
+		// counted for the histogram, and the time to the next one.
+		std::vector<float> m_Bounces;
+		std::vector<int> m_Counts;
+		int m_CountsMode = -1;
+		float m_BounceWait = 0.0f;
 
 		// The exercise.
 		std::string m_Goal;

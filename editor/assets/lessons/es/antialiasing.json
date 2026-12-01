@@ -1,0 +1,52 @@
+{
+	"title": "Antialiasing",
+	"summary": "Un rayo por el centro de cada píxel convierte los bordes en escalones; muchos rayos por cada píxel, promediados, los dejan suaves.",
+	"steps": [
+		{
+			"title": "Escalones",
+			"text": [
+				"Un rayo por el centro de cada píxel le da a cada uno una sola respuesta: solo esfera o solo fondo. A lo largo de un borde inclinado, los píxeles pasan de lo uno a lo otro a saltos, y el borde sale en forma de escalera. La figura es la imagen de una circunferencia en píxeles grandes, cada uno coloreado por su único rayo.",
+				"Pero un píxel no es un punto: es un cuadradito, y en un borde una parte de él ve la esfera y otra parte, el fondo. Su color debería ser la mezcla de los dos, cada uno en la proporción del cuadrado que ocupa."
+			],
+			"try": [
+				"Arrastra la circunferencia de un lado a otro: los escalones se deslizan por su borde, como pasa en una pantalla de píxeles grandes."
+			]
+		},
+		{
+			"title": "Muchas muestras por píxel",
+			"text": [
+				"Las proporciones se averiguan preguntando más de una vez. Cada **muestra** lanza el rayo del píxel por otro punto de su cuadrado, y el color del píxel es la media de lo que encuentran todas. Con $n$ muestras, un píxel del borde sale con $\\frac{k}{n}$ de esfera y el resto de fondo, donde $k$ es el número de muestras que vieron la esfera.",
+				"El píxel marcado se ve de cerca, con sus muestras: rellenas, las que ven la circunferencia. Sube $n$: con 4, los escalones se suavizan; a partir de 16, el borde sale suave."
+			],
+			"try": [
+				"Pon $n$ en 1 y luego en 2: con dos muestras, un píxel del borde solo puede ser todo, nada o la mitad."
+			]
+		},
+		{
+			"title": "En el path tracer",
+			"text": [
+				"Un path tracer toma de todos modos muchas muestras de cada píxel, para quitarle el ruido, así que el antialiasing viene con ellas: el rayo de cada muestra pasa por otro punto del píxel. El Inspector de caminos muestra el píxel marcado en el borde de la esfera roja y, tenues, sus 32 primeras muestras. Unas caen en la esfera; otras pasan de largo y caen en el suelo que hay detrás.",
+				"El color del píxel es la media de todas ellas, parte rojo y parte suelo, y el borde sale suave."
+			],
+			"try": [
+				"Arrastra en la Vista de trayectorias para ver los rayos de lado: la proporción que no toca la esfera es la proporción del suelo en el color del píxel."
+			]
+		},
+		{
+			"title": "Dónde caen las muestras",
+			"text": [
+				"*Ray Tracing in One Weekend* pone cada muestra al azar dentro de su píxel. Pero los puntos al azar se amontonan y dejan huecos, y la media tarda en estabilizarse. El path tracer de Raytrail usa en su lugar la **secuencia de Halton**: la muestra $k$ va al punto número $k$ de una secuencia que llena el cuadrado de manera uniforme, y cada punto nuevo cae en el hueco más grande que han dejado los demás. Con las mismas muestras, el borde se estabiliza antes."
+			],
+			"try": [
+				"Compara de cerca los dos, con $n = 8$ y luego con 32: los puntos de Halton no dejan grandes huecos."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Con 16 muestras, un píxel del borde puede tener cualquiera de 17 tonos, desde ninguna de sus muestras dentro de la circunferencia hasta las 16. Cada muestra está dentro o fuera de la circunferencia, así que el borde tiene que pasar entre ellas."
+			],
+			"task": "Mueve la circunferencia para que la vean {k} de las 16 muestras del píxel marcado."
+		}
+	]
+}

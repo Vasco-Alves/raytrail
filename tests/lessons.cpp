@@ -257,6 +257,80 @@ namespace {
 		}
 	}
 
+	// The ray tracing part's figures and exercises, and the lens a step sets up.
+	void test_ray_tracing_goals() {
+		std::string error;
+		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "steps": [
+			{ "title": "A", "text": "x", "task": "t", "figure": { "kind": "normal", "show": [ "normal", "colour", "inside" ], "goal": { "face": [ 0, 1 ] } } },
+			{ "title": "B", "text": "x", "task": "t", "figure": { "kind": "closest", "show": [ "hits", "search" ], "goal": { "first": "random" } } },
+			{ "title": "C", "text": "x", "task": "t", "figure": { "kind": "pixel_samples", "show": [ "samples", "pattern" ], "goal": { "cover": 8 } } },
+			{ "title": "D", "text": "x", "figure": { "kind": "scatter", "show": [ "uniform", "lambert", "histogram", "acne" ] } },
+			{ "title": "E", "text": "x", "task": "t", "figure": { "kind": "gamma", "show": [ "corrected", "value" ], "goal": { "gamma": 0.25 } } },
+			{ "title": "F", "text": "x", "task": "t", "figure": { "kind": "reflect", "show": [ "normal", "formula", "fuzz" ], "goal": { "bank": [ 1, 2 ] } } },
+			{ "title": "G", "text": "x", "task": "t", "figure": { "kind": "refract", "show": [ "angles", "ior" ], "goal": { "bend": 25 } } },
+			{ "title": "H", "text": "x", "task": "t", "figure": { "kind": "refract", "show": [ "inside", "schlick" ], "goal": { "critical": true } } },
+			{ "title": "I", "text": "x", "task": "t", "figure": { "kind": "camera", "show": [ "axes", "cross", "image", "fov", "roll" ], "goal": { "look": [ 0, 0, -1 ] } } },
+			{ "title": "J", "text": "x", "task": "t", "figure": { "kind": "lens", "show": [ "rays", "objects", "aperture", "focus" ], "goal": { "balance": true } } }
+		] })"), error);
+		check(lesson.has_value(), "the ray tracing figures and their goals parse " + error);
+		if (lesson) {
+			const auto& s = lesson->steps;
+			check(s[0].figure && s[0].figure->kind == Figure::Kind::Normal && s[0].figure->target == std::vector<float>{ 0, 1 } &&
+				s[0].figure->shows("inside"), "a way for the circle to face, from where the ray lands");
+			check(s[1].figure && s[1].figure->kind == Figure::Kind::Closest && s[1].figure->random, "a random circle to meet first");
+			check(s[2].figure && s[2].figure->kind == Figure::Kind::PixelSamples && s[2].figure->target == std::vector<float>{ 8 },
+				"a number of samples to cover");
+			check(s[3].figure && s[3].figure->kind == Figure::Kind::Scatter && s[3].figure->goal.empty() && s[3].figure->shows("acne"),
+				"a figure that sets no exercise");
+			check(s[4].figure && s[4].figure->kind == Figure::Kind::Gamma && s[4].figure->target == std::vector<float>{ 0.25f }, "a share of light to show");
+			check(s[5].figure && s[5].figure->kind == Figure::Kind::Reflect && s[5].figure->target.size() == 2, "a point to bank the ray through");
+			check(s[6].figure && s[6].figure->kind == Figure::Kind::Refract && s[6].figure->goal == "bend", "an angle in the glass");
+			check(s[7].figure && s[7].figure->goal == "critical" && s[7].figure->target.empty(), "the critical angle, a flag");
+			check(s[8].figure && s[8].figure->kind == Figure::Kind::Camera && s[8].figure->target.size() == 3, "a way for the camera to look");
+			check(s[9].figure && s[9].figure->kind == Figure::Kind::Lens && s[9].figure->goal == "balance", "a focus to balance the blur");
+		}
+
+		const struct {
+			const char* figure;
+			std::vector<const char*> says;
+		} mistakes[] = {
+			{ R"({ "kind": "scatter", "goal": { "face": [ 0, 1 ] } })", { "\"scatter\"", "no exercise" } },
+			{ R"({ "kind": "normal", "goal": { "face": 1 } })", { "\"face\"", "[x, y]" } },
+			{ R"({ "kind": "camera", "goal": { "look": [ 0, 1 ] } })", { "\"look\"", "[x, y, z]" } },
+			{ R"({ "kind": "refract", "goal": { "critical": 41.8 } })", { "\"critical\"", "true" } },
+			{ R"({ "kind": "lens", "show": [ "blur" ] })", { "\"blur\"", "\"rays\"", "\"focus\"" } },
+			{ R"({ "kind": "closest", "goal": { "bank": [ 1, 2 ] } })", { "\"bank\"", "\"first\"" } },
+		};
+		for (const auto& m : mistakes) {
+			const std::string text = R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "task": "t", "figure": )" +
+				std::string(m.figure) + " } ] }";
+			const std::string e = error_of(text.c_str());
+			bool named = !e.empty();
+			for (const char* part : m.says) named = named && contains(e, part);
+			check(named, std::string("a mistake is caught and named: ") + m.figure + " -> " + e);
+		}
+
+		// The lens a step sets up: its radius and the distance in focus, added up as the
+		// other settings are, and a pinhole when a lesson starts.
+		const auto lens = parse(nlohmann::json::parse(R"({ "title": "T", "scene": "s.json", "steps": [
+			{ "title": "A", "text": "x", "setup": { "camera": { "position": [ 0, 1, 5 ], "target": [ 0, 1, 0 ] }, "aperture": 0.15, "focus_distance": 7.8 } },
+			{ "title": "B", "text": "y", "setup": { "focus_distance": 11.8 } }
+		] })"), error);
+		check(lens.has_value(), "a step's lens parses " + error);
+		if (lens) {
+			const Setup a = setup_at(*lens, 0), b = setup_at(*lens, 1);
+			check(a.aperture && std::abs(*a.aperture - 0.15f) < 1e-6f && a.focus_distance && std::abs(*a.focus_distance - 7.8f) < 1e-6f,
+				"a step sets the lens's radius and its focus");
+			check(b.aperture && std::abs(*b.aperture - 0.15f) < 1e-6f && b.focus_distance && std::abs(*b.focus_distance - 11.8f) < 1e-6f,
+				"the next step keeps the radius and moves the focus");
+			check(lesson_defaults().aperture == 0.0f, "a lesson starts with a pinhole, all sharp");
+		}
+		for (const char* bad : { R"({ "aperture": 0.8 })", R"({ "focus_distance": 0 })" }) {
+			const std::string e = setup_error(bad);
+			check(!e.empty() && (contains(e, "\"aperture\"") || contains(e, "\"focus_distance\"")), std::string("a lens out of range is caught: ") + bad + " -> " + e);
+		}
+	}
+
 	// A course written to a folder of its own: what loads, and what is said about
 	// what doesn't.
 	void test_course_format() {
@@ -662,6 +736,7 @@ int main() {
 	test_figures();
 	test_exercises_and_media();
 	test_space_goals();
+	test_ray_tracing_goals();
 	test_setups_add_up();
 	test_course_format();
 	test_translation_format();

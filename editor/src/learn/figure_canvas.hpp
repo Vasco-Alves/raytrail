@@ -259,6 +259,118 @@ namespace editor {
 			return list;
 		}
 
+		// =================================================================
+		// 3D: space seen from a view that turns (the figures of space, and the camera)
+		// =================================================================
+
+		struct V3 {
+			float x = 0.0f, y = 0.0f, z = 0.0f;
+		};
+		inline V3 operator+(V3 a, V3 b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }
+		inline V3 operator-(V3 a, V3 b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
+		inline V3 operator*(V3 a, float s) { return { a.x * s, a.y * s, a.z * s }; }
+		inline float dot3(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+		inline V3 cross3(V3 a, V3 b) { return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x }; }
+		inline float length3(V3 a) { return std::sqrt(dot3(a, a)); }
+		inline V3 normalize3(V3 a) {
+			const float l = length3(a);
+			return l > 1e-6f ? a * (1.0f / l) : a;
+		}
+		inline std::string triple(V3 v) { return "(" + num(v.x) + ", " + num(v.y) + ", " + num(v.z) + ")"; }
+
+		// Space on the figure, as seen from a direction turned by yaw and pitch, looking
+		// at `target`: drawn flat (orthographic), so lengths across the view stay true.
+		struct View3 {
+			ImVec2 centre{};
+			float scale = 1.0f;
+			V3 target, right, up, fwd;
+			ImVec2 screen(V3 p) const {
+				const V3 d = p - target;
+				return { centre.x + dot3(d, right) * scale, centre.y - dot3(d, up) * scale };
+			}
+			// The point of the ground (y = 0) under a point of the screen; false when the
+			// ground is seen edge on.
+			bool ground(ImVec2 s, V3& out) const {
+				if (std::abs(fwd.y) < 0.12f) return false;
+				const V3 q = target + right * ((s.x - centre.x) / scale) + up * ((centre.y - s.y) / scale);
+				out = q + fwd * (-q.y / fwd.y);
+				out.y = 0.0f;
+				return true;
+			}
+		};
+
+		inline View3 make_view(const FigureCanvas& c, float yaw, float pitch, V3 target, float units) {
+			View3 v;
+			v.centre = c.centre;
+			v.scale = std::min(c.p1.x - c.p0.x, c.p1.y - c.p0.y) / units;
+			v.target = target;
+			// y up, x to the right and z towards the viewer when yaw and pitch are 0: the
+			// right-handed axes Raytrail (and OpenGL) use.
+			const V3 to_eye{ std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw) };
+			v.fwd = to_eye * -1.0f;
+			v.right = normalize3(cross3(v.fwd, { 0.0f, 1.0f, 0.0f }));
+			v.up = cross3(v.right, v.fwd);
+			return v;
+		}
+
+		inline void dashed_s(const FigureCanvas& c, ImVec2 a, ImVec2 b, ImU32 colour, float thickness = 1.5f) {
+			const float len = length(sub(b, a)), dash = 5.0f * c.s;
+			if (len < 1e-3f) return;
+			const ImVec2 d = mul(sub(b, a), 1.0f / len);
+			for (float t = 0.0f; t < len; t += 2.0f * dash)
+				c.dl->AddLine(add(a, mul(d, t)), add(a, mul(d, std::min(t + dash, len))), colour, thickness * c.s);
+		}
+
+		inline void arrow_s(const FigureCanvas& c, ImVec2 from, ImVec2 to, ImU32 colour, float thickness = 2.5f) {
+			const ImVec2 d = sub(to, from);
+			const float len = length(d), head = 11.0f * c.s;
+			if (len < 1e-3f) return;
+			const ImVec2 u = mul(d, 1.0f / len), n{ -u.y, u.x };
+			const float h = std::min(head, len * 0.6f);
+			const ImVec2 base = sub(to, mul(u, h));
+			c.dl->AddLine(from, base, colour, thickness * c.s);
+			c.dl->AddTriangleFilled(to, add(base, mul(n, h * 0.5f)), sub(base, mul(n, h * 0.5f)), colour);
+		}
+
+		// The ground's grid (y = 0) and the three axes, x red, y green and z blue, each
+		// with its whole units marked and its name at its end; fainter with `alpha` under 1.
+		inline void axes3(const FigureCanvas& c, const View3& v, int extent, float alpha = 1.0f) {
+			const ImU32 grid_col = rgba(col::border, 0.6f * alpha);
+			const float e = static_cast<float>(extent);
+			for (int i = -extent; i <= extent; ++i) {
+				const float k = static_cast<float>(i);
+				c.dl->AddLine(v.screen({ k, 0.0f, -e }), v.screen({ k, 0.0f, e }), grid_col, 1.0f);
+				c.dl->AddLine(v.screen({ -e, 0.0f, k }), v.screen({ e, 0.0f, k }), grid_col, 1.0f);
+			}
+			const struct { V3 dir; ImVec4 colour; const char* name; bool down; } axes[] = {
+				{ { 1.0f, 0.0f, 0.0f }, col::axis_x, "x", true },
+				{ { 0.0f, 1.0f, 0.0f }, col::axis_y, "y", false },
+				{ { 0.0f, 0.0f, 1.0f }, col::axis_z, "z", true },
+			};
+			const float small = c.fs * 0.75f;
+			ImFont* font = ImGui::GetFont();
+			for (const auto& a : axes) {
+				if (a.down) c.dl->AddLine(v.screen(a.dir * -e), v.screen({}), rgba(a.colour, 0.35f * alpha), 1.5f * c.s);
+				arrow_s(c, v.screen({}), v.screen(a.dir * (e + 0.7f)), rgba(a.colour, 0.9f * alpha), 2.0f);
+				for (int i = 1; i <= extent; ++i) {
+					const ImVec2 at = v.screen(a.dir * static_cast<float>(i));
+					c.dl->AddCircleFilled(at, 2.5f * c.s, rgba(a.colour, 0.9f * alpha), 8);
+					const std::string t = std::to_string(i);
+					c.dl->AddText(font, small, ImVec2(at.x + 4.0f * c.s, at.y + 2.0f * c.s), rgba(col::text_faint, alpha), t.c_str());
+				}
+				const ImVec2 end = v.screen(a.dir * (e + 1.0f));
+				c.dl->AddText(font, c.fs, ImVec2(end.x - c.fs * 0.3f, end.y - c.fs * 0.5f), rgba(a.colour, alpha), a.name);
+			}
+		}
+
+		// The words that say a 3D figure turns.
+		inline void turn_hint(const FigureCanvas& c) {
+			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+			c.dl->AddText(ImVec2(c.p0.x + 12.0f * c.s, c.p1.y - ImGui::GetFontSize() - 10.0f * c.s), rgba(col::text_faint, 1.0f),
+				tr(ICON_FA_ROTATE, "Drag the figure to turn the view"));
+			ImGui::PopFont();
+		}
+
 	} // namespace fig
 
 } // namespace editor

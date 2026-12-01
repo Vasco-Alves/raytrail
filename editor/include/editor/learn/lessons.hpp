@@ -96,6 +96,39 @@
 //                  front. "ray": the ray from the point to the eye; "similar": the two
 //                  triangles; "pixels": the image's pixels, the one hit lit; "depth": a
 //                  second point, twice as far; "focal": the image's distance, on a slider.
+//   "normal":      a circle and a ray dragged as ray_circle's, landing on it at P (it
+//                  sweeps by itself until dragged). "normal": the circle's normal at P,
+//                  (P - C) / r; "colour": the normal as a colour, (n + 1) / 2, round the
+//                  rim too; "inside": the ray may start inside, its normal turned to face it.
+//   "closest":     three numbered circles and a ray dragged among them. "hits": where it
+//                  meets each, the first one bright and what's behind it hidden;
+//                  "search": the circles tested one by one, t_max closing in.
+//   "pixel_samples": a circle, dragged, over an image of coarse pixels, each the share of
+//                  its samples that see the circle, and a marked pixel up close.
+//                  "samples": how many per pixel, on a slider; "pattern": where they go
+//                  in the pixel, at random and Halton's.
+//   "scatter":     a matte surface, a ray landing on it, and its bounces. "uniform": in
+//                  every direction alike; "lambert": as the cosine says, with its circle;
+//                  "histogram": the bounces' angles, counted; "acne": the point up close,
+//                  a hair under the surface, and t_min.
+//   "gamma":       the greys of light from 0 to 1, written as they are. "corrected": the
+//                  same, square-rooted; "value": a value to store, on a slider.
+//   "reflect":     a mirror, a ray dragged as ray_circle's, and its reflection. "normal":
+//                  the normal, and the angles in and out; "formula": D's part along the
+//                  normal, flipped; "fuzz": a fuzz on a slider, and the reflections it scatters.
+//   "refract":     air above, glass below, and a ray through the surface, turned round
+//                  where it meets it (it sweeps by itself until dragged). "angles": the two
+//                  angles, and Snell's law worked out; "ior": the glass's index, on a slider;
+//                  "inside": the ray may come from inside, past the critical angle;
+//                  "schlick": how much of it is reflected, and the curve of it.
+//   "camera":      3D, a camera's eye dragged on the ground and raised on a slider, looking
+//                  at a ball. "axes": its own axes u, v, w; "cross": how cross products
+//                  make them from an up vector; "image": its image, and the rays through
+//                  its corners; "fov": the field of view, on a slider; "roll": the up
+//                  vector tilted, on a slider.
+//   "lens":        a camera's lens from the side, the plane in focus, and a pixel's rays
+//                  from all over the lens. "objects": three balls at three depths, and how
+//                  blurred each comes out; "aperture" and "focus": each on a slider.
 //
 // A figure can set an exercise, its "goal", that it checks as the reader drags; the
 // step's "task" says what to do, in words. A goal's target is given, or "random":
@@ -120,6 +153,20 @@
 //   "frames":      { "land": [x, y] }: move the object so its point lands there
 //   "projection":  { "pixel": k }: put the point where its image lands on pixel k
 //                  (counted from the top, from 1)
+//   "normal":      { "face": [x, y] }: aim the ray so that, where it lands, the circle
+//                  faces that way, from outside ({x}, {y})
+//   "closest":     { "first": k }: aim the ray so that circle k is the first it meets
+//   "pixel_samples": { "cover": k }: move the circle so that k of the marked pixel's 16
+//                  samples see it
+//   "gamma":       { "gamma": k }: store the value that shows k of the light ({k})
+//   "reflect":     { "bank": [x, y] }: aim the ray, from where it starts, so that its
+//                  reflection passes through that point (marked)
+//   "refract":     { "bend": degrees }: tilt the ray, from the air, so that it goes on at
+//                  that angle in the glass; { "critical": true }: tilt it, from inside,
+//                  to the critical angle
+//   "camera":      { "look": [x, y, z] }: place the eye so that the camera looks that way
+//   "lens":        { "balance": true }: focus so that the near ball and the far one come
+//                  out as blurred
 //
 // A step's setup holds only what it changes. Entering a step sets the lab up as
 // the lesson starts it (lesson_defaults) and then applies the setup of every step
@@ -139,6 +186,8 @@
 //   "techniques":     { "nee", "cosine", "roulette", "mis", "bvh": true or false }
 //   "compare":        "off", "nee", "cosine", "roulette", "mis" or "bvh": splits the view
 //   "compare_split":  where the split is, across the image (0-1)
+//   "aperture":       the lens's radius, for depth of field (0-0.5; 0: a pinhole, all sharp)
+//   "focus_distance": how far from the camera things are sharp (0.1-100)
 //   "sky":            the sky's intensity (0-2; 0: black, and no light from it)
 //   "ambient":        the ambient fill, the floor of light where none reaches (0-1)
 //   "inspect":        { "at": [x, y, z] }: the Path Inspector shows the pixel that sees this
@@ -218,6 +267,7 @@ namespace editor::lessons {
 		std::optional<bool> nee, cosine, roulette, mis, bvh;
 		std::optional<Compare> compare;
 		std::optional<float> compare_split;
+		std::optional<float> aperture, focus_distance;
 		std::optional<float> sky;
 		std::optional<float> ambient;
 		std::optional<Inspect> inspect;
@@ -232,7 +282,8 @@ namespace editor::lessons {
 	// exercise it sets, if it sets one.
 	struct Figure {
 		enum class Kind { Point, Vector, VectorSum, Length, Dot, Line, Circle, RayCircle, RaySphere,
-			Space, Cross, Matrix, Transform, Frames, Projection };
+			Space, Cross, Matrix, Transform, Frames, Projection,
+			Normal, Closest, PixelSamples, Scatter, Gamma, Reflect, Refract, Camera, Lens };
 		Kind kind = Kind::Point;
 		std::vector<std::string> show;
 		std::string goal;          // the exercise ("place", "perpendicular", ...); "" for none
@@ -316,9 +367,9 @@ namespace editor::lessons {
 	void take_words(Course& course, const Course& from);
 
 	// How the lab starts every lesson, before its first step: the image in Render
-	// mode, every feature and technique on, no split, the sky and the ambient fill
-	// as the tracer starts them, nothing inspected. (Not the camera: a lesson's
-	// first step sets it.)
+	// mode, every feature and technique on, no split, a pinhole (all sharp), the sky
+	// and the ambient fill as the tracer starts them, nothing inspected. (Not the
+	// camera: a lesson's first step sets it.)
 	Setup lesson_defaults();
 
 	// Overlays `over` on `base`: whatever `over` sets.

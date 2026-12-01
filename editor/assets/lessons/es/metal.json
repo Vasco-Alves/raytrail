@@ -1,0 +1,53 @@
+{
+	"title": "Metal",
+	"summary": "Un espejo devuelve un rayo con el mismo ángulo con el que le llega, y un metal más rugoso emborrona el reflejo: la fórmula, el difuminado y el color de un metal.",
+	"steps": [
+		{
+			"title": "Un espejo",
+			"text": [
+				"El metal pulido no esparce la luz en todas direcciones: la refleja, como un espejo. Un rayo que cae en él sale formando con la normal el mismo ángulo que al llegar, pero al otro lado de ella.",
+				"Junto a esta página, la esfera del centro es un espejo. Lo que ves en ella es el resto de la escena: las bolas de delante, las esferas que tiene al lado, el cielo por encima y el suelo por debajo."
+			],
+			"try": [
+				"Arrastra la punta del rayo: el ángulo de entrada y el de salida siguen siendo iguales."
+			]
+		},
+		{
+			"title": "La fórmula",
+			"text": [
+				"El reflejo se calcula a partir de la dirección del rayo, $\\mathbf{D}$, y de la normal, $\\mathbf{n}$. Divide $\\mathbf{D}$ en dos: su parte a lo largo de la normal, $(\\mathbf{D} \\cdot \\mathbf{n})\\,\\mathbf{n}$, que apunta hacia dentro de la superficie, y el resto, que va paralelo a ella. Un espejo le da la vuelta a la primera parte y deja el resto como está: $$\\mathbf{R} = \\mathbf{D} - 2\\,(\\mathbf{D} \\cdot \\mathbf{n})\\,\\mathbf{n}$$",
+				"Restar esa parte una vez deja $\\mathbf{D}$ a ras de la superficie; restarla dos veces lo devuelve hacia fuera. Eso es `reflect` en el libro, y en el shader de Raytrail, donde viene de serie en GLSL."
+			],
+			"try": [
+				"Mira cómo la flecha naranja, la parte de $\\mathbf{D}$ que entra en la superficie, vuelve a salir como la verde."
+			]
+		},
+		{
+			"title": "Difuminado",
+			"text": [
+				"Pocos metales son espejos perfectos. El acero cepillado o el cobre viejo emborronan lo que reflejan: su superficie es rugosa a una escala demasiado pequeña para verla, y cada trocito de ella mira en una dirección un poco distinta.",
+				"El modelo del libro es sencillo. Desvía un poco cada reflejo con una flecha al azar tan larga como el **difuminado**, con la punta en cualquier lugar de una esfera centrada en la punta de $\\mathbf{R}$. Sin difuminado, es un espejo; cuanto más difuminado, más se dispersan los reflejos, y más borrosos se ven. Un reflejo desviado hacia dentro del metal se absorbe."
+			],
+			"try": [
+				"Desliza el difuminado de 0 a 1 y mira cómo los reflejos se abren en abanico."
+			]
+		},
+		{
+			"title": "Metales en Raytrail",
+			"text": [
+				"Junto a esta página hay una esfera de oro, algo rugosa (Rugosidad 0.3 en su Material), y otra de cobre, más rugosa todavía (0.6). El path tracer de Raytrail no usa el difuminado del libro para los metales, sino un modelo que trata una superficie rugosa como un sinfín de espejos diminutos, GGX, que aparece en la lección *Muestreo por importancia*. Emborrona de la misma manera, y se parece más a los metales de verdad; su Rugosidad hace el papel del difuminado.",
+				"El Inspector de caminos muestra un punto de la esfera de cobre y 128 de sus muestras. Salen alrededor de la dirección de espejo, en un lóbulo que sería más estrecho en un metal más liso. El color de un metal tiñe todo lo que refleja: el oro devuelve más rojo y verde que azul, así que todo lo que se ve en él parece dorado."
+			],
+			"try": [
+				"Arrastra en la Vista de trayectorias para ver el lóbulo de lado."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"El ángulo de entrada es igual al de salida, así que apunta adonde verías $\\mathbf{T}$ en el espejo: tan por debajo del espejo como está por encima. Así es como un jugador de billar hace rebotar una bola en la banda."
+			],
+			"task": "Apunta el rayo, desde donde sale, para que su reflejo pase por $\\mathbf{T}$."
+		}
+	]
+}

@@ -28,9 +28,19 @@
             ]
         },
         {
-            "title": "Rays",
-            "summary": "An image made of rays: one from the camera through each pixel, and what it finds where it lands.",
-            "lessons": [ "one_ray_per_pixel.json" ]
+            "title": "Ray tracing",
+            "summary": "A ray tracer built the way Ray Tracing in One Weekend builds one: rays from a camera, which way surfaces face, many objects and smooth edges, matte, metal and glass, and a camera to place and focus.",
+            "lessons": [
+                "one_ray_per_pixel.json",
+                "surface_normals.json",
+                "many_objects.json",
+                "antialiasing.json",
+                "diffuse_surfaces.json",
+                "metal.json",
+                "glass.json",
+                "placing_the_camera.json",
+                "defocus_blur.json"
+            ]
         },
         {
             "title": "Light",

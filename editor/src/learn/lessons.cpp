@@ -175,6 +175,16 @@ namespace editor::lessons {
 				{ { "match", 5, "[angle, sx, sy, tx, ty]" } } },
 			{ "frames", Figure::Kind::Frames, { "local", "world", "child", "inverse" }, { { "land", 2, "[x, y]" } } },
 			{ "projection", Figure::Kind::Projection, { "ray", "similar", "pixels", "depth", "focal" }, { { "pixel", 1, "a number" } } },
+			{ "normal", Figure::Kind::Normal, { "normal", "colour", "inside" }, { { "face", 2, "[x, y]" } } },
+			{ "closest", Figure::Kind::Closest, { "hits", "search" }, { { "first", 1, "a number" } } },
+			{ "pixel_samples", Figure::Kind::PixelSamples, { "samples", "pattern" }, { { "cover", 1, "a number" } } },
+			{ "scatter", Figure::Kind::Scatter, { "uniform", "lambert", "histogram", "acne" }, {} },
+			{ "gamma", Figure::Kind::Gamma, { "corrected", "value" }, { { "gamma", 1, "a number" } } },
+			{ "reflect", Figure::Kind::Reflect, { "normal", "formula", "fuzz" }, { { "bank", 2, "[x, y]" } } },
+			{ "refract", Figure::Kind::Refract, { "angles", "ior", "inside", "schlick" },
+				{ { "bend", 1, "a number" }, { "critical", 0, "true" } } },
+			{ "camera", Figure::Kind::Camera, { "axes", "cross", "image", "fov", "roll" }, { { "look", 3, "[x, y, z]" } } },
+			{ "lens", Figure::Kind::Lens, { "rays", "objects", "aperture", "focus" }, { { "balance", 0, "true" } } },
 		};
 
 		// "a", "a or b", "a, b or c".
@@ -186,6 +196,7 @@ namespace editor::lessons {
 		}
 
 		void get_goal(const json& j, const FigureKind& kind, Figure& f) {
+			if (kind.goals.empty()) fail(in_quotes(kind.name) + " sets no exercise: it takes no \"goal\"");
 			std::vector<const char*> names;
 			for (const GoalKind& g : kind.goals) names.push_back(g.name);
 			if (!j.is_object() || j.size() != 1)
@@ -320,6 +331,8 @@ namespace editor::lessons {
 						{ "mis", &s.mis }, { "bvh", &s.bvh } });
 				else if (key == "compare") s.compare = get_name(value, key, kCompares);
 				else if (key == "compare_split") s.compare_split = get_number(value, key, 0.0f, 1.0f);
+				else if (key == "aperture") s.aperture = get_number(value, key, 0.0f, 0.5f);
+				else if (key == "focus_distance") s.focus_distance = get_number(value, key, 0.1f, 100.0f);
 				else if (key == "sky") s.sky = get_number(value, key, 0.0f, 2.0f);
 				else if (key == "ambient") s.ambient = get_number(value, key, 0.0f, 1.0f);
 				else if (key == "inspect") s.inspect = get_inspect(value);
@@ -709,6 +722,8 @@ namespace editor::lessons {
 		s.nee = s.cosine = s.roulette = s.mis = s.bvh = true;
 		s.compare = Compare::None;
 		s.compare_split = 0.5f;
+		s.aperture = 0.0f;
+		s.focus_distance = 10.0f;
 		s.sky = raytrail::systems::RaytracerSystem::DEFAULT_SKY_INTENSITY;
 		s.ambient = raytrail::systems::RaytracerSystem::DEFAULT_AMBIENT_STRENGTH;
 		s.inspect = Inspect{};
@@ -743,6 +758,8 @@ namespace editor::lessons {
 		take(base.bvh, over.bvh);
 		take(base.compare, over.compare);
 		take(base.compare_split, over.compare_split);
+		take(base.aperture, over.aperture);
+		take(base.focus_distance, over.focus_distance);
 		take(base.sky, over.sky);
 		take(base.ambient, over.ambient);
 		take(base.inspect, over.inspect);

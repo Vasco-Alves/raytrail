@@ -35,7 +35,7 @@ The course is in English and in Spanish, in the editor's language (chosen in the
 | --- | --- |
 | Geometry in 2D | Points and coordinates · Vectors · Adding and scaling vectors · Length and direction · The dot product · Lines, rays and segments · Circles · Where a ray meets a circle |
 | Space and transforms | Three dimensions · The cross product · What a matrix does · Rotation and scale · Translation · Local and world · From space to the screen |
-| Rays | One ray per pixel |
+| Ray tracing | One ray per pixel · Surface normals · Many objects · Antialiasing · Diffuse surfaces · Metal · Glass · Placing the camera · Defocus blur |
 | Light | Shadows and direct light · Light that bounces |
 | Less noise | Noise · Importance sampling · Multiple importance sampling · Russian roulette |
 | Speed | The BVH |
@@ -44,13 +44,34 @@ Geometry in 2D builds every idea on the one before: a point is two numbers; a ve
 
 Space and transforms goes on from there to what puts a scene together: a third axis, and a point's distance by Pythagoras twice; the cross product, at right angles to two vectors and as long as the parallelogram they span, which is how a surface faces; a matrix as where the axes land, every point following them; turning and stretching, and why their order matters; translation, which needs one more coordinate, and why points move while directions don't; an object's own axes, a child on its parent's, and the way back, which is how the path tracer meets a shape (in its own space, every sphere is the same); and a camera's view, perspective as a division by depth, and the ray for each pixel that the next part starts from. Its figures turn in 3D, and its exercises are the same kind of practice: place a point in space, make an area, make a matrix, fit an F onto its ghost, land a point, hit a pixel.
 
+Ray tracing builds a ray tracer up in the order of *Ray Tracing in One Weekend*, each lesson in its own words and figures, with a link to the book's chapter, and with what Raytrail's path tracer does at each point, which is mostly what the book does:
+- **One ray per pixel:** a ray from the camera through each pixel, and the sky's colour for one that meets nothing.
+- **Surface normals:** which way a surface faces where the ray lands, shown as a colour, and turned round to face a ray from inside.
+- **Many objects:** many objects, and the nearest hit, kept as t_max closes in.
+- **Antialiasing:** many samples per pixel, and where they go in it.
+- **Diffuse surfaces:** a matte surface's bounces, every way alike and then as the cosine says, the ray that meets its own surface, and gamma.
+- **Metal:** a mirror's reflection, and the fuzz that blurs it.
+- **Glass:** Snell's law, total internal reflection, and Schlick's share of reflected light.
+- **Placing the camera:** a camera placed by where it looks from, where it looks at and which way is up, its axes made by two cross products.
+- **Defocus blur:** a lens, the plane in focus, and how blurred each depth comes out.
+
+Most of its lessons are in the lab, four of them on a scene of their own: a row of glass, matte and metal spheres. Its exercises:
+- aim a ray where a circle faces a given way;
+- make a given circle the first a ray meets;
+- cover so many of a pixel's samples;
+- store the value that shows a share of light;
+- bank a ray off a mirror;
+- bend one into glass, and find the critical angle;
+- look a camera along a direction;
+- focus so that a near ball and a far one blur alike.
+
 ## Where it is going
 
 The course should start from nothing a student doesn't have, and get to a path tracer, and to graphics programming in general, through pictures that move and exercises to practise on. In the order it's meant to be built:
 
 1. **Geometry in 2D**: done. Next for it: more exercises, angles and trigonometry (sine and cosine as the unit circle), and reflection off a line.
 2. **Space and transforms**: done. Next for it: the same ideas on the scene's own objects (a lesson with a scene, where the Inspector's Transform moves a sphere and the figure shows its matrix), normals under a stretch (the inverse transpose), and quaternions.
-3. **Ray tracing**, in the order of *[Ray Tracing in One Weekend](https://raytracing.github.io/)* by Peter Shirley, Trevor David Black and Steve Hollasch (the series is public domain, CC0): rays and the camera, normals, many objects, antialiasing, diffuse surfaces, metal, glass, a camera that can be placed, defocus blur. Then *The Next Week*'s BVH, lights and instances (the 3D part's matrices again), and *The Rest of Your Life*'s Monte Carlo and importance sampling. Each lesson's own words and figures, with a link to the book's section for anyone who wants to write the code.
+3. **Ray tracing**: done, in the order of *[Ray Tracing in One Weekend](https://raytracing.github.io/)* by Peter Shirley, Trevor David Black and Steve Hollasch (the series is public domain, CC0). Each lesson has its own words and figures, with a link to the book's section for anyone who wants to write the code. Next for it, *The Next Week*: motion blur, textures, lights and instances (the 3D part's matrices again), its BVH being the lesson *The BVH*. Then *The Rest of Your Life*: Monte Carlo and importance sampling, which *Less noise* starts on.
 4. **Path tracing**: the lessons there are now, light, bounces, noise and the techniques that clear it, the BVH.
 5. **Graphics programming**: how the rasterizer draws the same scene (projection, the depth buffer, shading), and small pieces of code to write and test, a ray-sphere intersection first.
 6. **Practice**: more exercises in every part, challenges that check a whole scene (light a room so the noise drops under a level within so many samples), and a record of what was practised.

@@ -9,8 +9,8 @@
 			"summary": "Un tercer eje, el producto vectorial y matrices que giran, estiran y mueven las cosas: cómo ocupa un objeto su sitio en una escena, y un punto de la escena el suyo en la pantalla."
 		},
 		{
-			"title": "Rayos",
-			"summary": "Una imagen hecha de rayos: uno desde la cámara a través de cada píxel, y lo que encuentra donde cae."
+			"title": "Trazado de rayos",
+			"summary": "Un trazador de rayos construido como lo construye Ray Tracing in One Weekend: rayos desde una cámara, hacia dónde miran las superficies, muchos objetos y bordes suaves, mate, metal y vidrio, y una cámara que colocar y enfocar."
 		},
 		{
 			"title": "Luz",

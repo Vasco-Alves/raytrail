@@ -1,0 +1,97 @@
+{
+    "title": "Glass",
+    "summary": "Light bends going into glass and coming out, by Snell's law; past an angle none gets out; and some is always reflected, more at a slant.",
+    "scene": "scenes/materials.json",
+    "steps": [
+        {
+            "title": "Bending at the surface",
+            "text": [
+                "Light is slower in glass than in air, and a ray that crosses into it at a slant bends towards the normal, the way a column of marchers turns when one side of it reaches mud first. Coming out, it bends back away from it. This is **refraction**, and it is why a straw looks broken in a glass of water.",
+                "How slow a material is, is its **index of refraction**, $n$: 1 for air, near enough, 1.33 for water, about 1.5 for glass, 2.42 for diamond. **Snell's law** says how much a ray bends: $$n_1 \\sin\\theta_1 = n_2 \\sin\\theta_2$$ each $\\theta$ being the angle between the ray and the normal on its own side."
+            ],
+            "try": [
+                "Watch the ray sweep: the more slanting it comes in, the more it bends."
+            ],
+            "figure": { "kind": "refract", "show": [ "angles" ] },
+            "setup": {
+                "camera": { "position": [ -4.4, 1.5, 5.0 ], "target": [ -4.4, 1.0, 0.0 ], "fov": 35 },
+                "view": "image"
+            }
+        },
+        {
+            "title": "The index",
+            "text": [
+                "The higher the index, the more a ray bends. Diamond's is so high that light inside it bends a long way, and with its cut, that is what gives it its sparkle. At $n = 1$ nothing bends: the glass is no different from the air."
+            ],
+            "try": [
+                "Slide $n$ to 1, then 1.33 (water), 1.5 (glass) and 2.42 (diamond)."
+            ],
+            "figure": { "kind": "refract", "show": [ "angles", "ior" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Snell's law, the other way round: from the angle you want in the glass, work out the one to come in at. $\\sin\\theta_1 = \\frac{n_2}{n_1}\\sin\\theta_2$, or try angles until it fits."
+            ],
+            "task": "Tilt the ray, coming from the air, so that it goes on into the glass at {k}° to the normal.",
+            "figure": { "kind": "refract", "show": [ "angles" ], "goal": { "bend": "random" } }
+        },
+        {
+            "title": "Trapped inside",
+            "text": [
+                "Coming out of the glass, a ray bends away from the normal, and the more slanting it is, the more. At one angle, the **critical angle** $\\theta_c$, it would leave along the surface: $\\sin\\theta_c = \\frac{1}{n}$, 41.8° for glass. Past it, Snell's law asks for a sine above 1, and no angle has one: none of the light gets out, and all of it is reflected back in.",
+                "This is **total internal reflection**. It is why, from under water, the surface looks like a mirror further out, and how light stays inside an optical fibre, however it bends."
+            ],
+            "try": [
+                "Drag the ray's start down into the glass, and tilt it past the dashed lines."
+            ],
+            "figure": { "kind": "refract", "show": [ "angles", "inside" ] }
+        },
+        {
+            "title": "Some is always reflected",
+            "text": [
+                "Even where the light gets through, some of it is reflected: about 4 percent, for glass, straight on, and more at a slant, until at a grazing angle nearly all of it is. That is why a window at night is a mirror, and why a lake reflects the far shore but lets you see into it at your feet.",
+                "The exact share comes from Fresnel's equations. Christophe Schlick's short formula is close enough, and is what the book and Raytrail use: $$R = R_0 + (1 - R_0)(1 - \\cos\\theta_1)^5, \\quad R_0 = \\left(\\frac{n_1 - n_2}{n_1 + n_2}\\right)^2$$"
+            ],
+            "try": [
+                "Tilt the ray and follow the dot on the curve: flat near the normal, then climbing to 1 at 90°."
+            ],
+            "figure": { "kind": "refract", "show": [ "angles", "schlick" ] }
+        },
+        {
+            "title": "In the path tracer",
+            "text": [
+                "A path can't follow both rays, the reflected one and the refracted one, without doubling at every glass surface. So the book's path tracer picks one of them at random, the reflection with a chance of $R$, and Raytrail's does the same: over many samples, each gets its share. Where Snell's law has no answer, the ray is reflected.",
+                "The Path Inspector shows a pixel of the glass sphere. Its path goes in, bending, crosses the sphere, and bends again on the way out, to land on the ground behind. A glass ball turns what is behind it upside down, as a lens does: the sky at its bottom, the ground at its top."
+            ],
+            "try": [
+                "Press play in the Path Inspector to follow the path into the glass and out, a step at a time.",
+                "Press Pick a pixel and pick pixels near the sphere's rim: there, more of the paths are reflected."
+            ],
+            "setup": {
+                "inspect": { "at": [ -4.4, 1.0, 1.0 ] },
+                "path_steps": 0,
+                "play": true,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "Your turn, again",
+            "text": [
+                "From inside, light gets out of the glass only within the critical angle of the normal. Find the edge."
+            ],
+            "task": "From inside the glass, tilt the ray to the critical angle, where it only just gets out.",
+            "figure": { "kind": "refract", "show": [ "angles", "inside" ], "goal": { "critical": true } },
+            "setup": {
+                "inspect": false,
+                "trail_view": false
+            }
+        }
+    ],
+    "references": [
+        { "title": "Ray Tracing in One Weekend: Dielectrics", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" },
+        { "title": "Snell's law", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Snell%27s_law" },
+        { "title": "Total internal reflection", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Total_internal_reflection" },
+        { "title": "Schlick's approximation", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Schlick%27s_approximation" }
+    ]
+}

@@ -44,6 +44,8 @@ namespace editor {
 		lab.techniques = rt.techniques;
 		lab.compare = rt.compare;
 		lab.compare_split = rt.compare_split;
+		lab.aperture = rt.aperture;
+		lab.focus_distance = rt.focus_distance;
 		lab.cost_scale = rt.bvh_cost_max;
 		lab.noise_scale = rt.noise_max;
 		lab.sky = rt.sky_intensity;
@@ -67,6 +69,8 @@ namespace editor {
 		rt.enable_reflections = lab.reflections;
 		rt.enable_refraction = lab.refraction;
 		rt.compare_split = lab.compare_split;
+		rt.aperture = lab.aperture;
+		rt.focus_distance = lab.focus_distance;
 		rt.bvh_cost_max = lab.cost_scale;
 		rt.noise_max = lab.noise_scale;
 		rt.sky_intensity = lab.sky;
@@ -226,6 +230,8 @@ namespace editor {
 		if (s.reflections) rt.enable_reflections = *s.reflections;
 		if (s.refraction) rt.enable_refraction = *s.refraction;
 		if (s.compare_split) rt.compare_split = *s.compare_split;
+		if (s.aperture) rt.aperture = *s.aperture;
+		if (s.focus_distance) rt.focus_distance = *s.focus_distance;
 		auto techniques = rt.techniques;
 		if (s.nee) techniques.nee = *s.nee;
 		if (s.cosine) techniques.cosine = *s.cosine;

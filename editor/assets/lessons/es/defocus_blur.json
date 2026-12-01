@@ -1,0 +1,57 @@
+{
+	"title": "Desenfoque",
+	"summary": "Una lente de verdad tiene tamaño: solo una distancia sale nítida, lo que está más cerca o más lejos se desenfoca, y cuanto más ancha es la lente, más.",
+	"steps": [
+		{
+			"title": "Un estenopo y una lente",
+			"text": [
+				"Hasta ahora, todos los rayos han salido de un solo punto, el ojo, como a través de un estenopo, y todo sale nítido, lo cercano y lo lejano. Una cámara de verdad tiene en su lugar una lente, de milímetros o centímetros de diámetro, y la luz de un píxel pasa por toda ella.",
+				"Una lente desvía los rayos que la atraviesan por cualquier parte para que vuelvan a juntarse a una sola distancia, la **distancia de enfoque**: un punto que esté ahí cae en un solo píxel, nítido. En la figura, los rayos de un píxel salen de toda la lente y se cruzan en el plano enfocado."
+			],
+			"try": [
+				"Desliza $a$, el radio de la lente, hasta 0: es un estenopo, y todos sus rayos son uno solo."
+			]
+		},
+		{
+			"title": "Enfocado y desenfocado",
+			"text": [
+				"Donde hay un punto más cercano o más lejano que la distancia de enfoque, los rayos del píxel van separados: todavía no se han juntado, o ya se han cruzado y se están separando. Así que el punto se ve en una mancha de píxeles en vez de en uno solo, como un pequeño disco, y parece borroso. Cuanto más lejos está del plano enfocado, más grande es el disco, y cuanto más ancha es la lente, más grande también.",
+				"En la figura, la barra de cada bola marca lo separados que van los rayos del píxel donde está la bola, y arriba se ve lo borrosa que sale en la imagen."
+			],
+			"try": [
+				"Desliza el enfoque hasta cada bola, una tras otra: la que queda en el plano enfocado sale nítida."
+			]
+		},
+		{
+			"title": "En el path tracer",
+			"text": [
+				"El path tracer de Raytrail hace lo mismo que el libro. El rayo de cada muestra sale de un punto al azar de un disco alrededor del ojo, tan ancho como la lente, y apunta al punto al que llega el rayo del propio píxel a la distancia de enfoque; al promediar las muestras sale el desenfoque. Con la apertura a 0, la cámara vuelve a ser un estenopo.",
+				"Junto a esta página, las esferas se ven a lo largo de su fila, a distintas distancias, con la apertura a 0.15 y el enfoque en la esfera de espejo del medio: esa sale nítida, y la esfera de cobre, cerca de la cámara, y la de vidrio, al fondo, salen borrosas."
+			],
+			"try": [
+				"En los Ajustes del trazador, en Cámara y objetivo, desliza la Apertura y la Distancia de enfoque.",
+				"Haz clic en una esfera en la Vista de escena: el enfoque pasa a ella."
+			]
+		},
+		{
+			"title": "Más lejos",
+			"text": [
+				"Ahora el enfoque está en la esfera de vidrio, al final de la fila. Esa sale nítida, y las esferas más cercanas a la cámara se desenfocan, la más cercana la que más. Los fotógrafos lo hacen para guiar la mirada: lo que sale nítido es aquello de lo que trata la foto."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Las bolas están a 3, 6 y 9 de la lente. La cercana y la lejana salen igual de borrosas con el enfoque en algún punto entre las dos. Pero ¿dónde?"
+			],
+			"task": "Enfoca para que la bola cercana y la lejana salgan igual de borrosas."
+		},
+		{
+			"title": "No en el punto medio",
+			"text": [
+				"La respuesta es 4.5, no 6. Lo borroso que sale un punto a una profundidad $z$ es proporcional a $\\left|\\frac{1}{F} - \\frac{1}{z}\\right|$, siendo $F$ la distancia de enfoque: lo que cuenta es lo lejos que están entre sí los dos inversos, no las dos distancias. Las cosas cercanas cambian más deprisa en $\\frac{1}{z}$, así que el plano enfocado tiene que estar más cerca de ellas: $$\\frac{1}{F} = \\frac{1}{2}\\left(\\frac{1}{z_1} + \\frac{1}{z_2}\\right)$$",
+				"Por eso la zona nítida, la **profundidad de campo**, llega más lejos por detrás del plano enfocado que por delante."
+			]
+		}
+	]
+}

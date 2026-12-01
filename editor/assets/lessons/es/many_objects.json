@@ -1,0 +1,40 @@
+{
+	"title": "Muchos objetos",
+	"summary": "Un rayo contra todo lo que hay en la escena: cada objeto dice dónde lo encuentra el rayo, y la respuesta más cercana es lo que ve la cámara.",
+	"steps": [
+		{
+			"title": "¿Cuál ve el rayo?",
+			"text": [
+				"En una escena hay más de un objeto. Un trazador de rayos le hace a cada uno la misma pregunta, ¿dónde te encuentra el rayo?, y cada uno le da una respuesta: un $t$, o ninguno. El rayo solo ve el más cercano, el del $t$ más pequeño; todo lo que esté más lejos a lo largo del rayo queda oculto detrás.",
+				"En la figura, los puntos de cada circunferencia marcan por dónde entra y sale el rayo. El primer punto que encuentra el rayo está rodeado por un anillo, con su $t$, y más allá de él el rayo se ve tenue."
+			],
+			"try": [
+				"Fíjate en el rayo mientras barre: cuando pasa por debajo de la circunferencia 1, la circunferencia 2 se convierte en la primera que encuentra."
+			]
+		},
+		{
+			"title": "El más cercano hasta ahora",
+			"text": [
+				"Para preguntar a todos los objetos y quedarse con la respuesta más cercana basta con un número, $t_{max}$: el impacto más cercano hasta ahora. Empieza en infinito. A cada objeto solo se le pregunta por el tramo que va de $t_{min}$ a $t_{max}$: un impacto en ese tramo está más cerca que todo lo encontrado hasta entonces, así que es el más cercano hasta ahora, y $t_{max}$ se acerca hasta él. Un impacto más allá de $t_{max}$ está detrás de algo ya encontrado, y no cuenta.",
+				"Cuando ya se ha preguntado al último objeto, $t_{max}$ es la respuesta. *Ray Tracing in One Weekend* guarda los objetos en una `hittable_list` y hace justo esto, en un bucle. El path tracer de Raytrail también lo hace, con `best_t` como $t_{max}$."
+			],
+			"try": [
+				"Sigue la franja a lo largo del rayo: el tramo que aún queda abierto, que se va cerrando cada vez que se encuentra un impacto más cercano."
+			]
+		},
+		{
+			"title": "Sin preguntar a todos cada vez",
+			"text": [
+				"Preguntar a todos los objetos vale para tres circunferencias, o para las pocas formas de una escena pequeña. Con cien formas, cada rayo haría cien preguntas, y con un millón de triángulos, un millón, aunque casi ninguno esté siquiera cerca del rayo.",
+				"Preguntar solo a los objetos que están cerca del rayo: para eso sirve un **BVH**, cajas dentro de cajas, de modo que un rayo que no toca una caja se salta todo lo que hay dentro. Usa el mismo $t_{max}$, y se salta cualquier caja que empiece más lejos que el impacto más cercano hasta ahora. La lección *El BVH*, más adelante en el curso, recorre uno con un rayo."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Desde donde empieza el rayo, la circunferencia 3 se esconde detrás de las otras dos. Apunta entre ellas, o mueve $\\mathbf{O}$, para que la circunferencia que indica el ejercicio sea la primera que encuentre el rayo."
+			],
+			"task": "Apunta el rayo para que la circunferencia {k} sea la primera que encuentre."
+		}
+	]
+}

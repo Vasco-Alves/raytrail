@@ -404,6 +404,7 @@ namespace editor {
 			raytrail::systems::RaytracerSystem::Techniques techniques{};
 			raytrail::systems::RaytracerSystem::Compare compare = raytrail::systems::RaytracerSystem::Compare::None;
 			float compare_split = 0.5f;
+			float aperture = 0.0f, focus_distance = 10.0f;
 			int cost_scale = 50;
 			float noise_scale = 0.1f;
 			float sky = 1.0f;

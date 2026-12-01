@@ -69,7 +69,47 @@ namespace editor {
 		case Kind::Transform: m_Handles = { { 0.0f, 0.0f } }; m_Turn = 30.0f; m_Sx = m_Sy = 1.0f; break;
 		case Kind::Frames: m_Handles = { { 1.5f, -1.0f }, { 0.0f, 0.0f }, { -4.0f, 2.0f } }; m_Turn = 30.0f; m_ChildTurn = 40.0f; break;
 		case Kind::Projection: m_Handles = { { -1.0f, 1.25f } }; m_Focal = 1.5f; break; // near enough for one twice as far
+		case Kind::Normal:
+			m_Handles.clear();
+			m_Origin = { -3.3f, -0.3f };
+			m_Angle = 0.12f;
+			m_Aimed = false;
+			break;
+		case Kind::Closest:
+			m_Handles.clear();
+			m_Origin = { -4.4f, -0.45f };
+			m_Angle = 0.12f;
+			m_Aimed = false;
+			break;
+		case Kind::PixelSamples: m_Handles = { { -1.5f, 0.0f } }; m_Samples = 1.0f; break; // the circle's centre
+		case Kind::Scatter: m_Handles.clear(); break;
+		case Kind::Gamma: m_Handles.clear(); m_GammaV = 0.5f; break;
+		case Kind::Reflect:
+			m_Handles.clear();
+			m_Origin = { -3.4f, 1.6f };
+			m_Angle = -0.6f;
+			m_Aimed = false;
+			m_Fuzz = 0.3f;
+			break;
+		case Kind::Refract:
+			m_Handles.clear();
+			m_Angle = 2.2f; // where the ray comes from, round the point it meets the glass
+			m_Aimed = false;
+			m_Ior = 1.5f;
+			break;
+		case Kind::Camera: // the eye on the ground, seen from a three-quarter view of its line of sight
+			m_Handles = { { 3.0f, 3.5f } };
+			m_EyeH = 2.0f;
+			m_Fov = 50.0f;
+			m_Roll = 0.0f;
+			m_Yaw = -0.15f;
+			m_Pitch = 0.4f;
+			break;
+		case Kind::Lens: m_Handles.clear(); m_Aperture = 0.6f; m_Focus = 6.0f; break;
 		}
+		m_Bounces.clear();
+		m_Counts.clear();
+		m_CountsMode = -1;
 	}
 
 	void FigureView::set_goal(const Figure& f) {
@@ -80,10 +120,12 @@ namespace editor {
 		m_Random = f.random;
 		m_Target = target;
 		m_Exercise.done = false;
+		m_Touched = false;
 		if (m_Random) pick_target();
 	}
 
 	void FigureView::pick_target() {
+		if (pick_ray_target()) return;
 		const auto rnd = [&](int lo, int hi) { return static_cast<float>(std::uniform_int_distribution<int>(lo, hi)(m_Rng)); };
 		const auto h = [&](size_t i) { return i < m_Handles.size() ? m_Handles[i] : ImVec2(0.0f, 0.0f); };
 		// What the F's figure lets the reader change.
@@ -165,6 +207,7 @@ namespace editor {
 		if (!m_Random) return;
 		pick_target();
 		m_Exercise.done = false;
+		m_Touched = false;
 	}
 
 	std::string FigureView::task_words(const std::string& task) const {
@@ -234,6 +277,7 @@ namespace editor {
 			}
 			m_Handles[m_Drag] = w;
 			m_Hot = m_Drag;
+			m_Touched = true;
 		}
 		if (m_Hot >= 0) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 	}
@@ -256,28 +300,33 @@ namespace editor {
 			value = lo + f * (hi - lo);
 			if (step > 0.0f) value = std::round(value / step) * step;
 			value = std::clamp(value, lo, hi);
+			m_Touched = true;
 		}
 		if (over || dragging) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
-		// A backing, the track with a mark at each whole number, the knob, and its value.
+		// Drawn once the figure is, over everything in it: a backing, the track with a
+		// mark at each whole number, the knob, and its value.
 		const std::string text = std::string(name) + " = " + num(value) + unit;
-		const float text_w = ui::formula_size(text.c_str(), c.fs).x;
-		c.dl->AddRectFilled(ImVec2(x0 - text_w - 30.0f * s, y - 15.0f * s), ImVec2(x1 + 12.0f * s, y + 14.0f * s),
-			rgba(col::chrome, 0.85f), 8.0f * s);
-		c.dl->AddLine(ImVec2(x0, y), ImVec2(x1, y), ImGui::GetColorU32(col::field_active), 4.0f * s);
-		// A mark at each whole number, or at each tick of a wide range.
-		const float tick = hi - lo > 40.0f ? 45.0f : 1.0f;
-		for (float i = std::ceil(lo / tick) * tick; i <= hi; i += tick) {
-			const float x = x0 + (i - lo) / (hi - lo) * w;
-			c.dl->AddLine(ImVec2(x, y - (i == 0.0f ? 7.0f : 4.0f) * s), ImVec2(x, y + (i == 0.0f ? 7.0f : 4.0f) * s),
-				ImGui::GetColorU32(col::text_faint), 1.0f * s);
-		}
-		const float kx = x0 + (value - lo) / (hi - lo) * w;
-		const float zx = x0 + (std::clamp(0.0f, lo, hi) - lo) / (hi - lo) * w;
-		c.dl->AddLine(ImVec2(zx, y), ImVec2(kx, y), colour, 4.0f * s);
-		c.dl->AddCircleFilled(ImVec2(kx, y), 8.0f * s, colour, 20);
-		if (over || dragging) c.dl->AddCircle(ImVec2(kx, y), 12.0f * s, ImGui::GetColorU32(col::alpha(col::accent, 0.75f)), 24, 1.5f * s);
-		ui::formula_at(c.dl, ImVec2(x0 - text_w - 20.0f * s, y + c.fs * 0.35f), text.c_str(), c.fs, colour);
+		const float v = value;
+		m_Overlay.push_back([c, s, w, x0, x1, y, lo, hi, v, text, colour, over, dragging] {
+			const float text_w = ui::formula_size(text.c_str(), c.fs).x;
+			c.dl->AddRectFilled(ImVec2(x0 - text_w - 30.0f * s, y - 15.0f * s), ImVec2(x1 + 12.0f * s, y + 14.0f * s),
+				rgba(col::chrome, 0.85f), 8.0f * s);
+			c.dl->AddLine(ImVec2(x0, y), ImVec2(x1, y), ImGui::GetColorU32(col::field_active), 4.0f * s);
+			// A mark at each whole number, or at each tick of a wide range.
+			const float tick = hi - lo > 40.0f ? 45.0f : 1.0f;
+			for (float i = std::ceil(lo / tick) * tick; i <= hi; i += tick) {
+				const float x = x0 + (i - lo) / (hi - lo) * w;
+				c.dl->AddLine(ImVec2(x, y - (i == 0.0f ? 7.0f : 4.0f) * s), ImVec2(x, y + (i == 0.0f ? 7.0f : 4.0f) * s),
+					ImGui::GetColorU32(col::text_faint), 1.0f * s);
+			}
+			const float kx = x0 + (v - lo) / (hi - lo) * w;
+			const float zx = x0 + (std::clamp(0.0f, lo, hi) - lo) / (hi - lo) * w;
+			c.dl->AddLine(ImVec2(zx, y), ImVec2(kx, y), colour, 4.0f * s);
+			c.dl->AddCircleFilled(ImVec2(kx, y), 8.0f * s, colour, 20);
+			if (over || dragging) c.dl->AddCircle(ImVec2(kx, y), 12.0f * s, ImGui::GetColorU32(col::alpha(col::accent, 0.75f)), 24, 1.5f * s);
+			ui::formula_at(c.dl, ImVec2(x0 - text_w - 20.0f * s, y + c.fs * 0.35f), text.c_str(), c.fs, colour);
+		});
 	}
 
 	void FigureView::draw(const Figure& f, float width, float height) {
@@ -297,6 +346,10 @@ namespace editor {
 		if (f.kind == Kind::Matrix) half = { 6.5f, 4.0f };
 		if (f.kind == Kind::Transform || f.kind == Kind::Frames) half = { 7.0f, 4.25f };
 		if (f.kind == Kind::Projection) half = { 7.0f, 3.5f };
+		if (f.kind == Kind::Normal || f.kind == Kind::Scatter || f.kind == Kind::Reflect || f.kind == Kind::Refract) half = { 4.6f, 2.6f };
+		if (f.kind == Kind::Closest) half = { 5.2f, 2.9f };
+		if (f.kind == Kind::Gamma) half = { 7.0f, 3.0f };
+		if (f.kind == Kind::Lens) half = { 7.0f, 3.2f };
 
 		FigureCanvas c;
 		c.s = ui::ui_scale();
@@ -335,7 +388,19 @@ namespace editor {
 		case Kind::Transform: draw_transform(c, f); break;
 		case Kind::Frames: draw_frames(c, f); break;
 		case Kind::Projection: draw_projection(c, f); break;
+		case Kind::Normal: draw_normal(c, f); break;
+		case Kind::Closest: draw_closest(c, f); break;
+		case Kind::PixelSamples: draw_pixel_samples(c, f); break;
+		case Kind::Scatter: draw_scatter(c, f); break;
+		case Kind::Gamma: draw_gamma(c, f); break;
+		case Kind::Reflect: draw_reflect(c, f); break;
+		case Kind::Refract: draw_refract(c, f); break;
+		case Kind::Camera: draw_camera(c, f); break;
+		case Kind::Lens: draw_lens(c, f); break;
 		}
+		// The sliders, over the figure.
+		for (const auto& over : m_Overlay) over();
+		m_Overlay.clear();
 
 		// The goal met as the reader lets go: counted once, a ring growing where it was met.
 		if (m_Exercise.active && m_Exercise.solved && m_Drag < 0 && m_SliderDrag < 0 && !m_Exercise.done) {

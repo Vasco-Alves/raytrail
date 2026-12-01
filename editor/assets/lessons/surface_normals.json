@@ -1,0 +1,60 @@
+{
+    "title": "Surface normals",
+    "summary": "Which way a surface faces where a ray lands: worked out for a sphere, shown as a colour, and turned round to face the ray.",
+    "scene": "scenes/one_ray_per_pixel.json",
+    "steps": [
+        {
+            "title": "Which way it faces",
+            "text": [
+                "Where a ray lands, the next thing a ray tracer needs to know is which way the surface faces there: its **normal**, the direction straight out of it, at right angles to the surface. How much light the surface takes in, and where the next ray goes from it, both start from the normal.",
+                "For a sphere it is easy. The radius from the centre $\\mathbf{C}$ out to the point $\\mathbf{P}$ is at right angles to the surface, so the normal is that radius, divided by its length to make it a unit vector: $$\\mathbf{n} = \\frac{\\mathbf{P} - \\mathbf{C}}{r}$$"
+            ],
+            "try": [
+                "Watch the normal swing round as the ray sweeps across the circle: near the top it points up, near the bottom down.",
+                "Drag the ray's tip, or $\\mathbf{O}$, to land it anywhere on the circle."
+            ],
+            "figure": { "kind": "normal", "show": [ "normal" ] },
+            "setup": {
+                "camera": { "position": [ 0.4, 2.4, 7.2 ], "target": [ 0.0, 0.8, 0.0 ], "fov": 45 },
+                "view": "image"
+            }
+        },
+        {
+            "title": "A normal as a colour",
+            "text": [
+                "A normal's three parts are each between −1 and 1. Add 1 and halve them, and each is between 0 and 1: a colour, its $x$ red, its $y$ green and its $z$ blue. *Ray Tracing in One Weekend* paints its first sphere this way, and it is the path tracer's Normals view, now in the Scene View beside this page.",
+                "A surface that faces up, $(0, 1, 0)$, comes out light green, $(0.5, 1, 0.5)$; one that faces right, pink; one that faces you, along $z$, lilac. The figure is a slice of a sphere, where $z$ is 0, so every colour round its rim has half of its blue."
+            ],
+            "try": [
+                "Hover over the image in the Scene View: the tooltip reads out the normal under the mouse."
+            ],
+            "figure": { "kind": "normal", "show": [ "normal", "colour" ] },
+            "setup": {
+                "view": "normals"
+            }
+        },
+        {
+            "title": "From inside",
+            "text": [
+                "A ray can meet a surface from either side. A ray that starts inside a glass ball meets its surface on the way out, where the sphere's normal points the same way as the ray, away from where it came from.",
+                "The sign of a dot product tells which: $\\mathbf{D} \\cdot \\mathbf{n} < 0$, the two against each other, and the ray came from outside; above 0, from inside. Raytrail's path tracer, like the book's, keeps the answer as `front_face` and turns the normal round to face the ray, so that what comes after can count on it. Glass needs the answer too: light bends one way going into it and the other way coming out."
+            ],
+            "try": [
+                "Drag $\\mathbf{O}$ into the circle: the ray meets the surface from inside, and its normal turns round."
+            ],
+            "figure": { "kind": "normal", "show": [ "normal", "inside" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Each point of the circle faces its own way, and only one faces the way the task asks. Find it, and land the ray there from outside: the colour where it lands tells you how near you are."
+            ],
+            "task": "Aim the ray so that, where it lands, the circle faces $({x}, {y})$.",
+            "figure": { "kind": "normal", "show": [ "normal", "colour" ], "goal": { "face": "random" } }
+        }
+    ],
+    "references": [
+        { "title": "Ray Tracing in One Weekend: Surface Normals and Multiple Objects", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" },
+        { "title": "Normal (geometry)", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Normal_(geometry)" }
+    ]
+}

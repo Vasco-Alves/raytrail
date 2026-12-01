@@ -1,0 +1,48 @@
+{
+    "title": "Many objects",
+    "summary": "A ray against everything in the scene: each object says where the ray meets it, and the nearest answer is what the camera sees.",
+    "steps": [
+        {
+            "title": "Which one does it see?",
+            "text": [
+                "A scene has more than one thing in it. A ray tracer asks each of them the same question, where does the ray meet you, and gets an answer from each: a $t$, or none. The ray sees only the nearest, the one with the smallest $t$; whatever is further along it is hidden behind.",
+                "In the figure, each circle's dots are where the ray goes in and comes out. The first point the ray meets is ringed, with its $t$, and past it the ray is faint."
+            ],
+            "try": [
+                "Watch the ray sweep: as it dips under circle 1, circle 2 becomes the first it meets."
+            ],
+            "figure": { "kind": "closest", "show": [ "hits" ] }
+        },
+        {
+            "title": "The nearest so far",
+            "text": [
+                "Asking every object and keeping the nearest answer takes one number, $t_{max}$: the nearest hit so far. It starts at infinity. Each object is asked only about the stretch from $t_{min}$ to $t_{max}$: a hit there is nearer than anything found yet, so it is the nearest so far, and $t_{max}$ moves in to it. A hit past $t_{max}$ is behind something already found, and doesn't count.",
+                "When the last object has been asked, $t_{max}$ is the answer. *Ray Tracing in One Weekend* keeps the objects in a `hittable_list` and does just this, in a loop. Raytrail's path tracer does it too, with `best_t` for $t_{max}$."
+            ],
+            "try": [
+                "Follow the band along the ray: the stretch still open, closing in each time a nearer hit is found."
+            ],
+            "figure": { "kind": "closest", "show": [ "hits", "search" ] }
+        },
+        {
+            "title": "Not everything, every time",
+            "text": [
+                "Asking every object is fine for three circles, or for the few shapes of a small scene. With a hundred shapes, every ray would ask a hundred questions, and with a million triangles, a million, though nearly all of them are nowhere near the ray.",
+                "Asking only the objects near the ray is what a **BVH** is for: boxes inside boxes, so that a ray that misses a box skips everything in it. It keeps the same $t_{max}$, and skips any box that starts further away than the nearest hit so far. The lesson *The BVH*, later in the course, walks a ray through one."
+            ],
+            "figure": { "kind": "closest", "show": [ "hits" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Circle 3 hides behind the other two from where the ray starts. Aim between them, or move $\\mathbf{O}$, so that the circle the task names is the first the ray meets."
+            ],
+            "task": "Aim the ray so that circle {k} is the first it meets.",
+            "figure": { "kind": "closest", "show": [ "hits" ], "goal": { "first": "random" } }
+        }
+    ],
+    "references": [
+        { "title": "Ray Tracing in One Weekend: Surface Normals and Multiple Objects", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" },
+        { "title": "Hidden-surface determination", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Hidden-surface_determination" }
+    ]
+}

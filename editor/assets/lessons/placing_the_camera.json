@@ -1,0 +1,78 @@
+{
+    "title": "Placing the camera",
+    "summary": "A camera set by where it looks from, where it looks at and which way is up: its own axes, from two cross products, and its field of view.",
+    "scene": "scenes/materials.json",
+    "steps": [
+        {
+            "title": "From, at, and up",
+            "text": [
+                "To put a camera anywhere, the book describes it the way you might: the point it looks from, the point it looks at, and which way is up. Raytrail's camera is set by the same three: its position, its target, and the world's $y$.",
+                "From them it makes axes of its own, as an object has in *Local and world*: $\\mathbf{u}$ to its right, $\\mathbf{v}$ up, and $\\mathbf{w}$ pointing back, out of the back of the camera, so that it looks along $-\\mathbf{w}$. They are the camera's own $x$, $y$ and $z$, and in the figure they have those colours."
+            ],
+            "try": [
+                "Drag the eye round the ball, and raise it with $h$: the axes turn with it, $\\mathbf{w}$ always pointing straight away from the ball."
+            ],
+            "figure": { "kind": "camera", "show": [ "axes" ] },
+            "setup": {
+                "camera": { "position": [ 0.0, 2.2, 9.5 ], "target": [ 0.0, 1.0, 0.0 ], "fov": 45 },
+                "view": "image"
+            }
+        },
+        {
+            "title": "Two cross products",
+            "text": [
+                "$\\mathbf{w}$ is the direction from the point looked at to the eye, made one unit long. $\\mathbf{u}$ must be at right angles to it and level, so at right angles to the up vector too, and the cross product of the two is just that: $\\mathbf{vup} \\times \\mathbf{w}$, made one unit long. Then $\\mathbf{v} = \\mathbf{w} \\times \\mathbf{u}$, at right angles to both: the camera's own up, which leans back as the camera looks down.",
+                "One place breaks it. Looking straight down, $\\mathbf{w}$ and the up vector point the same way, their cross product is zero, and the camera has no right. A camera that must look straight down needs another up vector."
+            ],
+            "try": [
+                "Bring the eye right over the ball: on the ground at $(0, 0)$, any height.",
+                "Tilt the up vector with the roll: the camera turns about its line of sight."
+            ],
+            "figure": { "kind": "camera", "show": [ "axes", "cross", "roll" ] }
+        },
+        {
+            "title": "The field of view",
+            "text": [
+                "In front of the eye, along $-\\mathbf{w}$, is the image: its width along $\\mathbf{u}$, its height along $\\mathbf{v}$. At a distance of 1, its height is $2\\tan\\frac{\\text{fov}}{2}$, as in *From space to the screen*. A wide field of view takes in more of the scene, each thing smaller; a narrow one less of it, larger, like a telephoto lens.",
+                "Each pixel's ray goes from the eye through its spot on the image: along $-\\mathbf{w}$, then so far along $\\mathbf{u}$ and so far along $\\mathbf{v}$. That is how the book's camera makes its rays, and Raytrail's."
+            ],
+            "try": [
+                "Slide the field of view from 120° down to 20°: the image shrinks, and the rays through its corners close in."
+            ],
+            "figure": { "kind": "camera", "show": [ "axes", "image", "fov" ] }
+        },
+        {
+            "title": "Wide",
+            "text": [
+                "Beside this page, the camera looks at the spheres from close by, with a field of view of 90°. It's a wide view: all five spheres in it, the balls in front large, and things leaning out towards the edges."
+            ],
+            "figure": { "kind": "camera", "show": [ "axes", "image", "fov" ] },
+            "setup": {
+                "camera": { "position": [ 0.0, 1.6, 4.0 ], "target": [ 0.0, 1.0, 0.0 ], "fov": 90 }
+            }
+        },
+        {
+            "title": "Narrow",
+            "text": [
+                "Now from four times as far, with a field of view of 20°. The mirror sphere fills about as much of the image as before, but everything looks flatter, the balls in front hardly bigger than the spheres behind them, as in a photograph taken with a long lens from far off.",
+                "Perspective comes from where the camera is. The field of view only says how much of what it sees makes the picture."
+            ],
+            "figure": { "kind": "camera", "show": [ "axes", "image", "fov" ] },
+            "setup": {
+                "camera": { "position": [ 0.0, 2.6, 16.0 ], "target": [ 0.0, 1.0, 0.0 ], "fov": 20 }
+            }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "The camera looks along $-\\mathbf{w}$, from the eye towards the ball. To look along a direction, the eye must be behind the ball along it: at the ball, plus some of the opposite direction."
+            ],
+            "task": "Move the eye so that the camera looks along $({x}, {y}, {z})$.",
+            "figure": { "kind": "camera", "show": [ "axes" ], "goal": { "look": "random" } }
+        }
+    ],
+    "references": [
+        { "title": "Ray Tracing in One Weekend: Positionable Camera", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" },
+        { "title": "Camera", "by": "LearnOpenGL", "url": "https://learnopengl.com/Getting-started/Camera" }
+    ]
+}

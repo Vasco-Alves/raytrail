@@ -1,0 +1,73 @@
+{
+    "title": "Antialiasing",
+    "summary": "One ray through each pixel's centre turns edges into stairs; many rays through each pixel, averaged, make them smooth.",
+    "scene": "scenes/one_ray_per_pixel.json",
+    "steps": [
+        {
+            "title": "Stairs",
+            "text": [
+                "One ray through each pixel's centre gives each pixel one answer: all sphere, or all background. Along a slanting edge the pixels change from one to the other in steps, and the edge comes out as a staircase. The figure is an image of a circle in big pixels, each coloured by its one ray.",
+                "But a pixel isn't a point: it's a small square, and on an edge part of it sees the sphere and part the background. Its colour should be the mix of the two, in the shares the square has of each."
+            ],
+            "try": [
+                "Drag the circle about: the stairs crawl along its edge, as they do on a screen of big pixels."
+            ],
+            "figure": { "kind": "pixel_samples" },
+            "setup": {
+                "camera": { "position": [ 0.4, 2.4, 7.2 ], "target": [ 0.0, 0.8, 0.0 ], "fov": 45 },
+                "view": "image"
+            }
+        },
+        {
+            "title": "Many samples per pixel",
+            "text": [
+                "The shares are found by asking more than once. Each **sample** sends the pixel's ray through another spot of it, and the pixel's colour is the average of what they all find. With $n$ samples, a pixel on the edge comes out $\\frac{k}{n}$ of the way from background to sphere, $k$ being how many samples saw the sphere.",
+                "The marked pixel shows its samples up close, those that see the circle filled in. Slide $n$ up: at 4 the stairs soften, from 16 on the edge is smooth."
+            ],
+            "try": [
+                "Set $n$ to 1, then to 2: with two samples, an edge pixel can only be all, nothing, or half."
+            ],
+            "figure": { "kind": "pixel_samples", "show": [ "samples" ] }
+        },
+        {
+            "title": "In the path tracer",
+            "text": [
+                "A path tracer takes many samples of every pixel anyway, to clear its noise, so the antialiasing comes with them: each sample's ray goes through another spot of the pixel. The Path Inspector shows the pixel marked on the red sphere's edge, and its first 32 samples, faint. Some land on the sphere; others pass it by and land on the ground behind.",
+                "The pixel's colour is the average of them all, part red and part ground, and the edge comes out smooth."
+            ],
+            "try": [
+                "Drag in the Trail View to see the rays from the side: the share that misses the sphere is the ground's share of the pixel's colour."
+            ],
+            "figure": { "kind": "pixel_samples", "show": [ "samples" ] },
+            "setup": {
+                "inspect": { "at": [ -2.235, 1.025, 0.355 ] },
+                "path_steps": 1,
+                "path_samples": 32,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "Where the samples go",
+            "text": [
+                "*Ray Tracing in One Weekend* puts each sample at random in its pixel. Random spots clump, though, and leave gaps, and the average takes its time to settle. Raytrail's path tracer uses **Halton's sequence** instead: sample $k$ goes to the $k$th point of a sequence that fills the square evenly, each new point landing in the biggest gap the others left. With as many samples, the edge settles sooner."
+            ],
+            "try": [
+                "Compare the two up close at $n = 8$, then 32: Halton's points leave no big holes."
+            ],
+            "figure": { "kind": "pixel_samples", "show": [ "samples", "pattern" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "With 16 samples, an edge pixel can be any of 17 shades, from none of its samples on the circle to all 16. Each sample is either on the circle or off it, so the edge must pass between them."
+            ],
+            "task": "Move the circle so that {k} of the marked pixel's 16 samples see it.",
+            "figure": { "kind": "pixel_samples", "show": [ "samples" ], "goal": { "cover": "random" } }
+        }
+    ],
+    "references": [
+        { "title": "Ray Tracing in One Weekend: Antialiasing", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" },
+        { "title": "Spatial anti-aliasing", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Spatial_anti-aliasing" },
+        { "title": "Halton sequence", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Halton_sequence" }
+    ]
+}

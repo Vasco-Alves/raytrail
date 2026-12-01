@@ -33,11 +33,21 @@
             }
         },
         {
+            "title": "When it meets nothing",
+            "text": [
+                "A ray that meets nothing goes on forever, and its pixel takes the colour of the sky that way. Raytrail's sky is a blend, from the colour at the horizon to the colour overhead, by how far up the ray points. With $D_y$ the height of the ray's direction, from −1 straight down to 1 straight up: $$a = \\frac{D_y + 1}{2}, \\quad \\text{sky} = (1 - a)\\,\\text{horizon} + a\\,\\text{zenith}$$",
+                "*Ray Tracing in One Weekend* makes its first picture like that, white below and blue above, before anything is in it. In Raytrail the two colours are in Raytracer Settings, under Environment."
+            ],
+            "try": [
+                "Look at the sky behind the spheres: paler at the horizon, bluer higher up."
+            ]
+        },
+        {
             "title": "Where it lands",
             "text": [
                 "Where the ray lands, the tracer learns three things: the point, which way the surface faces there, and what the surface is made of.",
                 "Which way it faces is the surface's normal, the direction straight out of it. The Normals view shows it as a colour: its x, y and z become red, green and blue, so the ground, facing up, is light green, and each side of the sphere takes the colour of the way it faces.",
-                "Everything the tracer does at that point, from the light the surface takes in to the way the next ray bounces off it, starts from this normal."
+                "Everything the tracer does at that point, from the light the surface takes in to the way the next ray leaves it, starts from this normal. The next lesson, *Surface normals*, works it out."
             ],
             "try": [
                 "Hover over the image: a tooltip reads out the surface under the mouse and its normal."
@@ -60,7 +70,7 @@
             "title": "From a surface to a colour",
             "text": [
                 "Finding that light is the rest of the path tracer's work, and it takes more rays. The Path Inspector now shows the pixel's whole path. From where the camera ray lands, shadow rays go toward the lights, yellow where they reach one and red where something is in the way, and a bounce ray leaves to find the light that comes from everywhere else.",
-                "The next lessons take them one at a time: first the lights and their shadows, then the bounces."
+                "The rest of this part builds a ray tracer up the way *Ray Tracing in One Weekend* does: which way surfaces face, many objects, smooth edges, then matte surfaces, metal and glass, and a camera to place and focus. The parts after it take the lights and their shadows, and the bounces, one at a time."
             ],
             "try": [
                 "Press play in the Path Inspector to see the path drawn step by step, with a sentence on what each step does."
@@ -68,21 +78,6 @@
             "setup": {
                 "view": "image",
                 "path_steps": 0
-            }
-        },
-        {
-            "title": "Many rays per pixel",
-            "text": [
-                "A pixel isn't a point but a small square, and the sphere's edge runs across this one: part of the square sees the sphere, part the ground behind it. A single ray through its centre would give the pixel all of one or all of the other, and the image's edges would come out as stairs.",
-                "So each sample sends the pixel's ray through another spot of it. The faint rays are the first 32: some land on the sphere, some pass it by. The pixel's colour is the average of what they all bring back, a blend of the two, and the edge comes out smooth. That is antialiasing, and a path tracer gets it with the samples it takes anyway."
-            ],
-            "try": [
-                "Drag in the Trail View to see the rays from the side: the share that misses the sphere is the share of the ground in the pixel's colour."
-            ],
-            "setup": {
-                "inspect": { "at": [ -2.235, 1.025, 0.355 ] },
-                "path_steps": 1,
-                "path_samples": 32
             }
         }
     ]

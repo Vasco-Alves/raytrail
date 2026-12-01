@@ -24,11 +24,21 @@
 			]
 		},
 		{
+			"title": "Cuando no encuentra nada",
+			"text": [
+				"Un rayo que no encuentra nada sigue para siempre, y su píxel toma el color del cielo en esa dirección. El cielo de Raytrail es una mezcla, del color del horizonte al de lo alto, según lo arriba que apunte el rayo. Con $D_y$ la altura de la dirección del rayo, de −1 justo hacia abajo a 1 justo hacia arriba: $$a = \\frac{D_y + 1}{2}, \\quad \\text{cielo} = (1 - a)\\,\\text{horizonte} + a\\,\\text{cénit}$$",
+				"*Ray Tracing in One Weekend* hace así su primera imagen, blanca abajo y azul arriba, antes de que haya nada en ella. En Raytrail, los dos colores están en los Ajustes del trazador, en Entorno."
+			],
+			"try": [
+				"Fíjate en el cielo detrás de las esferas: más claro en el horizonte y más azul cuanto más arriba."
+			]
+		},
+		{
 			"title": "Donde cae",
 			"text": [
 				"Donde cae el rayo, el trazador averigua tres cosas: el punto, hacia dónde mira la superficie ahí, y de qué está hecha.",
 				"Hacia dónde mira es la normal de la superficie, la dirección que sale recta de ella. La vista Normales la muestra como un color: su x, su y y su z se vuelven rojo, verde y azul, así que el suelo, que mira hacia arriba, sale verde claro, y cada lado de la esfera toma el color de la dirección hacia la que mira.",
-				"Todo lo que hace el trazador en ese punto, desde la luz que recibe la superficie hasta cómo rebota en ella el siguiente rayo, parte de esta normal."
+				"Todo lo que hace el trazador en ese punto, desde la luz que recibe la superficie hasta cómo sale de ella el siguiente rayo, parte de esta normal. La siguiente lección, *Normales de superficie*, la calcula."
 			],
 			"try": [
 				"Pasa el ratón por encima de la imagen: un recuadro emergente te dice qué superficie hay bajo el ratón y cuál es su normal."
@@ -45,20 +55,10 @@
 			"title": "De una superficie a un color",
 			"text": [
 				"Encontrar esa luz es el resto del trabajo del path tracer, y hacen falta más rayos. El Inspector de caminos muestra ahora el camino entero del píxel. Desde donde cae el rayo de cámara salen rayos de sombra hacia las luces, amarillos si llegan a una y rojos si algo los tapa, y un rayo de rebote sale a buscar la luz que llega de todo lo demás.",
-				"Las siguientes lecciones los ven de uno en uno: primero, las luces y sus sombras; después, los rebotes."
+				"El resto de esta parte construye un trazador de rayos como lo hace *Ray Tracing in One Weekend*: hacia dónde miran las superficies, muchos objetos, bordes suaves, después superficies mates, metal y vidrio, y una cámara que colocar y enfocar. Las partes que vienen después tratan las luces y sus sombras, y los rebotes, de uno en uno."
 			],
 			"try": [
 				"Pulsa reproducir en el Inspector de caminos para ver el camino dibujado paso a paso, con una frase sobre lo que hace cada paso."
-			]
-		},
-		{
-			"title": "Muchos rayos por píxel",
-			"text": [
-				"Un píxel no es un punto sino un cuadradito, y el borde de la esfera atraviesa este: parte del cuadrado ve la esfera, y parte, el suelo que hay detrás. Un solo rayo por su centro le daría al píxel solo esfera o solo suelo, y los bordes de la imagen saldrían escalonados.",
-				"Por eso cada muestra lanza el rayo del píxel por otro punto de su cuadrado. Los rayos tenues son los 32 primeros: unos caen en la esfera y otros pasan de largo. El color del píxel es la media de lo que traen todos, una mezcla de los dos, y el borde sale suave. Eso es el antialiasing, y un path tracer lo consigue con las muestras que toma de todos modos."
-			],
-			"try": [
-				"Arrastra en la Vista de trayectorias para ver los rayos de lado: la proporción que no toca la esfera es la proporción del suelo en el color del píxel."
 			]
 		}
 	]
