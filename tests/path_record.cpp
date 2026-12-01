@@ -5,7 +5,9 @@
 // be, and that inspecting is deterministic. At a point (inspect_ray), that
 // every sample of a ray reaches the same point and leaves it through its lobe
 // (the cosine for a diffuse surface, around the mirror direction for a
-// metal). Then the editor's view of a path (editor/panels/path_view.hpp): the
+// metal). The sky's HDR map: a .hdr read back as written, laid out as the
+// shaders read it, and the sky and the ambient fill the CPU tracer finds under
+// it. Then the editor's view of a path (editor/panels/path_view.hpp): the
 // steps a path plays back in, the playback's clock, the projection that draws
 // paths over the image (every sample's camera ray lands inside its pixel, the
 // first samples spread over it) and its inverse, and what samples say about
@@ -14,6 +16,8 @@
 #include "editor/panels/path_view.hpp"
 
 #include <raytrail/ecs/components.hpp>
+#include <raytrail/render/environment_map.hpp>
+#include <raytrail/render/raytracing_math.hpp>
 #include <raytrail/scene/environment.hpp>
 #include <raytrail/systems/camera_system.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
@@ -23,6 +27,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <string>
+#include <vector>
 #include <set>
 #include <utility>
 
@@ -67,6 +74,33 @@ namespace {
 		m.emission_power = emission;
 		e.add_component(m);
 		return e.get_id();
+	}
+
+	// Writes a Radiance .hdr image of `width` x `height` radiances (the top row
+	// first), its pixels flat (not run-length encoded): 8-bit mantissas sharing
+	// an exponent, so a channel comes back within 1/128 of its pixel's brightest.
+	void write_hdr(const std::string& path, int width, int height, const std::vector<Vector3>& texels) {
+		std::ofstream f(path, std::ios::binary);
+		f << "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y " << height << " +X " << width << "\n";
+		for (const Vector3& c : texels) {
+			unsigned char rgbe[4] = { 0, 0, 0, 0 };
+			const float m = std::max({ c.x, c.y, c.z });
+			if (m > 1e-32f) {
+				int e = 0;
+				const float scale = std::frexp(m, &e) * 256.0f / m;
+				rgbe[0] = static_cast<unsigned char>(c.x * scale);
+				rgbe[1] = static_cast<unsigned char>(c.y * scale);
+				rgbe[2] = static_cast<unsigned char>(c.z * scale);
+				rgbe[3] = static_cast<unsigned char>(e + 128);
+			}
+			f.write(reinterpret_cast<const char*>(rgbe), 4);
+		}
+	}
+
+	// Within a relative tolerance (and a tiny absolute one, for zeros).
+	bool close3(const Vector3& a, const Vector3& b, float rel) {
+		const auto c = [rel](float x, float y) { return std::abs(x - y) <= rel * std::max(std::abs(x), std::abs(y)) + 1e-6f; };
+		return c(a.x, b.x) && c(a.y, b.y) && c(a.z, b.z);
 	}
 
 	// The sum over the vertices of throughput x emitted.
@@ -971,6 +1005,116 @@ int main() {
 			cube_nee.mean, cube_nee.error, cube_bounce.mean, cube_bounce.error);
 		check(cube_nee.mean > 0.0 && agree(cube_nee, cube_bounce), "a cube emitter: light sampling finds the light the bounces do");
 		lab.techniques = Techniques{};
+	}
+
+	// The sky's map (render/environment_map.hpp): a Radiance .hdr read back as
+	// written, laid out as the shaders read it (u across from -z toward +x, v
+	// down from straight up), turned by the rotation; and the CPU tracer's sky
+	// along a ray that leaves the scene is the map's, the ambient fill its
+	// average. A sky over a dark ground, with a small bright sun.
+	{
+		using raytrail::render::EnvironmentMap;
+		const int mw = 64, mh = 32;
+		// (Values RGBE holds exactly: 8-bit mantissas of a shared power of two.)
+		const Vector3 sky_texel = { 0.25f, 0.375f, 0.5f }, ground_texel = { 0.0625f, 0.046875f, 0.03125f }, sun_texel = { 896.0f, 768.0f, 640.0f };
+		std::vector<Vector3> texels(static_cast<size_t>(mw) * mh);
+		for (int y = 0; y < mh; ++y)
+			for (int x = 0; x < mw; ++x)
+				texels[static_cast<size_t>(y) * mw + x] = y < mh / 2 ? sky_texel : ground_texel;
+		const int sun_x = 40, sun_y = 6; // high in the sky, a little to the right of straight ahead
+		texels[static_cast<size_t>(sun_y) * mw + sun_x] = sun_texel;
+		const std::string path = "rt_sky_test.hdr";
+		write_hdr(path, mw, mh, texels);
+
+		const auto map = raytrail::render::load_environment_map(path);
+		check(map && map->width == mw && map->height == mh, "a .hdr map reads, at its size");
+		if (map) {
+			check(raytrail::render::load_environment_map(path) == map, "and is shared while it's held");
+			check(close3(map->texel(3, 2), sky_texel, 0.01f) && close3(map->texel(10, 25), ground_texel, 0.01f) &&
+				close3(map->texel(sun_x, sun_y), sun_texel, 0.01f), "its texels as written, in linear radiance");
+
+			// The layout: straight up is the top row, straight ahead (-z) the middle
+			// column, +x (the right) three quarters across; the rotation turns it.
+			const Vector2 up = EnvironmentMap::uv({ 0.0f, 1.0f, 0.0f }, 0.0f);
+			const Vector2 ahead = EnvironmentMap::uv({ 0.0f, 0.0f, -1.0f }, 0.0f);
+			const Vector2 right = EnvironmentMap::uv({ 1.0f, 0.0f, 0.0f }, 0.0f);
+			const Vector2 left_turned = EnvironmentMap::uv({ -1.0f, 0.0f, 0.0f }, 90.0f);
+			check(nearf(up.y, 0.0f) && nearf(ahead.x, 0.5f) && nearf(ahead.y, 0.5f) && nearf(right.x, 0.75f),
+				"the layout: up at the top, -z in the middle, +x three quarters across");
+			check(nearf(left_turned.x, 0.5f), "turned 90 degrees against the clock, the middle of the map comes round to -x");
+			bool round_trip = true;
+			for (const Vector3 d : { Vector3{ 0.3f, 0.5f, -0.81f }, Vector3{ -0.7f, -0.2f, 0.68f }, Vector3{ 0.0f, -1.0f, 0.0f } }) {
+				const Vector3 n = Vector3Normalize(d);
+				const Vector2 st = EnvironmentMap::uv(n, 33.0f);
+				round_trip = round_trip && near(EnvironmentMap::direction(st.x, st.y, 33.0f), n);
+			}
+			check(round_trip, "direction is uv's inverse");
+
+			// A texel's centre gives the texel; the sun, turned with the map.
+			const Vector3 sun_dir = EnvironmentMap::direction((sun_x + 0.5f) / mw, (sun_y + 0.5f) / mh, 0.0f);
+			check(close3(map->radiance(sun_dir, 0.0f), map->texel(sun_x, sun_y), 1e-3f), "a texel's centre looks up that texel");
+			const float quarter = PI / 2.0f; // turned against the clock seen from above: -z goes toward -x
+			const Vector3 sun_turned = { sun_dir.x * std::cos(quarter) + sun_dir.z * std::sin(quarter), sun_dir.y,
+				-sun_dir.x * std::sin(quarter) + sun_dir.z * std::cos(quarter) };
+			check(close3(map->radiance(sun_turned, 90.0f), map->texel(sun_x, sun_y), 1e-3f), "and the sun goes round with the map");
+
+			// Half sky, half ground (the halves cover the same solid angle), and the
+			// sun adding its texel's excess times its share of the sphere.
+			double weights = 0.0;
+			for (int y = 0; y < mh; ++y) weights += std::sin((y + 0.5) * PI / mh) * mw;
+			const float share = static_cast<float>(std::sin((sun_y + 0.5) * PI / mh) / weights);
+			const Vector3 sky_t = map->texel(3, 2), ground_t = map->texel(10, 25), sun_t = map->texel(sun_x, sun_y);
+			const Vector3 expected = { 0.5f * (sky_t.x + ground_t.x) + (sun_t.x - sky_t.x) * share,
+				0.5f * (sky_t.y + ground_t.y) + (sun_t.y - sky_t.y) * share, 0.5f * (sky_t.z + ground_t.z) + (sun_t.z - sky_t.z) * share };
+			check(close3(map->average, expected, 1e-3f), "its average weighs each texel by its solid angle");
+
+			// The CPU tracer under it: the sky a ray finds is the map's, turned and
+			// times the intensity; the ambient fill, the average.
+			raytrail::Registry sky_reg;
+			add_shape(sky_reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 20.0f, 1.0f, 20.0f }, raytrail::Color{ 200, 200, 200 }, 1.0f, 0.0f);
+			raytrail::systems::transform_update(sky_reg);
+			raytrail::scene::Environment env;
+			env.map = path;
+			env.rotation = 25.0f;
+			env.intensity = 1.5f;
+			env.ambient = 0.2f;
+			raytrail::scene::set_environment(sky_reg, env);
+			raytrail::systems::RaytracerSystem sky_rt;
+			sky_rt.prepare_cpu_scene(sky_reg);
+			check(sky_rt.environment_map() == map.get(), "the tracer takes the scene's map, the same one");
+			bool sky_found = true;
+			for (const Vector3 d : { Vector3{ 0.2f, 0.9f, -0.3f }, Vector3{ -0.6f, 0.3f, 0.7f }, sun_dir }) {
+				const Vector3 n = Vector3Normalize(d);
+				const PathRecord r = sky_rt.inspect_ray({ { 0.0f, 1.0f, 0.0f }, n }, 0);
+				sky_found = sky_found && !r.empty() && r.vertices[0].hit == PathVertex::Hit::Sky &&
+					close3(r.vertices[0].emitted, Vector3Scale(map->radiance(n, env.rotation), env.intensity), 1e-4f);
+			}
+			check(sky_found, "a ray that leaves the scene finds the map's sky, turned, times the intensity");
+			{
+				// Straight down onto the floor, with no light sampling: its light is the ambient fill alone.
+				raytrail::systems::RaytracerSystem::Techniques no_nee;
+				no_nee.nee = false;
+				sky_rt.techniques = no_nee;
+				const PathRecord r = sky_rt.inspect_ray({ { 0.0f, 2.0f, 0.0f }, { 0.0f, -1.0f, 0.0f } }, 0);
+				const auto s = raytrail::raytracing::make_shading({ 0.0f, 1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f },
+					r.empty() ? Vector3{} : r.vertices[0].base_color, 1.0f, 0.0f);
+				const Vector3 fill = Vector3Scale(map->average, env.intensity * env.ambient);
+				check(!r.empty() && r.vertices[0].hit == PathVertex::Hit::Surface &&
+					close3(r.vertices[0].emitted, { fill.x * s.diffuse.x, fill.y * s.diffuse.y, fill.z * s.diffuse.z }, 1e-3f),
+					"the ambient fill under a map: its average, times the intensity");
+				sky_rt.techniques = raytrail::systems::RaytracerSystem::Techniques{};
+			}
+
+			// A map that can't be read: the gradient, as if there were none.
+			env.map = "rt_no_such_sky.hdr";
+			raytrail::scene::set_environment(sky_reg, env);
+			sky_rt.prepare_cpu_scene(sky_reg);
+			const Vector3 up_dir = { 0.0f, 1.0f, 0.0f };
+			const PathRecord missing = sky_rt.inspect_ray({ { 0.0f, 1.0f, 0.0f }, up_dir }, 0);
+			check(sky_rt.environment_map() == nullptr && !missing.empty() &&
+				near(missing.vertices[0].emitted, raytrail::scene::sky_radiance(env, up_dir)), "a map that can't be read: the gradient shows");
+		}
+		std::remove(path.c_str());
 	}
 
 	// What the inspector traces to show a pixel's samples, timed for information.

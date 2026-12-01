@@ -39,8 +39,9 @@ int main() {
 		printf("SHADER_CHECK raytracer.comp: compiled_id=%u program_id=%u\n", csId, prog);
 		if (prog == 0) ok = false;
 
-		// ...and its builds for the debug views (Noise's too), and of each without the BVH, as
-		// RaytracerSystem::ensure_program makes them: the defines after the #version line.
+		// ...and its builds for the debug views (Noise's too), of each without the BVH, and of
+		// those that trace paths for a sky with an HDR map, as RaytracerSystem::ensure_program
+		// makes them: the defines after the #version line.
 		struct Build { const char* name; const char* defines; };
 		const Build builds[] = {
 			{ "DEBUG_VIEWS + DEBUG_CAMERA_RAY", "#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n#line 2\n" },
@@ -50,6 +51,13 @@ int main() {
 			{ "NO_BVH + DEBUG_VIEWS + DEBUG_CAMERA_RAY", "#define NO_BVH\n#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n#line 2\n" },
 			{ "NO_BVH + DEBUG_VIEWS", "#define NO_BVH\n#define DEBUG_VIEWS\n#line 2\n" },
 			{ "NO_BVH + NOISE_VIEW", "#define NO_BVH\n#define NOISE_VIEW\n#line 2\n" },
+			// A sky with an HDR map: the builds of the views that trace paths.
+			{ "ENV_MAP", "#define ENV_MAP\n#line 2\n" },
+			{ "ENV_MAP + DEBUG_VIEWS", "#define ENV_MAP\n#define DEBUG_VIEWS\n#line 2\n" },
+			{ "ENV_MAP + NOISE_VIEW", "#define ENV_MAP\n#define NOISE_VIEW\n#line 2\n" },
+			{ "ENV_MAP + NO_BVH", "#define ENV_MAP\n#define NO_BVH\n#line 2\n" },
+			{ "ENV_MAP + NO_BVH + DEBUG_VIEWS", "#define ENV_MAP\n#define NO_BVH\n#define DEBUG_VIEWS\n#line 2\n" },
+			{ "ENV_MAP + NO_BVH + NOISE_VIEW", "#define ENV_MAP\n#define NO_BVH\n#define NOISE_VIEW\n#line 2\n" },
 		};
 		for (const Build& b : builds) {
 			std::string debug = comp;

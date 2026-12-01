@@ -120,6 +120,7 @@ namespace editor {
 			k.sky_horizon = env.horizon;
 			k.sky_zenith = env.zenith;
 			k.sky_intensity = env.intensity;
+			k.sky_rotation = env.rotation;
 			put_key(anim.env_keys, k);
 		}
 
@@ -850,6 +851,7 @@ namespace editor {
 					ImGui::ColorEdit3(tr("Sky Horizon"), &k.sky_horizon.x);  track_value_edit();
 					ImGui::ColorEdit3(tr("Sky Zenith"), &k.sky_zenith.x);    track_value_edit();
 					ImGui::DragFloat(tr("Sky Intensity"), &k.sky_intensity, 0.02f, 0.0f, 2.0f);  track_value_edit();
+					ImGui::DragFloat(tr("Sky Rotation"), &k.sky_rotation, 1.0f, -3600.0f, 3600.0f, "%.0f\xC2\xB0");  track_value_edit();
 					ImGui::TreePop();
 				}
 			} else if (m_SelTrack == kSelLight && m_SelKey >= 0 && m_SelKey < (int)anim.light_keys.size()) {

@@ -71,11 +71,21 @@ uniform int   num_point_lights;
 uniform int   num_dir_lights;
 uniform int   num_emitters;
 
-// --- Environment (art-directable; matches the CPU backend) ---
+// --- Environment: the scene's sky (scene::Environment; matches the CPU backend) ---
 uniform float ambient_strength;
 uniform vec3  sky_horizon;
 uniform vec3  sky_zenith;
 uniform float sky_intensity;
+#ifdef ENV_MAP
+// The build for a sky with an HDR map (render/environment_map.hpp), made the
+// first time a scene's sky has one: in the image's kernel, a few lines of it
+// made every image 1.4x slower, a gradient sky's too (measured). The
+// equirectangular image on a texture unit of its own, turned by env_turn of a
+// turn, and its average radiance over the sphere (the ambient fill's light).
+uniform sampler2D env_map;
+uniform float env_turn;
+uniform vec3  env_average;
+#endif
 
 // --- Camera / lens ---
 uniform float exposure;       // tonemap brightness
@@ -219,9 +229,34 @@ vec3 sample_cone(vec3 dir, float cos_max, inout uint seed) {
 // ============================================================================
 // MATH HELPERS
 // ============================================================================
+#ifdef ENV_MAP
+// The map coordinates of a unit direction (EnvironmentMap::uv): u across, from
+// -z toward +x, plus the turn (the sampler wraps it); v from straight up (0)
+// to straight down (1). The poles' azimuth is 0, as on the CPU.
+vec2 env_uv(vec3 dir) {
+    float azimuth = (dir.x != 0.0 || dir.z != 0.0) ? atan(dir.x, -dir.z) : 0.0;
+    return vec2(0.5 + azimuth * (0.5 * INV_PI) + env_turn, acos(clamp(dir.y, -1.0, 1.0)) * INV_PI);
+}
+#endif
+// The sky along a unit direction, times its intensity: the gradient from the
+// horizon to the zenith, or (the map's build) its map, bilinear as the CPU's
+// lookup.
 vec3 sample_sky(vec3 dir) {
+#ifdef ENV_MAP
+    return textureLod(env_map, env_uv(dir), 0.0).rgb * sky_intensity;
+#else
     float t = 0.5 * (dir.y + 1.0);
     return mix(sky_horizon, sky_zenith, t) * sky_intensity;
+#endif
+}
+// The sky's light the ambient fill adds to a surface facing n (before the
+// fill's strength): the gradient along n, or the map's average.
+vec3 ambient_sky(vec3 n) {
+#ifdef ENV_MAP
+    return env_average * sky_intensity;
+#else
+    return sample_sky(n);
+#endif
 }
 float schlick(float cosine, float ref_idx) {
     float r0 = (1.0 - ref_idx) / (1.0 + ref_idx); r0 *= r0;
@@ -1026,7 +1061,7 @@ void main() {
             // The ambient fill (sky-derived, art-directable) on the diffuse part.
             vec3  f0  = specular_f0(mat.base_color, mat.metallic);
             float n_v = max(dot(hit.normal, view), 1e-4);
-            local += sample_sky(hit.normal) * ambient_strength * diffuse_albedo(mat.base_color, mat.metallic, f0, n_v, mat.roughness);
+            local += ambient_sky(hit.normal) * ambient_strength * diffuse_albedo(mat.base_color, mat.metallic, f0, n_v, mat.roughness);
             if (bounce >= first_bounce) final_color += throughput * (local * bounce_weight(bounce));
 
             // The bounce, gated by the feature toggles. Both on: a direction drawn

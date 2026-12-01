@@ -5,12 +5,14 @@
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/render/bvh.hpp>
 #include <raytrail/render/bvh_walk.hpp>
+#include <raytrail/render/environment_map.hpp>
 #include <raytrail/render/gpu_types.hpp>
 #include <raytrail/render/path_record.hpp>
 #include <raytrail/scene/environment.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -71,13 +73,18 @@ namespace raytrail::systems {
 		bool       gpu_ready() const { return m_ComputeShaderProgram != 0; }
 		// The GPU renders a debug view: its build of the compute shader exists
 		// (compiled when on_update first renders the view). The views of the
-		// image's light render with the image's kernel.
-		bool       gpu_debug_ready(DebugView view) const {
-			return shows_light(view) ? gpu_ready() : m_DebugPrograms[debug_program_index(view)].id != 0;
-		}
+		// image's light render with the image's kernel. With a sky that has a
+		// map, the views that trace paths render with builds of their own (see
+		// m_MapPrograms).
+		bool       gpu_debug_ready(DebugView view) const { return gpu_build_ready(view, true, m_EnvMap != nullptr); }
 		// The same for the build without the BVH (the BVH technique off).
-		bool       gpu_no_bvh_ready(DebugView view) const {
-			return m_NoBvhPrograms[shows_light(view) ? 0 : 1 + debug_program_index(view)].id != 0;
+		bool       gpu_no_bvh_ready(DebugView view) const { return gpu_build_ready(view, false, m_EnvMap != nullptr); }
+		// The build `view` renders with through the BVH or not, with a sky that
+		// has a map or not, exists.
+		bool       gpu_build_ready(DebugView view, bool bvh, bool map) const {
+			if (map && traces_paths(view)) return m_MapPrograms[bvh ? 0 : 1][map_program_index(view)].id != 0;
+			if (!bvh) return m_NoBvhPrograms[shows_light(view) ? 0 : 1 + debug_program_index(view)].id != 0;
+			return shows_light(view) ? gpu_ready() : m_DebugPrograms[debug_program_index(view)].id != 0;
 		}
 		// Returns false (and logs an error) when the file can't be written.
 		bool       export_to_png(const std::string& filepath);
@@ -239,6 +246,11 @@ namespace raytrail::systems {
 		// relative_error) instead of its light, on the heat scale. (On the GPU,
 		// with a build of the kernel of its own: see m_DebugPrograms.)
 		static bool traces_image(DebugView view) { return shows_light(view) || view == DebugView::Noise; }
+		// The views that trace whole paths (all but the camera ray's: Normals,
+		// Albedo, BVH Cost), and so meet the sky.
+		static bool traces_paths(DebugView view) {
+			return view != DebugView::Normals && view != DebugView::Albedo && view != DebugView::BvhCost;
+		}
 
 		// The bounces whose light the render adds, and how much of each: all of
 		// them, whole (0 to Max Bounces), but in LightByBounce. None before the
@@ -361,11 +373,15 @@ namespace raytrail::systems {
 		// The techniques column x of a width-wide image renders with.
 		Techniques techniques_at(int x, int width) const { return x < compare_column(width) ? techniques : compared_techniques(); }
 		// The GPU has every build `view` needs with these techniques and this
-		// comparison (each side's, through the BVH or not): showing it that way
-		// compiles nothing.
-		bool gpu_builds_ready(DebugView view, const Techniques& tech, Compare cmp) const {
-			const auto ready = [&](bool bvh) { return bvh ? gpu_debug_ready(view) : gpu_no_bvh_ready(view); };
+		// comparison (each side's, through the BVH or not), under a sky with a
+		// map or not (`map`; by default, the sky as last taken): showing it that
+		// way compiles nothing.
+		bool gpu_builds_ready(DebugView view, const Techniques& tech, Compare cmp, bool map) const {
+			const auto ready = [&](bool bvh) { return gpu_build_ready(view, bvh, map); };
 			return ready(tech.bvh) && (cmp == Compare::None || ready(flipped(tech, cmp).bvh));
+		}
+		bool gpu_builds_ready(DebugView view, const Techniques& tech, Compare cmp) const {
+			return gpu_builds_ready(view, tech, cmp, m_EnvMap != nullptr);
 		}
 
 		// --- Environment: the scene's sky (scene/environment.hpp) ---
@@ -376,6 +392,9 @@ namespace raytrail::systems {
 		// it changed since the last. The tracer's paths, its inspector's
 		// included, use it as last taken.
 		const raytrail::scene::Environment& environment() const { return m_Environment; }
+		// Its HDR map, read when the environment names one; null for the
+		// gradient, and for a map that can't be read (the gradient shows instead).
+		const raytrail::render::EnvironmentMap* environment_map() const { return m_EnvMap.get(); }
 
 		// --- Camera / Tonemap (shared by both backends) ---
 		float exposure = 0.6f;        // tonemap brightness before the ACES curve
@@ -449,8 +468,12 @@ namespace raytrail::systems {
 			float p_spec, bool cosine, bool mis, bool bvh, std::vector<raytrail::raytracing::ShadowSample>* shadows = nullptr);
 
 		// The scene's sky along `dir` (unit length), as last taken (m_Environment):
-		// what escaping rays find, and the ambient fill's source.
+		// what escaping rays find. Its map's, when it has one, else the gradient.
 		Vector3 sky_color(const Vector3& dir) const;
+		// The sky's light the ambient fill adds to a surface facing `normal`,
+		// before the fill's own strength: the gradient along the normal, or a
+		// map's average over the sphere.
+		Vector3 ambient_sky(const Vector3& normal) const;
 
 		raytrail::raytracing::Ray generate_camera_ray(int x, int y, int width, int height, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform, uint32_t frame_count, uint32_t& seed);
 
@@ -462,8 +485,13 @@ namespace raytrail::systems {
 
 		// The scene's environment as last taken from its registry (see environment()).
 		raytrail::scene::Environment m_Environment;
-		// Takes the registry's environment; true when it changed.
+		// Takes the registry's environment; true when it changed. A new map is
+		// read (shared with the raster views through load_environment_map).
 		bool take_environment(raytrail::Registry& registry);
+		// Its map (null: none, or one that can't be read), and the map as the GPU
+		// samples it, made the first time the GPU renders with it.
+		std::shared_ptr<const raytrail::render::EnvironmentMap> m_EnvMap;
+		unsigned int m_EnvMapTexture = 0;
 
 		std::vector<Vector3> m_AccumulationBuffer;
 		std::vector<float>   m_AccumulationSquares; // the squares of the samples' luminance, summed (Noise)
@@ -572,6 +600,7 @@ namespace raytrail::systems {
 			int frame_count = -1, total_frames = -1, max_bounces = -1, row_offset = -1;
 			int num_point_lights = -1, num_dir_lights = -1, num_emitters = -1;
 			int ambient_strength = -1, sky_horizon = -1, sky_zenith = -1, sky_intensity = -1;
+			int env_map = -1, env_turn = -1, env_average = -1; // the sky's map's builds only
 			int exposure = -1, aperture = -1, focus_distance = -1, firefly_clamp = -1;
 			int soft_shadows = -1, enable_reflections = -1, enable_refraction = -1, enable_indirect = -1;
 			int specular_albedo_lut = -1;
@@ -608,6 +637,15 @@ namespace raytrail::systems {
 		DebugProgram m_NoBvhPrograms[4];
 		DebugProgram& no_bvh_program(DebugView view) {
 			return m_NoBvhPrograms[shows_light(view) ? 0 : 1 + debug_program_index(view)];
+		}
+		// The builds for a sky with an HDR map (ENV_MAP), [0] through the BVH and
+		// [1] without it: [0] the image's, [1] Bounces, [2] Noise (the views that
+		// trace paths). Each is compiled the first time it's needed, so that the
+		// other builds carry none of the map's code: in the image's kernel it
+		// made every image 1.4 times slower, a gradient sky's too (measured).
+		DebugProgram m_MapPrograms[2][3];
+		static int map_program_index(DebugView view) {
+			return view == DebugView::Bounces ? 1 : view == DebugView::Noise ? 2 : 0;
 		}
 		// Compiles the shader's source with `defines` after its #version line
 		// into p; false (and p failed, logged) when it doesn't build.

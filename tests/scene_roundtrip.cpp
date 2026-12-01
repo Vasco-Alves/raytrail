@@ -164,6 +164,8 @@ int main() {
 		sunset.zenith = { 0.15f, 0.2f, 0.45f };
 		sunset.intensity = 1.75f;
 		sunset.ambient = 0.125f;
+		sunset.map = "game://environments/sunset.hdr";
+		sunset.rotation = 42.5f;
 		raytrail::scene::set_environment(reg, sunset);
 		CHECK(raytrail::scene::environment(reg) == sunset);
 
@@ -202,6 +204,7 @@ int main() {
 		CHECK(raytrail::scene_manager::load(reg3, path_d));
 		const Environment& kept = raytrail::scene::environment(reg3);
 		CHECK(kept.horizon == Environment{}.horizon && kept.zenith == Environment{}.zenith);
+		CHECK(kept.map == "game://environments/sunset.hdr" && std::fabs(kept.rotation - 42.5f) < 1e-6f);
 		CHECK(std::fabs(kept.intensity - 1.75f) < 1e-6f && std::fabs(kept.ambient - 0.125f) < 1e-6f);
 
 		// Emptying the scene empties its sky too.

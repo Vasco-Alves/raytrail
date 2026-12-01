@@ -13,6 +13,9 @@
 //     --backend cpu|gpu  path tracer backend          (default gpu, as the editor)
 //     --exposure X  --sky X  --ambient X              (Raytracer Settings; the last two change
 //                                                      the scene's sky, its intensity and ambient fill)
+//     --sky-map PATH [--sky-rotation DEG]             the scene's sky an HDR map (a .hdr, on disk or
+//                                                      game://...), turned DEG degrees; --sky-map none:
+//                                                      the gradient
 //     --aperture X  --focus D                         depth of field (0 = pinhole)
 //     --camera X Y Z TX TY TZ [FOV]                   view, instead of the editor's default
 //     --no-gi  --no-soft-shadows  --no-reflections  --no-refraction
@@ -95,7 +98,8 @@ namespace {
 	void usage() {
 		std::fprintf(stderr,
 			"usage: render_bench <scene.json> <out.png> [--size W H] [--samples N] [--bounces N]\n"
-			"       [--backend cpu|gpu] [--exposure X] [--sky X] [--ambient X] [--no-gi]\n"
+			"       [--backend cpu|gpu] [--exposure X] [--sky X] [--ambient X] [--sky-map PATH|none]\n"
+			"       [--sky-rotation DEG] [--no-gi]\n"
 			"       [--no-soft-shadows] [--no-reflections] [--no-refraction] [--game DIR]\n"
 			"       [--aperture X] [--focus D] [--camera X Y Z TX TY TZ [FOV]]\n"
 			"       [--rasterizer [--no-shadows] [--frames N]] [--rebuilds N] [--play N] [--seed N]\n"
@@ -118,6 +122,8 @@ int main(int argc, char** argv) {
 	int width = 1080, height = 1080, samples = 64, bounces = 8;
 	RenderBackend backend = RenderBackend::GPU;
 	float exposure = -1.0f, sky = -1.0f, ambient = -1.0f; // < 0: keep the default
+	std::string sky_map;                                   // "": keep the scene's ("none": the gradient)
+	float sky_rotation = -1000.0f;                         // below -360: keep the scene's
 	float aperture = 0.0f, focus = -1.0f;
 	bool gi = true, soft = true, refl = true, refr = true;
 	bool rasterizer = false, shadows = true;
@@ -152,6 +158,8 @@ int main(int argc, char** argv) {
 		else if (!std::strcmp(a, "--exposure")) exposure = (float)std::atof(next());
 		else if (!std::strcmp(a, "--sky")) sky = (float)std::atof(next());
 		else if (!std::strcmp(a, "--ambient")) ambient = (float)std::atof(next());
+		else if (!std::strcmp(a, "--sky-map")) sky_map = next();
+		else if (!std::strcmp(a, "--sky-rotation")) sky_rotation = (float)std::atof(next());
 		else if (!std::strcmp(a, "--aperture")) aperture = (float)std::atof(next());
 		else if (!std::strcmp(a, "--focus")) focus = (float)std::atof(next());
 		else if (!std::strcmp(a, "--camera")) {
@@ -223,11 +231,13 @@ int main(int argc, char** argv) {
 	}
 	raytrail::systems::transform_update(); // world matrices, before the BVH is built
 
-	// The sky is the scene's: --sky and --ambient change the scene's own.
-	if (sky >= 0.0f || ambient >= 0.0f) {
+	// The sky is the scene's: --sky, --ambient, --sky-map and --sky-rotation change the scene's own.
+	if (sky >= 0.0f || ambient >= 0.0f || !sky_map.empty() || sky_rotation > -360.0f) {
 		raytrail::scene::Environment env = raytrail::scene::environment(raytrail::get_registry());
 		if (sky >= 0.0f) env.intensity = sky;
 		if (ambient >= 0.0f) env.ambient = ambient;
+		if (!sky_map.empty()) env.map = sky_map == "none" ? std::string() : sky_map;
+		if (sky_rotation > -360.0f) env.rotation = sky_rotation;
 		raytrail::scene::set_environment(raytrail::get_registry(), env);
 	}
 

@@ -17,6 +17,7 @@
 #include "raytrail/core/file_system.hpp"
 #include "raytrail/core/logger.hpp"
 #include "raytrail/render/bvh.hpp" // a model's bounds, cached with its BVH
+#include "raytrail/render/environment_map.hpp"
 #include "raytrail/scene/environment.hpp"
 #include <raytrail/ecs/ecs.hpp>
 
@@ -71,8 +72,20 @@ namespace raytrail::render {
 	struct SkyLocs {
 		int cam_fwd = -1, cam_right = -1, cam_up = -1, fov_scale = -1, aspect = -1;
 		int horizon = -1, zenith = -1, intensity = -1, exposure = -1;
+		int map = -1, has_map = -1, map_turn = -1;
 	};
 	static SkyLocs s_SkyLoc;
+	// The sky's map for the pass: the one the environment last named (read once,
+	// tried once if it can't be), shared with the path tracer, and its texture.
+	static std::string s_SkyMapPath;
+	static std::shared_ptr<const EnvironmentMap> s_SkyMap;
+	static unsigned int s_SkyMapTexture = 0;
+	static void release_sky_map() {
+		if (s_SkyMapTexture != 0) rlUnloadTexture(s_SkyMapTexture);
+		s_SkyMapTexture = 0;
+		s_SkyMap.reset();
+		s_SkyMapPath.clear();
+	}
 
 	inline static ::Color to_ray(raytrail::Color c) { return ::Color{ c.r, c.g, c.b, c.a }; }
 
@@ -449,6 +462,9 @@ namespace raytrail::render {
 			s_SkyLoc.zenith = GetShaderLocation(s_SkyShader, "sky_zenith");
 			s_SkyLoc.intensity = GetShaderLocation(s_SkyShader, "sky_intensity");
 			s_SkyLoc.exposure = GetShaderLocation(s_SkyShader, "exposure");
+			s_SkyLoc.map = GetShaderLocation(s_SkyShader, "sky_map");
+			s_SkyLoc.has_map = GetShaderLocation(s_SkyShader, "has_map");
+			s_SkyLoc.map_turn = GetShaderLocation(s_SkyShader, "map_turn");
 		} else {
 			raytrail::logger::error("The sky's shader (sky.vs/.fs) didn't build: the views show no sky");
 		}
@@ -472,6 +488,7 @@ namespace raytrail::render {
 		if (s_SkyVao != 0) rlUnloadVertexArray(s_SkyVao);
 		s_SkyVao = 0;
 		s_SkyReady = false;
+		release_sky_map();
 		if (s_ShadowMap.id != 0) {
 			rlUnloadTexture(s_ShadowMap.depth.id);
 			rlUnloadFramebuffer(s_ShadowMap.id);
@@ -503,8 +520,26 @@ namespace raytrail::render {
 		const float fov_scale = view_c.projection == CAMERA_ORTHOGRAPHIC ? 0.0f : std::tan(view_c.fov * 0.5f * DEG2RAD);
 		const float aspect = static_cast<float>(std::max(1, rlGetFramebufferWidth())) / static_cast<float>(std::max(1, rlGetFramebufferHeight()));
 
+		// The map the environment names: read (or taken from the path tracer,
+		// which shares it) and made a texture when the name changes.
+		if (env.map != s_SkyMapPath) {
+			release_sky_map();
+			s_SkyMapPath = env.map;
+			if (!env.map.empty()) s_SkyMap = load_environment_map(env.map);
+			if (s_SkyMap) s_SkyMapTexture = create_environment_texture(*s_SkyMap);
+		}
+		const int has_map = s_SkyMapTexture != 0 ? 1 : 0;
+		const float map_turn = env.rotation / 360.0f;
+		const int map_unit = 1; // (unit 0 is rlgl's batch's)
+
 		rlDisableDepthTest(); // (as it is outside BeginMode3D): the sky writes no depth
 		rlEnableShader(s_SkyShader.id);
+		rlActiveTextureSlot(map_unit);
+		rlEnableTexture(has_map ? s_SkyMapTexture : rlGetTextureIdDefault());
+		rlActiveTextureSlot(0);
+		rlSetUniform(s_SkyLoc.map, &map_unit, RL_SHADER_UNIFORM_INT, 1);
+		rlSetUniform(s_SkyLoc.has_map, &has_map, RL_SHADER_UNIFORM_INT, 1);
+		rlSetUniform(s_SkyLoc.map_turn, &map_turn, RL_SHADER_UNIFORM_FLOAT, 1);
 		rlSetUniform(s_SkyLoc.cam_fwd, &fwd, RL_SHADER_UNIFORM_VEC3, 1);
 		rlSetUniform(s_SkyLoc.cam_right, &right, RL_SHADER_UNIFORM_VEC3, 1);
 		rlSetUniform(s_SkyLoc.cam_up, &up, RL_SHADER_UNIFORM_VEC3, 1);
@@ -519,6 +554,9 @@ namespace raytrail::render {
 			rlDisableVertexArray();
 		}
 		rlDisableShader();
+		rlActiveTextureSlot(map_unit);
+		rlDisableTexture();
+		rlActiveTextureSlot(0);
 	}
 
 	void make_opaque(int width, int height) {

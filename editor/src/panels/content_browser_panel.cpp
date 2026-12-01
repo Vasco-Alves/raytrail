@@ -52,7 +52,10 @@ namespace editor {
 			if (ext == ".glb" || ext == ".obj")
 				return { ICON_FA_CUBES, model_col, tr("3D model"), tr("Drag into the viewport, or double-click, to add it") };
 			if (ext == ".gltf") return { ICON_FA_CUBES, model_col, tr("3D model"), tr("The editor takes .glb and .obj: export it as .glb") };
-			if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".hdr")
+			if (ext == ".hdr")
+				return { ICON_FA_CLOUD_SUN, ImVec4(0.98f, 0.75f, 0.36f, 1.0f), tr("HDR sky"),
+					tr("Make it the sky in Raytracer Settings > Environment > Sky, or drag it there") };
+			if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga")
 				return { ICON_FA_FILE_IMAGE, ImVec4(0.92f, 0.47f, 0.72f, 1.0f), tr("Image"), "" };
 			if (ext == ".wav" || ext == ".ogg" || ext == ".mp3")
 				return { ICON_FA_FILE_AUDIO, ImVec4(0.36f, 0.78f, 0.76f, 1.0f), tr("Sound"), tr("Double-click to preview; drag onto an Audio Source") };

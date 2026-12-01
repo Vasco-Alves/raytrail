@@ -394,6 +394,17 @@ namespace editor {
 		// Environment began to change it: the undo step's state before.
 		raytrail::scene::Environment m_EnvironmentBeforeEdit;
 
+		// A sky with an HDR map renders on the GPU with builds of the kernel of its
+		// own, compiled the first time one is needed, with the window frozen for
+		// seconds. Before the tracer renders with one not compiled yet (`view`,
+		// `techniques`, `compare`, as it will render), a toast says so, and the
+		// tracer holds for a few frames, so that the toast is on screen first.
+		// True while it holds.
+		bool hold_for_sky_build(raytrail::systems::DebugView view, const raytrail::systems::RaytracerSystem::Techniques& techniques,
+			raytrail::systems::RaytracerSystem::Compare compare);
+		int m_SkyBuildFrames = 0;
+		std::string m_SkyBuildAnnounced; // the map the toast was for: said once per map
+
 		// --- Learn mode ---
 		LearnPanel m_LearnPanel;
 		// What Learn changes, to put back when it is left: the tracer's settings,

@@ -51,6 +51,10 @@ else()
     set(OPENGL_VERSION "4.3" CACHE STRING "OpenGL version (4.3 required for compute shaders)" FORCE)
 endif()
 add_subdirectory(vendor/raylib)
+# Radiance .hdr images, which raylib's config.h leaves out: the scene's sky can be
+# an HDR map (scene/environment.hpp). stb_image, already built into raylib for PNG,
+# reads them as floats.
+target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_HDR=1)
 
 # nlohmann_json
 set(JSON_BuildTests OFF CACHE INTERNAL "")

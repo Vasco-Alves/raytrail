@@ -72,6 +72,8 @@ namespace raytrail::scene {
 		nlohmann::ordered_json j;
 		j["horizon"] = vec3(env.horizon);
 		j["zenith"] = vec3(env.zenith);
+		j["map"] = env.map;
+		j["rotation"] = env.rotation;
 		j["intensity"] = env.intensity;
 		j["ambient"] = env.ambient;
 		return j;
@@ -82,6 +84,8 @@ namespace raytrail::scene {
 		if (!j.is_object()) return env;
 		env.horizon = read_vec3(j, "horizon", env.horizon);
 		env.zenith = read_vec3(j, "zenith", env.zenith);
+		if (const auto it = j.find("map"); it != j.end() && it->is_string()) env.map = it->get<std::string>();
+		env.rotation = read_float(j, "rotation", env.rotation);
 		env.intensity = read_float(j, "intensity", env.intensity);
 		env.ambient = read_float(j, "ambient", env.ambient);
 		return env;

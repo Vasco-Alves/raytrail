@@ -51,6 +51,8 @@ namespace editor::ui {
 			{ "Portable File Dialogs", "https://github.com/samhocevar/portable-file-dialogs", "", "WTFPL", N_("the system's file dialogs") },
 			{ "Roboto", "https://fonts.google.com/specimen/Roboto", "", "Apache 2.0", N_("the interface's font") },
 			{ "Font Awesome", "https://fontawesome.com", "6", "SIL OFL 1.1", N_("the icons") },
+			{ "Kloofendal 48d (Poly Haven)", "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky", "1K", "CC0",
+				N_("the demo's HDR sky, by Greg Zaal and Jarod Guest") },
 		};
 
 		struct Link {

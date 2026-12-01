@@ -3,9 +3,9 @@ Third-party notices
 
 Raytrail is (c) 2025-2026 Vasco Alves, released under the MIT License (see
 LICENSE). The editor (Raytrail.exe) and the game runtime are built with the
-libraries below, and ship with the fonts and the model below. Each keeps its
-own license; this file gives each one's copyright notice and the full text of
-its license. Help > About Raytrail lists them too, with links.
+libraries below, and ship with the fonts, the model and the sky map below.
+Each keeps its own license; this file gives each one's copyright notice and the
+full text of its license. Help > About Raytrail lists them too, with links.
 
   1. MIT License
   2. zlib License
@@ -13,6 +13,7 @@ its license. Help > About Raytrail lists them too, with links.
   4. Public domain, or no conditions
   5. Fonts: Apache License 2.0, SIL Open Font License 1.1
   6. The demo's dragon
+  7. The demo's sky
 
 1. MIT License
 --------------
@@ -484,3 +485,15 @@ published images made with it credit the Stanford Computer Graphics
 Laboratory, but it may not be used commercially or appear in a product for
 sale without Stanford's permission. Replace it before shipping a commercial
 game.
+
+7. The demo's sky
+-----------------
+
+The demo's HDR sky map
+(assets/demo/environments/kloofendal_48d_partly_cloudy_puresky_1k.hdr, copied
+into every new project) is "Kloofendal 48d Partly Cloudy (Pure Sky)", at 1K,
+by Greg Zaal (original) and Jarod Guest (sky edits), from Poly Haven
+(https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky). Poly Haven
+releases its assets under CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/), in the public domain:
+there are no conditions, and it is credited here with thanks.

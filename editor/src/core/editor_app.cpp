@@ -18,6 +18,7 @@
 #include <cmath>
 #include <ctime>
 #include <cstdio>
+#include <cstring>
 
 #include <raytrail/core/engine.hpp>
 #include <raytrail/core/vfs.hpp>
@@ -91,6 +92,26 @@ namespace editor {
 				const ::Color c = (e == active) ? ::Color{ 187, 163, 255, 255 } : ::Color{ 139, 92, 246, 255 };
 				draw_box_corners(lo, hi, m, c);
 			}
+		}
+
+		bool is_hdr(const std::filesystem::path& path) {
+			std::string ext = path.extension().string();
+			std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return ext == ".hdr";
+		}
+
+		// The HDR maps the sky can be: every .hdr in the project's assets, as the
+		// scene names them (game://...), in order.
+		std::vector<std::string> project_sky_maps(const std::filesystem::path& project) {
+			std::vector<std::string> maps;
+			std::error_code ec;
+			const std::filesystem::path assets = project / "assets";
+			for (std::filesystem::recursive_directory_iterator it(assets, ec), end; !ec && it != end; it.increment(ec)) {
+				if (!it->is_regular_file(ec) || !is_hdr(it->path())) continue;
+				maps.push_back("game://" + std::filesystem::relative(it->path(), assets, ec).generic_string());
+			}
+			std::sort(maps.begin(), maps.end());
+			return maps;
 		}
 
 	} // namespace
@@ -434,7 +455,8 @@ namespace editor {
 				m_Raytracer.compare = m_PendingCompare;
 				m_Raytracer.reset_accumulation();
 			}
-			m_Raytracer.on_update(raytrail::get_registry(), m_EditorCamera, m_EditorCameraTransform);
+			if (!hold_for_sky_build(m_Raytracer.debug_view, m_Raytracer.techniques, m_Raytracer.compare))
+				m_Raytracer.on_update(raytrail::get_registry(), m_EditorCamera, m_EditorCameraTransform);
 		}
 		update_render_pacing();
 
@@ -452,7 +474,9 @@ namespace editor {
 					break;
 				}
 			}
-			m_Raytracer.render_realtime_frame(reg, *view_c, *view_t);
+			// (A game renders its image, every technique as it comes: see render_realtime_frame.)
+			if (!hold_for_sky_build(raytrail::systems::DebugView::Image, {}, raytrail::systems::RaytracerSystem::Compare::None))
+				m_Raytracer.render_realtime_frame(reg, *view_c, *view_t);
 		}
 
 		poll_shortcuts();
@@ -2408,6 +2432,19 @@ namespace editor {
 		m_Raytracer.reset_accumulation();
 	}
 
+	bool EditorApp::hold_for_sky_build(raytrail::systems::DebugView view,
+		const raytrail::systems::RaytracerSystem::Techniques& techniques, raytrail::systems::RaytracerSystem::Compare compare) {
+		if (m_SkyBuildFrames > 0) return --m_SkyBuildFrames > 0;
+		const std::string& map = raytrail::scene::environment(raytrail::get_registry()).map;
+		if (map.empty() || map == m_SkyBuildAnnounced || m_Raytracer.current_backend != raytrail::systems::RenderBackend::GPU ||
+			!m_Raytracer.gpu_ready() || m_Raytracer.gpu_builds_ready(view, techniques, compare, true))
+			return false;
+		m_SkyBuildAnnounced = map;
+		ui::toast(ui::ToastKind::Info, tr("Compiling the GPU shader for HDR skies: the first time can take a few seconds."));
+		m_SkyBuildFrames = 3;
+		return true;
+	}
+
 	void EditorApp::draw_raytracer_settings() {
 		using namespace ui;
 		ImGui::Begin(window_title("Raytracer Settings"));
@@ -2714,18 +2751,73 @@ namespace editor {
 					m_CommandHistory.AddCommand(std::make_unique<ModifyComponentCommand<Environment>>(
 						raytrail::scene::environment_entity(reg), m_EnvironmentBeforeEdit, env));
 			};
+			// A change at once (a map chosen): one undo step.
+			const auto commit = [&](const Environment& after) {
+				if (after == before) return;
+				m_CommandHistory.AddCommand(std::make_unique<ModifyComponentCommand<Environment>>(
+					raytrail::scene::environment_entity(reg), before, after));
+			};
 			if (begin_properties("##EnvironmentProps")) {
+				// The sky: the gradient, or an HDR map from the project's assets.
+				property(tr("Sky"), tr("A gradient from the horizon to the zenith, or an HDR map: a Radiance .hdr image of the\n"
+					"whole sky around, from the project's assets (or dropped here from the Content Browser).\n"
+					"It's the background, what mirrors and glass show, and light from every side."));
+				const std::string current = env.map.empty() ? std::string(tr("Gradient")) : std::filesystem::path(env.map).filename().string();
+				if (ImGui::BeginCombo("##SkyMap", current.c_str())) {
+					if (ImGui::Selectable(tr("Gradient"), env.map.empty())) {
+						Environment after = env;
+						after.map.clear();
+						commit(after);
+					}
+					// (Listed while the list is open: a .hdr just added shows up.)
+					const std::vector<std::string> maps = project_sky_maps(m_ProjectPath);
+					for (const std::string& map : maps) {
+						if (!ImGui::Selectable(map.substr(std::strlen("game://")).c_str(), env.map == map)) continue;
+						Environment after = env;
+						after.map = map;
+						commit(after);
+					}
+					if (maps.empty()) ImGui::TextDisabled("%s", tr("No .hdr images in the project's assets yet"));
+					ImGui::EndCombo();
+				}
+				if (!env.map.empty()) tooltip(env.map.c_str());
+				if (ImGui::BeginDragDropTarget()) {
+					if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
+						const std::string dropped = static_cast<const char*>(payload->Data);
+						if (is_hdr(dropped)) {
+							Environment after = env;
+							after.map = dropped;
+							commit(after);
+						} else {
+							ui::toast(ui::ToastKind::Info, tr("The sky takes a Radiance .hdr image."));
+						}
+					}
+					ImGui::EndDragDropTarget();
+				}
+				// A map the tracer couldn't read shows the gradient (the Console says why).
+				if (!env.map.empty() && m_Raytracer.environment().map == env.map && !m_Raytracer.environment_map()) {
+					property("");
+					ImGui::PushTextWrapPos(0.0f);
+					ImGui::TextColored(col::warning, "%s", tr("This map can't be read: the gradient shows instead."));
+					ImGui::PopTextWrapPos();
+				}
+				if (!env.map.empty()) {
+					property(tr("Rotation"), tr("Turns the map about the vertical, against the clock seen from above:\n"
+						"its sun, and every reflection of it, come round with it."));
+					track(ImGui::SliderFloat("##SkyRotation", &env.rotation, 0.0f, 360.0f, "%.0f\xC2\xB0"));
+				} else {
+					// Sky gradient: also the background for rays that escape the scene.
+					property(tr("Sky Horizon"));
+					track(ImGui::ColorEdit3("##SkyHorizon", &env.horizon.x));
+					property(tr("Sky Zenith"));
+					track(ImGui::ColorEdit3("##SkyZenith", &env.zenith.x));
+				}
+				property(tr("Sky Intensity"), tr("Sky brightness; it also lights the scene. 0 = black background."));
+				track(ImGui::SliderFloat("##SkyIntensity", &env.intensity, 0.0f, 2.0f, "%.2f"));
 				// Ambient fill: the occlusion-free brightness floor. 0 = true black
 				// where no direct or indirect light reaches.
 				property(tr("Ambient Fill"), tr("Brightness floor where no light reaches. 0 = true black."));
 				track(ImGui::SliderFloat("##AmbientFill", &env.ambient, 0.0f, 1.0f, "%.3f"));
-				// Sky gradient: also the background for rays that escape the scene.
-				property(tr("Sky Horizon"));
-				track(ImGui::ColorEdit3("##SkyHorizon", &env.horizon.x));
-				property(tr("Sky Zenith"));
-				track(ImGui::ColorEdit3("##SkyZenith", &env.zenith.x));
-				property(tr("Sky Intensity"), tr("Sky brightness; it also lights the scene. 0 = black background."));
-				track(ImGui::SliderFloat("##SkyIntensity", &env.intensity, 0.0f, 2.0f, "%.2f"));
 				end_properties();
 			}
 			// One-click escape hatch from a black-screen / over-tweaked state.

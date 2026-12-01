@@ -81,14 +81,16 @@ namespace editor {
 		Vector3 sky_horizon{ 1.0f, 1.0f, 1.0f };
 		Vector3 sky_zenith{ 0.5f, 0.7f, 1.0f };
 		float sky_intensity = 1.0f;
+		float sky_rotation = 0.0f; // degrees, the map's turn (a sky turning over time; any number of turns)
 	};
 
-	// The key's sky, with the rest of `env` as it is.
+	// The key's sky, with the rest of `env` as it is (its map, if it has one).
 	inline raytrail::scene::Environment keyed_environment(const EnvironmentKeyframe& k, raytrail::scene::Environment env) {
 		env.ambient = k.ambient_strength;
 		env.horizon = k.sky_horizon;
 		env.zenith = k.sky_zenith;
 		env.intensity = k.sky_intensity;
+		env.rotation = k.sky_rotation;
 		return env;
 	}
 
@@ -344,6 +346,7 @@ namespace editor {
 			out.sky_horizon = lerp3(a.sky_horizon, b.sky_horizon, u);
 			out.sky_zenith = lerp3(a.sky_zenith, b.sky_zenith, u);
 			out.sky_intensity = std::lerp(a.sky_intensity, b.sky_intensity, u);
+			out.sky_rotation = std::lerp(a.sky_rotation, b.sky_rotation, u);
 			return out;
 		}
 
@@ -403,7 +406,8 @@ namespace editor {
 					{"ambient", k.ambient_strength},
 					{"hx", k.sky_horizon.x}, {"hy", k.sky_horizon.y}, {"hz", k.sky_horizon.z},
 					{"zx", k.sky_zenith.x},  {"zy", k.sky_zenith.y},  {"zz", k.sky_zenith.z},
-					{"intensity", k.sky_intensity}
+					{"intensity", k.sky_intensity},
+					{"rotation", k.sky_rotation}
 					});
 			}
 
@@ -537,6 +541,7 @@ namespace editor {
 					k.sky_horizon = { e.value("hx", 1.0f), e.value("hy", 1.0f), e.value("hz", 1.0f) };
 					k.sky_zenith = { e.value("zx", 0.5f), e.value("zy", 0.7f), e.value("zz", 1.0f) };
 					k.sky_intensity = e.value("intensity", 1.0f);
+					k.sky_rotation = e.value("rotation", 0.0f);
 					env_keys.push_back(k);
 				}
 				sort_env_keys();

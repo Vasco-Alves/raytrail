@@ -19,33 +19,45 @@
 
 #include <raytrail/ecs/ecs_fwd.hpp>
 
+#include <string>
+
 namespace raytrail::scene {
 
 	struct Environment {
-		// The sky: a gradient from the horizon (and everything below it) up to
-		// the zenith, in linear colour, times the intensity (0: a black sky,
-		// which lights nothing).
+		// The sky, one of two:
+		// - a gradient from the horizon (and everything below it) up to the
+		//   zenith, in linear colour;
+		// - or an HDR map: a Radiance .hdr image of the whole sphere around, in
+		//   the equirectangular layout (render/environment_map.hpp), turned by
+		//   `rotation` degrees about the vertical (seen from above, against the
+		//   clock). `map` is where it is ("game://environments/sky.hdr"), empty
+		//   for the gradient; a map that can't be read shows the gradient.
+		// Either times the intensity (0: a black sky, which lights nothing).
 		Vector3 horizon = { 1.0f, 1.0f, 1.0f };
 		Vector3 zenith = { 0.5f, 0.7f, 1.0f };
+		std::string map;
+		float rotation = 0.0f;
 		float intensity = 1.0f;
-		// The ambient fill: this much of the sky's light, as seen by a surface's
-		// normal, added to every surface's diffuse part whatever hides the sky
-		// from it. A floor no light reaches below, never black; 0: true black
-		// where no light reaches.
+		// The ambient fill: this much of the sky's light added to every
+		// surface's diffuse part whatever hides the sky from it (the gradient's
+		// as seen by the surface's normal, a map's average over the sphere). A
+		// floor no light reaches below, never black; 0: true black where no
+		// light reaches.
 		float ambient = 0.03f;
 
 		// Exactly the same settings (no tolerance: a change, however small, is one).
 		bool operator==(const Environment& o) const {
 			return horizon.x == o.horizon.x && horizon.y == o.horizon.y && horizon.z == o.horizon.z
 				&& zenith.x == o.zenith.x && zenith.y == o.zenith.y && zenith.z == o.zenith.z
-				&& intensity == o.intensity && ambient == o.ambient;
+				&& map == o.map && rotation == o.rotation && intensity == o.intensity && ambient == o.ambient;
 		}
 		bool operator!=(const Environment& o) const { return !(*this == o); }
 	};
 
-	// The sky's radiance along the unit direction `dir`: the gradient by
-	// height, times the intensity. The path tracer's sky (raytracer.comp's
-	// sample_sky, and the CPU's) and the rasterized views' (sky.fs).
+	// The gradient's radiance along the unit direction `dir`: the horizon's
+	// colour fading into the zenith's by height, times the intensity. The path
+	// tracer's sky without a map (raytracer.comp's sample_sky, and the CPU's)
+	// and the rasterized views' (sky.fs).
 	Vector3 sky_radiance(const Environment& env, const Vector3& dir);
 
 	// The scene's environment, or the default one when it has none.

@@ -159,6 +159,9 @@ namespace raytrail::systems {
 		l.sky_horizon = loc("sky_horizon");
 		l.sky_zenith = loc("sky_zenith");
 		l.sky_intensity = loc("sky_intensity");
+		l.env_map = loc("env_map");
+		l.env_turn = loc("env_turn");
+		l.env_average = loc("env_average");
 		l.exposure = loc("exposure");
 		l.aperture = loc("aperture");
 		l.focus_distance = loc("focus_distance");
@@ -216,6 +219,14 @@ namespace raytrail::systems {
 
 	bool RaytracerSystem::ensure_program(DebugView view, bool bvh) {
 		if (m_ComputeShaderProgram == 0) return false;
+		// A sky with a map: the views that trace paths have builds of their own.
+		if (m_EnvMap && traces_paths(view)) {
+			DebugProgram& p = m_MapPrograms[bvh ? 0 : 1][map_program_index(view)];
+			if (p.id != 0) return true;
+			if (p.failed) return false;
+			return build_program(p, std::string("#define ENV_MAP\n") + (bvh ? "" : "#define NO_BVH\n") + view_defines(view),
+				"for a sky with a map");
+		}
 		if (bvh) return shows_light(view) || ensure_debug_program(view);
 		DebugProgram& p = no_bvh_program(view);
 		if (p.id != 0) return true;
@@ -224,6 +235,10 @@ namespace raytrail::systems {
 	}
 
 	RaytracerSystem::ProgramRef RaytracerSystem::program_for(DebugView view, bool bvh) {
+		if (m_EnvMap && traces_paths(view)) {
+			const DebugProgram& p = m_MapPrograms[bvh ? 0 : 1][map_program_index(view)];
+			return { p.id, &p.loc };
+		}
 		if (!bvh) {
 			const DebugProgram& p = no_bvh_program(view);
 			return { p.id, &p.loc };
@@ -271,6 +286,10 @@ namespace raytrail::systems {
 			rlUnloadTexture(m_SpecularLutTexture);
 			m_SpecularLutTexture = 0;
 		}
+		if (m_EnvMapTexture != 0) {
+			rlUnloadTexture(m_EnvMapTexture);
+			m_EnvMapTexture = 0;
+		}
 
 		// Zeroed so the destructor's on_stop() doesn't delete it a second time
 		// (by then the id may name another program, or the context be gone).
@@ -285,6 +304,12 @@ namespace raytrail::systems {
 		for (DebugProgram& p : m_NoBvhPrograms) {
 			if (p.id != 0) rlUnloadShaderProgram(p.id);
 			p = DebugProgram{};
+		}
+		for (auto& builds : m_MapPrograms) {
+			for (DebugProgram& p : builds) {
+				if (p.id != 0) rlUnloadShaderProgram(p.id);
+				p = DebugProgram{};
+			}
 		}
 
 		// Delete SSBOs from VRAM
@@ -352,7 +377,17 @@ namespace raytrail::systems {
 	bool RaytracerSystem::take_environment(raytrail::Registry& registry) {
 		const raytrail::scene::Environment& env = raytrail::scene::environment(registry);
 		if (env == m_Environment) return false;
+		const bool new_map = env.map != m_Environment.map;
 		m_Environment = env;
+		if (new_map) {
+			// The GPU's copy of the old one goes (made again from the new one the
+			// next time the GPU renders). Only a GPU render made one, on this thread.
+			if (m_EnvMapTexture != 0) {
+				rlUnloadTexture(m_EnvMapTexture);
+				m_EnvMapTexture = 0;
+			}
+			m_EnvMap = env.map.empty() ? nullptr : raytrail::render::load_environment_map(env.map);
+		}
 		return true;
 	}
 
@@ -807,7 +842,14 @@ namespace raytrail::systems {
 
 	Vector3 RaytracerSystem::sky_color(const Vector3& dir) const {
 		// Mirrors sample_sky() in raytracer.comp so both backends match.
+		if (m_EnvMap) return Vector3Scale(m_EnvMap->radiance(dir, m_Environment.rotation), m_Environment.intensity);
 		return raytrail::scene::sky_radiance(m_Environment, dir);
+	}
+
+	Vector3 RaytracerSystem::ambient_sky(const Vector3& normal) const {
+		// Mirrors ambient_sky() in raytracer.comp.
+		if (m_EnvMap) return Vector3Scale(m_EnvMap->average, m_Environment.intensity);
+		return sky_color(normal);
 	}
 
 	Vector3 RaytracerSystem::shadow_transmittance(const Vector3& origin, const Vector3& dir, float max_t, bool bvh) {
@@ -1277,7 +1319,7 @@ namespace raytrail::systems {
 			record ? &vertex().shadows : nullptr) : Vector3{ 0.0f, 0.0f, 0.0f };
 
 		// Ambient fill (sky-derived, art-directable) on the diffuse part.
-		Vector3 sky_amb = sky_color(p.normal);
+		Vector3 sky_amb = ambient_sky(p.normal);
 		const float ambient = m_Environment.ambient;
 		local.x += sky_amb.x * ambient * s.diffuse.x;
 		local.y += sky_amb.y * ambient * s.diffuse.y;
@@ -1697,8 +1739,13 @@ namespace raytrail::systems {
 		int refr = enable_refraction ? 1 : 0;
 		int indir = enable_indirect ? 1 : 0;
 		// The specular albedo table, on a texture unit nothing else uses (the
-		// rasterizer keeps its shadow map on 10).
+		// rasterizer keeps its shadow map on 10), and the sky's map on the next.
 		const int lut_unit = 12;
+		const int env_unit = 13;
+		// The sky's map as the GPU samples it (its builds do), made the first time it renders with it.
+		if (m_EnvMap && m_EnvMapTexture == 0) m_EnvMapTexture = raytrail::render::create_environment_texture(*m_EnvMap);
+		const float env_turn = m_Environment.rotation / 360.0f;
+		const Vector3 env_average = m_EnvMap ? m_EnvMap->average : Vector3{};
 
 		// The scene's buffers (binding numbers must match the shader; GL 4.3
 		// guarantees only 8 SSBO bindings, 0-7: the model BVHs take 0), the
@@ -1716,6 +1763,9 @@ namespace raytrail::systems {
 		rlBindImageTexture(m_AccumTextureId, 1, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, false);
 		rlActiveTextureSlot(lut_unit);
 		rlEnableTexture(m_SpecularLutTexture);
+		// (Without a map, raylib's white texel: no build that runs then samples it.)
+		rlActiveTextureSlot(env_unit);
+		rlEnableTexture(m_EnvMapTexture != 0 ? m_EnvMapTexture : rlGetTextureIdDefault());
 		rlActiveTextureSlot(0);
 
 		// A build, enabled with every uniform the frame gives it (one a build
@@ -1750,6 +1800,9 @@ namespace raytrail::systems {
 			rlSetUniform(loc.sky_horizon, &m_Environment.horizon, RL_SHADER_UNIFORM_VEC3, 1);
 			rlSetUniform(loc.sky_zenith, &m_Environment.zenith, RL_SHADER_UNIFORM_VEC3, 1);
 			rlSetUniform(loc.sky_intensity, &m_Environment.intensity, RL_SHADER_UNIFORM_FLOAT, 1);
+			rlSetUniform(loc.env_map, &env_unit, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.env_turn, &env_turn, RL_SHADER_UNIFORM_FLOAT, 1);
+			rlSetUniform(loc.env_average, &env_average, RL_SHADER_UNIFORM_VEC3, 1);
 
 			// Camera / lens uniforms (tonemap exposure + depth of field).
 			rlSetUniform(loc.exposure, &exposure, RL_SHADER_UNIFORM_FLOAT, 1);
