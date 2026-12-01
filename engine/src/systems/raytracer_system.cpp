@@ -162,6 +162,9 @@ namespace raytrail::systems {
 		l.env_map = loc("env_map");
 		l.env_turn = loc("env_turn");
 		l.env_average = loc("env_average");
+		l.env_sampling = loc("env_sampling");
+		l.env_size = loc("env_size");
+		l.env_sampled = loc("env_sampled");
 		l.exposure = loc("exposure");
 		l.aperture = loc("aperture");
 		l.focus_distance = loc("focus_distance");
@@ -290,6 +293,10 @@ namespace raytrail::systems {
 			rlUnloadTexture(m_EnvMapTexture);
 			m_EnvMapTexture = 0;
 		}
+		if (m_EnvSamplingTexture != 0) {
+			rlUnloadTexture(m_EnvSamplingTexture);
+			m_EnvSamplingTexture = 0;
+		}
 
 		// Zeroed so the destructor's on_stop() doesn't delete it a second time
 		// (by then the id may name another program, or the context be gone).
@@ -385,6 +392,10 @@ namespace raytrail::systems {
 			if (m_EnvMapTexture != 0) {
 				rlUnloadTexture(m_EnvMapTexture);
 				m_EnvMapTexture = 0;
+			}
+			if (m_EnvSamplingTexture != 0) {
+				rlUnloadTexture(m_EnvSamplingTexture);
+				m_EnvSamplingTexture = 0;
 			}
 			m_EnvMap = env.map.empty() ? nullptr : raytrail::render::load_environment_map(env.map);
 		}
@@ -960,7 +971,7 @@ namespace raytrail::systems {
 	}
 
 	Vector3 RaytracerSystem::direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, uint32_t& seed,
-		float p_spec, bool cosine, bool mis, bool bvh, std::vector<raytrail::raytracing::ShadowSample>* shadows) {
+		float p_spec, bool cosine, bool mis, bool bvh, bool sky, std::vector<raytrail::raytracing::ShadowSample>* shadows) {
 		using namespace raytrail::raytracing;
 		Vector3 direct = { 0.0f, 0.0f, 0.0f };
 		// Adds one light sample's contribution (and records it for the inspector).
@@ -979,6 +990,28 @@ namespace raytrail::systems {
 		// BRDF doesn't reflect costs no shadow ray.
 		const float light_alpha = std::max(s.alpha, SHARP_ALPHA);
 		const float emitter_alpha = s.sharp ? 0.0f : s.alpha;
+
+		// The BRDF for the light of a light a ray can also hit (an emitter, the
+		// sky's map) arriving from `l`, which its shadow ray drew with density
+		// `p_light`. With multiple importance sampling, each lobe keeps the share
+		// of this light that the power heuristic gives the shadow ray over the
+		// bounce drawing the same direction, which counts the rest when it hits
+		// the light (`share`: the part of all this light the shadow ray keeps);
+		// without, a sharp lobe leaves it to the bounce.
+		const auto hit_light_brdf = [&](const Vector3& l, float p_light, float& share) -> Vector3 {
+			share = 1.0f;
+			if (!mis) return brdf_eval(s, l, emitter_alpha);
+			const Vector3 f_all = brdf_eval(s, l, s.alpha);
+			const Vector3 f_diffuse = Vector3Scale(s.diffuse, 1.0f / PI);
+			const float w_diffuse = mis_weight(p_light, (1.0f - p_spec) * diffuse_pdf(s, l, cosine));
+			const float w_specular = mis_weight(p_light, p_spec * specular_pdf(s, l));
+			const Vector3 f = { f_diffuse.x * w_diffuse + (f_all.x - f_diffuse.x) * w_specular,
+				f_diffuse.y * w_diffuse + (f_all.y - f_diffuse.y) * w_specular,
+				f_diffuse.z * w_diffuse + (f_all.z - f_diffuse.z) * w_specular };
+			const float all = luminance(f_all);
+			share = all > 0.0f ? luminance(f) / all : 1.0f;
+			return f;
+		};
 
 		// The lights come from the same flattened lists the GPU reads (world
 		// position, linear colour, direction toward the light), built with the
@@ -1071,22 +1104,8 @@ namespace raytrail::systems {
 			Vector3 ldir = enable_soft_shadows ? sample_cone(ldir_c, cos_max, seed) : ldir_c;
 			float   ndotl = std::max(0.0f, Vector3DotProduct(s.n, ldir));
 			if (ndotl <= 0.0f) continue;
-			Vector3 f;
 			float share = 1.0f;
-			if (mis) {
-				const float p_light = 1.0f / omega;
-				const Vector3 f_all = brdf_eval(s, ldir, s.alpha);
-				const Vector3 f_diffuse = Vector3Scale(s.diffuse, 1.0f / PI);
-				const float w_diffuse = mis_weight(p_light, (1.0f - p_spec) * diffuse_pdf(s, ldir, cosine));
-				const float w_specular = mis_weight(p_light, p_spec * specular_pdf(s, ldir));
-				f = { f_diffuse.x * w_diffuse + (f_all.x - f_diffuse.x) * w_specular,
-					f_diffuse.y * w_diffuse + (f_all.y - f_diffuse.y) * w_specular,
-					f_diffuse.z * w_diffuse + (f_all.z - f_diffuse.z) * w_specular };
-				const float all = luminance(f_all);
-				share = all > 0.0f ? luminance(f) / all : 1.0f;
-			} else {
-				f = brdf_eval(s, ldir, emitter_alpha);
-			}
+			const Vector3 f = hit_light_brdf(ldir, 1.0f / omega, share);
 			if (f.x + f.y + f.z <= 0.0f) continue;
 
 			// The emitter lies inside its bounding sphere, so it is reached before
@@ -1099,6 +1118,31 @@ namespace raytrail::systems {
 			add(ShadowSample::Light::Emitter, light_index, ldir, reach, dist + em.radius, vis,
 				{ vis.x * em.emission.x * f.x * w, vis.y * em.emission.y * f.y * w, vis.z * em.emission.z * f.z * w }, share);
 		}
+
+		// ---- The sky's map: a shadow ray toward a direction drawn by its light ----
+		// Where its light is (a sun) far more often than where it isn't
+		// (EnvironmentMap::sample), far away as a directional light: anything
+		// opaque on the way hides it, glass tints it. Its light is shared with the
+		// bounce that leaves the scene as an emitter's is, by the map's density
+		// for that direction. Last, after the emitters, as the GPU takes it (one more
+		// of raytracer.comp's emitters: the same random numbers in the same order).
+		if (sky) {
+			Vector3 ldir{};
+			float p_light = 0.0f;
+			if (m_EnvMap->sample(seed, m_Environment.rotation, ldir, p_light)) {
+				const float ndotl = Vector3DotProduct(s.n, ldir);
+				float share = 1.0f;
+				const Vector3 f = ndotl > 0.0f ? hit_light_brdf(ldir, p_light, share) : Vector3{};
+				if (f.x + f.y + f.z > 0.0f) {
+					const Vector3 vis = shadow_transmittance(shadow_origin, ldir, FLT_MAX, bvh);
+					const Vector3 sky_light = sky_color(ldir);
+					const float w = ndotl / p_light;
+					add(ShadowSample::Light::Environment, 0, ldir, FLT_MAX, FLT_MAX, vis,
+						{ vis.x * sky_light.x * f.x * w, vis.y * sky_light.y * f.y * w, vis.z * sky_light.z * f.z * w }, share);
+				}
+			}
+		}
+
 		return direct;
 	}
 
@@ -1169,10 +1213,23 @@ namespace raytrail::systems {
 			: m_BVH.traverse_all(ray.origin, ray.direction, FLT_MAX);
 
 		if (!hit) {
-			const Vector3 sky = sky_color(ray.direction);
+			// A sky whose map the previous vertex's light sampling drew a shadow ray
+			// from (bounce_pdf as for an emitter): that ray took all of this light
+			// (bounce_pdf < 0) or, with multiple importance sampling, a share, and
+			// this ray counts the rest, by its density against the map's. The
+			// gradient isn't sampled: a ray that finds it counts it all.
+			float share = 1.0f;
+			if (tech.nee && sky_sampled()) {
+				if (bounce_pdf < 0.0f) share = 0.0f;
+				else if (bounce_pdf > 0.0f)
+					share = mis_weight(bounce_pdf, m_EnvMap->pdf(Vector3Normalize(ray.direction), m_Environment.rotation));
+			}
+			const Vector3 sky = Vector3Scale(sky_color(ray.direction), share);
 			if (record) {
 				vertex().hit = PathVertex::Hit::Sky;
 				vertex().emitted = sky;
+				vertex().counted = share > 0.0f;
+				vertex().mis = share;
 			}
 			return Vector3Scale(sky, shown);
 		}
@@ -1315,7 +1372,7 @@ namespace raytrail::systems {
 		// centre) and the bounce from the BRDF (GI: not the Lite mirror).
 		const float p_spec = enable_reflections ? s.p_spec : 0.0f;
 		const bool mis = tech.nee && tech.mis && enable_indirect && enable_soft_shadows;
-		Vector3 local = tech.nee ? direct_light(s, shadow_origin, seed, p_spec, tech.cosine, mis, tech.bvh,
+		Vector3 local = tech.nee ? direct_light(s, shadow_origin, seed, p_spec, tech.cosine, mis, tech.bvh, sky_sampled(),
 			record ? &vertex().shadows : nullptr) : Vector3{ 0.0f, 0.0f, 0.0f };
 
 		// Ambient fill (sky-derived, art-directable) on the diffuse part.
@@ -1742,10 +1799,17 @@ namespace raytrail::systems {
 		// rasterizer keeps its shadow map on 10), and the sky's map on the next.
 		const int lut_unit = 12;
 		const int env_unit = 13;
-		// The sky's map as the GPU samples it (its builds do), made the first time it renders with it.
+		// The sky's map as the GPU samples it (its builds do), and its importance
+		// sampling, made the first time it renders with them; next event
+		// estimation samples the map when it has both (and light: sky_sampled).
+		const int sampling_unit = 14;
 		if (m_EnvMap && m_EnvMapTexture == 0) m_EnvMapTexture = raytrail::render::create_environment_texture(*m_EnvMap);
+		if (m_EnvMap && m_EnvSamplingTexture == 0 && m_EnvMap->can_sample())
+			m_EnvSamplingTexture = raytrail::render::create_environment_sampling_texture(*m_EnvMap);
 		const float env_turn = m_Environment.rotation / 360.0f;
 		const Vector3 env_average = m_EnvMap ? m_EnvMap->average : Vector3{};
+		const int env_size[2] = { m_EnvMap ? m_EnvMap->width : 1, m_EnvMap ? m_EnvMap->height : 1 };
+		const int env_sampled = sky_sampled() && m_EnvSamplingTexture != 0 ? 1 : 0;
 
 		// The scene's buffers (binding numbers must match the shader; GL 4.3
 		// guarantees only 8 SSBO bindings, 0-7: the model BVHs take 0), the
@@ -1766,6 +1830,8 @@ namespace raytrail::systems {
 		// (Without a map, raylib's white texel: no build that runs then samples it.)
 		rlActiveTextureSlot(env_unit);
 		rlEnableTexture(m_EnvMapTexture != 0 ? m_EnvMapTexture : rlGetTextureIdDefault());
+		rlActiveTextureSlot(sampling_unit);
+		rlEnableTexture(m_EnvSamplingTexture != 0 ? m_EnvSamplingTexture : rlGetTextureIdDefault());
 		rlActiveTextureSlot(0);
 
 		// A build, enabled with every uniform the frame gives it (one a build
@@ -1803,6 +1869,9 @@ namespace raytrail::systems {
 			rlSetUniform(loc.env_map, &env_unit, RL_SHADER_UNIFORM_INT, 1);
 			rlSetUniform(loc.env_turn, &env_turn, RL_SHADER_UNIFORM_FLOAT, 1);
 			rlSetUniform(loc.env_average, &env_average, RL_SHADER_UNIFORM_VEC3, 1);
+			rlSetUniform(loc.env_sampling, &sampling_unit, RL_SHADER_UNIFORM_INT, 1);
+			rlSetUniform(loc.env_size, env_size, RL_SHADER_UNIFORM_IVEC2, 1);
+			rlSetUniform(loc.env_sampled, &env_sampled, RL_SHADER_UNIFORM_INT, 1);
 
 			// Camera / lens uniforms (tonemap exposure + depth of field).
 			rlSetUniform(loc.exposure, &exposure, RL_SHADER_UNIFORM_FLOAT, 1);

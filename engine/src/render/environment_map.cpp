@@ -2,6 +2,7 @@
 
 #include "raytrail/core/file_system.hpp"
 #include "raytrail/core/logger.hpp"
+#include "raytrail/render/raytracing_math.hpp"
 
 #include <rlgl.h>
 
@@ -15,11 +16,47 @@ namespace raytrail::render {
 
 	namespace {
 
-		// Wider than this is refused: a 16K map would take gigabytes, on the CPU
-		// and again on the GPU, for a sky no view resolves.
-		constexpr int kMaxWidth = 8192;
+		// Wider or taller than this is refused: an 8K map would take gigabytes, on
+		// the CPU and again on the GPU, for a sky no view resolves. And the GPU
+		// reads an alias (a texel's index) from a 32-bit float, exact up to 2^24.
+		constexpr int kMaxSize = 4096;
 
-		// Fills in what a map's texels give: its average over the sphere.
+		// Vose's alias table for drawing texel i with chance weights[i] / total.
+		// Each texel's share, scaled so that they average 1, is split between
+		// itself (its chance to keep) and one texel with more than its share
+		// (its alias), until every texel's column holds exactly 1.
+		void build_alias(EnvironmentMap& map, const std::vector<double>& weights, double total) {
+			const size_t n = weights.size();
+			map.alias_keep.assign(n, 1.0f);
+			map.alias.resize(n);
+			map.texel_chance.resize(n);
+			std::vector<double> scaled(n);
+			std::vector<uint32_t> small, large;
+			small.reserve(n);
+			large.reserve(n);
+			for (size_t i = 0; i < n; ++i) {
+				map.texel_chance[i] = static_cast<float>(weights[i] / total);
+				map.alias[i] = static_cast<uint32_t>(i);
+				scaled[i] = weights[i] * static_cast<double>(n) / total;
+				(scaled[i] < 1.0 ? small : large).push_back(static_cast<uint32_t>(i));
+			}
+			while (!small.empty() && !large.empty()) {
+				const uint32_t lo = small.back();
+				small.pop_back();
+				const uint32_t hi = large.back();
+				large.pop_back();
+				map.alias_keep[lo] = static_cast<float>(scaled[lo]);
+				map.alias[lo] = hi;
+				scaled[hi] = (scaled[hi] + scaled[lo]) - 1.0;
+				(scaled[hi] < 1.0 ? small : large).push_back(hi);
+			}
+			// What rounding leaves over keeps itself.
+			for (const uint32_t i : large) map.alias_keep[i] = 1.0f;
+			for (const uint32_t i : small) map.alias_keep[i] = 1.0f;
+		}
+
+		// Fills in what a map's texels give: its average over the sphere, and
+		// its importance sampling.
 		void finish(EnvironmentMap& map) {
 			double sum[3] = { 0.0, 0.0, 0.0 };
 			double weights = 0.0;
@@ -36,6 +73,31 @@ namespace raytrail::render {
 			}
 			if (weights > 0.0)
 				map.average = { static_cast<float>(sum[0] / weights), static_cast<float>(sum[1] / weights), static_cast<float>(sum[2] / weights) };
+
+			// Each texel's weight: its luminance times the solid angle it covers, by
+			// sin(polar) at its centre.
+			const int w = map.width, h = map.height;
+			std::vector<double> chance(map.texels.size());
+			double total = 0.0;
+			for (int y = 0; y < h; ++y) {
+				const double s = std::sin((y + 0.5) * PI / h);
+				for (int x = 0; x < w; ++x) {
+					const double weight = raytrail::raytracing::luminance(map.texel(x, y)) * s;
+					chance[static_cast<size_t>(y) * w + x] = weight;
+					total += weight;
+				}
+			}
+			map.alias_keep.clear();
+			map.alias.clear();
+			map.texel_chance.clear();
+			if (total > 0.0 && std::isfinite(total)) build_alias(map, chance, total);
+		}
+
+		// An offset along one axis from a texel's centre, in texels, from -1 to 1,
+		// drawn from the tent its bilinear lookup spreads the texel's light over
+		// (the inverse of the tent's cumulative distribution, from one uniform r).
+		float tent(float r) {
+			return r < 0.5f ? std::sqrt(2.0f * r) - 1.0f : 1.0f - std::sqrt(2.0f * (1.0f - r));
 		}
 
 		// A texel as the tracer can use it: finite, not negative, and short of
@@ -87,6 +149,58 @@ namespace raytrail::render {
 		};
 	}
 
+	int EnvironmentMap::texel_index(const Vector3& dir, float rotation_degrees) const {
+		const Vector2 st = uv(dir, rotation_degrees);
+		const int x = std::clamp(static_cast<int>((st.x - std::floor(st.x)) * static_cast<float>(width)), 0, width - 1);
+		const int y = std::clamp(static_cast<int>(st.y * static_cast<float>(height)), 0, height - 1);
+		return y * width + x;
+	}
+
+	float EnvironmentMap::chance_at(float u, float v) const {
+		if (texel_chance.empty()) return 0.0f;
+		// As radiance() blends the texels (the same four, the same weights).
+		const float x = u * static_cast<float>(width) - 0.5f;
+		const float y = v * static_cast<float>(height) - 0.5f;
+		const float fx0 = std::floor(x), fy0 = std::floor(y);
+		const float fx = x - fx0, fy = y - fy0;
+		const long long ix = static_cast<long long>(fx0);
+		const int x0 = static_cast<int>(((ix % width) + width) % width);
+		const int x1 = (x0 + 1) % width;
+		const int y0 = std::clamp(static_cast<int>(fy0), 0, height - 1);
+		const int y1 = std::clamp(static_cast<int>(fy0) + 1, 0, height - 1);
+		const auto at = [&](int tx, int ty) { return texel_chance[static_cast<size_t>(ty) * width + tx]; };
+		const float top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * fx;
+		const float bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * fx;
+		return top + (bottom - top) * fy;
+	}
+
+	bool EnvironmentMap::sample(uint32_t& seed, float rotation_degrees, Vector3& dir, float& pdf) const {
+		if (!can_sample()) return false;
+		// The texel, as raytracer.comp's sample_env draws it (the same random numbers in the same order).
+		const uint32_t n = static_cast<uint32_t>(alias.size());
+		uint32_t i = raytrail::raytracing::pcg_hash(seed) % n;
+		if (raytrail::raytracing::random_float(seed) >= alias_keep[i]) i = alias[i];
+		// A point under its tent: its centre, moved along each axis by an offset
+		// drawn from the tent (wrapping across; folded back at a pole, where the
+		// lookup clamps, so the density there is the clamped blend too).
+		const float u = (static_cast<float>(i % width) + 0.5f + tent(raytrail::raytracing::random_float(seed))) / static_cast<float>(width);
+		float v = (static_cast<float>(i / width) + 0.5f + tent(raytrail::raytracing::random_float(seed))) / static_cast<float>(height);
+		if (v < 0.0f) v = -v;
+		else if (v > 1.0f) v = 2.0f - v;
+		const float s = std::sin(v * PI);
+		pdf = s > 0.0f ? chance_at(u, v) * static_cast<float>(n) / (2.0f * PI * PI * s) : 0.0f;
+		dir = direction(u, v, rotation_degrees);
+		return pdf > 0.0f;
+	}
+
+	float EnvironmentMap::pdf(const Vector3& dir, float rotation_degrees) const {
+		if (!can_sample()) return 0.0f;
+		const float s = std::sqrt(std::max(0.0f, 1.0f - dir.y * dir.y)); // sin(polar)
+		if (!(s > 1e-7f)) return 0.0f; // straight up or down: no area to draw it from
+		const Vector2 st = uv(dir, rotation_degrees);
+		return chance_at(st.x, st.y) * static_cast<float>(alias.size()) / (2.0f * PI * PI * s);
+	}
+
 	std::shared_ptr<EnvironmentMap> make_environment_map(int width, int height, std::vector<Vector3> texels) {
 		auto map = std::make_shared<EnvironmentMap>();
 		if (width < 1 || height < 1 || texels.size() != static_cast<size_t>(width) * height) return map;
@@ -107,6 +221,22 @@ namespace raytrail::render {
 		rlTextureParameters(id, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
 		rlTextureParameters(id, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_REPEAT);
 		rlTextureParameters(id, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
+		return id;
+	}
+
+	unsigned int create_environment_sampling_texture(const EnvironmentMap& map) {
+		if (!map.can_sample()) return 0;
+		std::vector<float> texels(map.alias.size() * 4);
+		for (size_t i = 0; i < map.alias.size(); ++i) {
+			texels[i * 4 + 0] = map.alias_keep[i];
+			texels[i * 4 + 1] = static_cast<float>(map.alias[i]);
+			texels[i * 4 + 2] = map.texel_chance[i];
+			texels[i * 4 + 3] = 0.0f;
+		}
+		const unsigned int id = rlLoadTexture(texels.data(), map.width, map.height, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
+		if (id == 0) return 0;
+		rlTextureParameters(id, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
+		rlTextureParameters(id, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
 		return id;
 	}
 
@@ -134,9 +264,9 @@ namespace raytrail::render {
 			raytrail::logger::error("The sky's map isn't a Radiance .hdr image it can read: " + path);
 			return nullptr;
 		}
-		if (image.width > kMaxWidth) {
-			raytrail::logger::error("The sky's map is " + std::to_string(image.width) + " pixels wide, more than the " +
-				std::to_string(kMaxWidth) + " it takes: " + path);
+		if (image.width > kMaxSize || image.height > kMaxSize) {
+			raytrail::logger::error("The sky's map is " + std::to_string(image.width) + "x" + std::to_string(image.height) +
+				", more than the " + std::to_string(kMaxSize) + " a side it takes: " + path);
 			UnloadImage(image);
 			return nullptr;
 		}

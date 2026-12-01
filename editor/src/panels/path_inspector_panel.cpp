@@ -80,8 +80,16 @@ namespace editor {
 			switch (light) {
 			case ShadowSample::Light::Point: return tr("Point light");
 			case ShadowSample::Light::Directional: return tr("Directional light");
+			case ShadowSample::Light::Environment: return tr("Sky");
 			default: return tr("Emitter");
 			}
+		}
+
+		// A sampled light by its kind and number ("Point light 2"); the sky, the
+		// one there is, by its name.
+		std::string light_label(const ShadowSample& s) {
+			if (s.light == ShadowSample::Light::Environment) return light_name(s.light);
+			return std::string(light_name(s.light)) + " " + std::to_string(s.index + 1);
 		}
 
 		// How a bounce left its vertex, for the playback's captions.
@@ -801,6 +809,11 @@ namespace editor {
 			switch (v.hit) {
 			case PathVertex::Hit::Sky:
 				if (st.vertex == 0) std::snprintf(buf, sizeof(buf), tr("%s: it hits nothing, so the pixel shows the sky."), ray);
+				else if (!v.counted) std::snprintf(buf, sizeof(buf), tr("%s: it leaves the scene toward the sky, already counted: the "
+					"vertex before took the sky's light by sampling its map."), ray);
+				else if (v.mis < 1.0f) std::snprintf(buf, sizeof(buf), tr("%s: it leaves the scene, and the sky adds %s of its light: the "
+					"vertex before sampled the sky's map too and counted the rest (multiple importance sampling)."), ray,
+					share_text(v.mis).c_str());
 				else std::snprintf(buf, sizeof(buf), tr("%s: it leaves the scene, and the sky adds its light."), ray);
 				break;
 			case PathVertex::Hit::Emitter:
@@ -957,7 +970,11 @@ namespace editor {
 
 			switch (v.hit) {
 			case PathVertex::Hit::Sky:
-				ui::property(tr("Sky light"), tr("The sky's radiance in the ray's direction."));
+				ui::property(tr("Sky light"), !v.counted ? tr("Not counted: the vertex before already took the sky's light here by "
+					"sampling its map.")
+					: v.mis < 1.0f ? tr("A share of the sky's radiance in the ray's direction (multiple importance sampling): the "
+					"vertex before sampled the sky's map too, and its shadow ray counted the rest.")
+					: tr("The sky's radiance in the ray's direction."));
 				break;
 			case PathVertex::Hit::Emitter:
 				ui::property(tr("Emitted"), !v.counted ? tr("Not counted: the vertex before already took this emitter's light by sampling it.")
@@ -1022,9 +1039,8 @@ namespace editor {
 			if (ui::begin_properties("##lights")) {
 				for (size_t k = 0; k < v.shadows.size(); ++k) {
 					const ShadowSample& s = v.shadows[k];
-					char name[64];
-					std::snprintf(name, sizeof(name), "%s %d", light_name(s.light), s.index + 1);
-					ui::property(name);
+					const std::string name = light_label(s);
+					ui::property(name.c_str());
 					const float vis = std::max({ s.visibility.x, s.visibility.y, s.visibility.z });
 					if (vis <= 0.0f) ImGui::TextColored(ui::col::danger, "%s", tr("blocked"));
 					else if (s.mis < 1.0f) ImGui::Text(tr("%s  +%s  (%s share)"), vis < 0.999f ? tr("through glass") : tr("reaches it"),
@@ -1077,7 +1093,8 @@ namespace editor {
 			else std::snprintf(title, sizeof(title), tr("Bounce %d, %s"), i, bounce_name(m_Record.vertices[static_cast<size_t>(i - 1)].next));
 		} else {
 			const ShadowSample& sh = v.shadows[static_cast<size_t>(id.shadow)];
-			std::snprintf(title, sizeof(title), tr("Shadow ray to %s %d"), light_name(sh.light), sh.index + 1);
+			if (sh.light == ShadowSample::Light::Environment) std::snprintf(title, sizeof(title), "%s", tr("Shadow ray to the sky"));
+			else std::snprintf(title, sizeof(title), tr("Shadow ray to %s %d"), light_name(sh.light), sh.index + 1);
 		}
 		const float b = ImGui::GetFrameHeight();
 		ImGui::AlignTextToFramePadding();
@@ -1176,13 +1193,14 @@ namespace editor {
 			ui::property(tr("From"), tr("The surface whose light this ray samples (next event estimation)."));
 			words(vertex_name(i));
 			ui::property(tr("To"), tr("The light it samples."));
-			words(fmt(open ? tr("%s %d, far away: a direction") : tr("%s %d, a point on it"), light_name(sh.light), sh.index + 1));
+			if (sh.light == ShadowSample::Light::Environment) words(tr("The sky, far away: a direction drawn where its light is"));
+			else words(fmt(open ? tr("%s %d, far away: a direction") : tr("%s %d, a point on it"), light_name(sh.light), sh.index + 1));
 			ui::property(tr("Origin"), tr("The shading point, nudged off the surface so the ray doesn't hit it."));
 			ImGui::TextUnformatted(xyz(sh.origin).c_str());
 			ui::property(tr("Direction"), tr("A unit vector, toward the point sampled on the light."));
 			ImGui::TextUnformatted(xyz(sh.direction).c_str());
 			ui::property(tr("Length"), tr("To the point sampled on the light."));
-			if (open) ImGui::TextUnformatted(tr("endless (a directional light)"));
+			if (open) ImGui::TextUnformatted(sh.light == ShadowSample::Light::Environment ? tr("endless (the sky)") : tr("endless (a directional light)"));
 			else ImGui::Text("%.3f", sh.length);
 			if (!open) {
 				ui::property(tr("End"), tr("The point sampled on the light."));

@@ -85,6 +85,13 @@ uniform float sky_intensity;
 uniform sampler2D env_map;
 uniform float env_turn;
 uniform vec3  env_average;
+// Its importance sampling (EnvironmentMap::sample), a texel per texel, read with
+// texelFetch: the alias table's chance to keep, the alias and the texel's
+// chance to be drawn. env_sampled 1: next event estimation samples the map, as
+// it does the emitters (the map has light, and GI is on: sky_sampled).
+uniform sampler2D env_sampling;
+uniform ivec2 env_size;
+uniform int   env_sampled;
 #endif
 
 // --- Camera / lens ---
@@ -226,6 +233,64 @@ vec3 sample_cone(vec3 dir, float cos_max, inout uint seed) {
     return normalize(u * cos(phi) * sin_t + v * sin(phi) * sin_t + dir * cos_t);
 }
 
+#ifdef ENV_MAP
+// ============================================================================
+// THE SKY'S MAP AS A LIGHT (importance sampling; EnvironmentMap on the CPU)
+// ============================================================================
+// The texels' chances blended at map coordinates, as the radiance is
+// (EnvironmentMap::chance_at): four texels, exact weights (a sampler's would
+// round them to 8 bits, and a density must be the draws' own).
+float env_chance(float u, float v) {
+    float x = u * float(env_size.x) - 0.5;
+    float y = v * float(env_size.y) - 0.5;
+    float fx0 = floor(x), fy0 = floor(y);
+    float fx = x - fx0, fy = y - fy0;
+    int x0 = int(mod(fx0, float(env_size.x)));
+    int x1 = (x0 + 1) % env_size.x;
+    int y0 = clamp(int(fy0), 0, env_size.y - 1);
+    int y1 = clamp(int(fy0) + 1, 0, env_size.y - 1);
+    float top = mix(texelFetch(env_sampling, ivec2(x0, y0), 0).b, texelFetch(env_sampling, ivec2(x1, y0), 0).b, fx);
+    float bottom = mix(texelFetch(env_sampling, ivec2(x0, y1), 0).b, texelFetch(env_sampling, ivec2(x1, y1), 0).b, fx);
+    return mix(top, bottom, fy);
+}
+// An offset from a texel's centre, from -1 to 1 texels, drawn from the tent
+// the bilinear lookup spreads its light over.
+float env_tent(float r) {
+    return r < 0.5 ? sqrt(2.0 * r) - 1.0 : 1.0 - sqrt(2.0 * (1.0 - r));
+}
+// A direction drawn by the sky's light, the same random numbers in the same
+// order as EnvironmentMap::sample: a texel picked uniformly, kept or traded
+// for its alias by the alias table (so each comes with a chance in proportion
+// to its light), then a point under its tent (folded back at the poles). And
+// its density per unit solid angle: the chances blended there, times the
+// texels in all, over 2 pi^2 sin(polar).
+vec3 env_direction(float u, float v);
+bool sample_env(inout uint seed, out vec3 dir, out float pdf) {
+    uint w = uint(env_size.x);
+    uint n = w * uint(env_size.y);
+    uint i = pcg_hash(seed) % n;
+    vec4 e = texelFetch(env_sampling, ivec2(int(i % w), int(i / w)), 0);
+    if (random_float(seed) >= e.r) i = uint(e.g);
+    float u = (float(i % w) + 0.5 + env_tent(random_float(seed))) / float(env_size.x);
+    float v = (float(i / w) + 0.5 + env_tent(random_float(seed))) / float(env_size.y);
+    v = v < 0.0 ? -v : (v > 1.0 ? 2.0 - v : v);
+    float s = sin(v * PI);
+    pdf = s > 0.0 ? env_chance(u, v) * float(n) / (2.0 * PI * PI * s) : 0.0;
+    dir = env_direction(u, v);
+    return pdf > 0.0;
+}
+// That density for any unit direction (EnvironmentMap::pdf): 0 straight up or down.
+// Computed in full and chosen at the end: an early return there made the whole
+// kernel 1.4x slower, though it runs once a path (measured).
+vec2 env_uv(vec3 dir);
+float env_pdf(vec3 dir) {
+    float s = sqrt(max(0.0, 1.0 - dir.y * dir.y));
+    vec2 uv = env_uv(dir);
+    float p = env_chance(uv.x, uv.y) * float(env_size.x * env_size.y) / (2.0 * PI * PI * max(s, 1e-7));
+    return s > 1e-7 ? p : 0.0;
+}
+#endif
+
 // ============================================================================
 // MATH HELPERS
 // ============================================================================
@@ -236,6 +301,13 @@ vec3 sample_cone(vec3 dir, float cos_max, inout uint seed) {
 vec2 env_uv(vec3 dir) {
     float azimuth = (dir.x != 0.0 || dir.z != 0.0) ? atan(dir.x, -dir.z) : 0.0;
     return vec2(0.5 + azimuth * (0.5 * INV_PI) + env_turn, acos(clamp(dir.y, -1.0, 1.0)) * INV_PI);
+}
+// The unit direction at map coordinates, the turn undone (EnvironmentMap::direction).
+vec3 env_direction(float u, float v) {
+    float azimuth = (u - 0.5 - env_turn) * 2.0 * PI;
+    float polar = v * PI;
+    float s = sin(polar);
+    return vec3(s * sin(azimuth), cos(polar), -s * cos(azimuth));
 }
 #endif
 // The sky along a unit direction, times its intensity: the gradient from the
@@ -848,32 +920,68 @@ vec3 compute_direct(vec3 shadow_origin, vec3 normal, vec3 view, vec3 base_color,
     // centre), counting the emitter's radiance if it reaches the emitter itself.
     // Multiple importance sampling (see brdf_eval_emitter) needs both ways to
     // sample at random: soft shadows, and GI's bounce drawn from the BRDF.
+    // And (the map's build) the sky's map last, as one more emitter: a shadow
+    // ray toward a direction drawn by its light (sample_env), where a sun is far
+    // more often than not, its light shared with the bounce the same way.
+    // The compiler is touchy here (measured on the map's build): it inlines the
+    // BRDF and a shadow ray's walk at every call, and calls of the map's own
+    // made the kernel 2 to 4 times slower, though they never ran; so one loop
+    // has both. And each branch says whether its sample counts (ok), skipped
+    // in one place: continues inside the branches made it 1.4x slower, even
+    // where the sky's branch never ran.
     bool mis = (techniques & TECH_MIS) != 0 && soft_shadows == 1 && enable_indirect == 1;
-    for (int i = 0; i < num_emitters; i++) {
-        GPUEmitter em = emitters[i];
-        vec3  lvec = em.position - shadow_origin;
-        float dist = length(lvec);
-        if (dist < 1e-4) continue;
-        vec3  ldir_c = lvec / dist;
+#ifdef ENV_MAP
+    int lights = num_emitters + env_sampled;
+#else
+    int lights = num_emitters;
+#endif
+    for (int i = 0; i < lights; i++) {
+        vec3 ldir, light;
+        float p_light, scale, max_t;
+        int target;
+        bool ok;
+#ifdef ENV_MAP
+        if (i == num_emitters) {
+            // Far away, as a directional light: anything opaque on the way hides it.
+            ok = sample_env(seed, ldir, p_light);
+            float ndotl = dot(normal, ldir);
+            ok = ok && ndotl > 0.0;
+            light = sample_sky(ldir);
+            scale = ndotl / p_light;
+            max_t = 1e38;
+            target = -1;
+        } else
+#endif
+        {
+            GPUEmitter em = emitters[i];
+            vec3  lvec = em.position - shadow_origin;
+            float dist = length(lvec);
+            ok = dist >= 1e-4;
+            vec3  ldir_c = lvec / dist;
 
-        // 1 - cos_max as sin2 / (1 + cos_max): the same, but a small distant
-        // emitter keeps its solid angle instead of rounding to none.
-        float sin2    = min((em.radius * em.radius) / (dist * dist), 0.9999);
-        float cos_max = sqrt(1.0 - sin2);
-        float omega   = 2.0 * PI * sin2 / (1.0 + cos_max);
+            // 1 - cos_max as sin2 / (1 + cos_max): the same, but a small distant
+            // emitter keeps its solid angle instead of rounding to none.
+            float sin2    = min((em.radius * em.radius) / (dist * dist), 0.9999);
+            float cos_max = sqrt(1.0 - sin2);
+            float omega   = 2.0 * PI * sin2 / (1.0 + cos_max);
 
-        vec3 ldir = (soft_shadows == 1) ? sample_cone(ldir_c, cos_max, seed) : ldir_c;
-        float ndotl = max(0.0, dot(normal, ldir));
-        if (ndotl <= 0.0) continue;
-        vec3 f = brdf_eval_emitter(normal, view, base_color, roughness, metallic, ldir, 1.0 / omega,
+            ldir = (ok && soft_shadows == 1) ? sample_cone(ldir_c, cos_max, seed) : ldir_c;
+            float ndotl = max(0.0, dot(normal, ldir));
+            ok = ok && ndotl > 0.0;
+            p_light = 1.0 / omega;
+            light = em.emission;
+            // Radiance times the cone's solid angle: the cone sample's 1 / pdf.
+            scale = ndotl * omega;
+            // The emitter lies inside its bounding sphere: reached before the far side, if at all.
+            max_t = dist + em.radius;
+            target = int(em.material);
+        }
+        if (!ok) continue;
+        vec3 f = brdf_eval_emitter(normal, view, base_color, roughness, metallic, ldir, p_light,
                                    mis, enable_reflections == 1, (techniques & TECH_COSINE) != 0);
         if (f.r + f.g + f.b <= 0.0) continue;
-
-        // The emitter lies inside its bounding sphere: reached before the far side, if at all.
-        vec3 vis = shadow_transmittance(shadow_origin, ldir, dist + em.radius, int(em.material));
-
-        // Radiance times the cone's solid angle: the cone sample's 1 / pdf.
-        direct += vis * f * em.emission * (ndotl * omega);
+        vec3 vis = shadow_transmittance(shadow_origin, ldir, max_t, target);
+        direct += vis * f * light * scale;
     }
 
     return direct;
@@ -988,7 +1096,18 @@ void main() {
     for (; bounce <= max_bounces; bounce++) {
         HitInfo hit;
         if (!traverse_scene(ray, 1e38, hit)) {
+#ifdef ENV_MAP
+            // A sky whose map the previous vertex's light sampling drew a shadow
+            // ray from (bounce_pdf as for an emitter): that ray took all of this
+            // light or, with multiple importance sampling, a share, and this one
+            // counts the rest (trace_ray's on the CPU).
+            float share = 1.0;
+            if (env_sampled == 1 && (techniques & TECH_NEE) != 0)
+                share = bounce_pdf < 0.0 ? 0.0 : (bounce_pdf > 0.0 ? mis_weight(bounce_pdf, env_pdf(ray.direction)) : 1.0);
+            if (bounce >= first_bounce) final_color += throughput * (sample_sky(ray.direction) * (share * bounce_weight(bounce)));
+#else
             if (bounce >= first_bounce) final_color += throughput * (sample_sky(ray.direction) * bounce_weight(bounce));
+#endif
             break;
         }
 

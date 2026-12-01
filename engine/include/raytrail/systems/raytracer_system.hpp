@@ -463,9 +463,10 @@ namespace raytrail::systems {
 		// `mis` whether the emitters' light is shared with it by multiple
 		// importance sampling (see Techniques::mis); `bvh`, whether its shadow
 		// rays find what blocks them through the BVH.
+		// `sky`: a shadow ray toward the sky's map too (sky_sampled).
 		// `shadows`, when given, receives every light sample that got a shadow ray.
 		Vector3 direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, uint32_t& seed,
-			float p_spec, bool cosine, bool mis, bool bvh, std::vector<raytrail::raytracing::ShadowSample>* shadows = nullptr);
+			float p_spec, bool cosine, bool mis, bool bvh, bool sky, std::vector<raytrail::raytracing::ShadowSample>* shadows = nullptr);
 
 		// The scene's sky along `dir` (unit length), as last taken (m_Environment):
 		// what escaping rays find. Its map's, when it has one, else the gradient.
@@ -474,6 +475,11 @@ namespace raytrail::systems {
 		// before the fill's own strength: the gradient along the normal, or a
 		// map's average over the sphere.
 		Vector3 ambient_sky(const Vector3& normal) const;
+		// The sky's map is a light next event estimation samples, as it does the
+		// emitters: it has light to sample, and Global Illumination is on. (Off,
+		// the sky lights surfaces as the gradient always does: through the
+		// ambient fill and the mirror's reflection, which counts all it finds.)
+		bool sky_sampled() const { return m_EnvMap && m_EnvMap->can_sample() && enable_indirect; }
 
 		raytrail::raytracing::Ray generate_camera_ray(int x, int y, int width, int height, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform, uint32_t frame_count, uint32_t& seed);
 
@@ -492,6 +498,7 @@ namespace raytrail::systems {
 		// samples it, made the first time the GPU renders with it.
 		std::shared_ptr<const raytrail::render::EnvironmentMap> m_EnvMap;
 		unsigned int m_EnvMapTexture = 0;
+		unsigned int m_EnvSamplingTexture = 0; // its importance sampling, as the GPU reads it
 
 		std::vector<Vector3> m_AccumulationBuffer;
 		std::vector<float>   m_AccumulationSquares; // the squares of the samples' luminance, summed (Noise)
@@ -601,6 +608,7 @@ namespace raytrail::systems {
 			int num_point_lights = -1, num_dir_lights = -1, num_emitters = -1;
 			int ambient_strength = -1, sky_horizon = -1, sky_zenith = -1, sky_intensity = -1;
 			int env_map = -1, env_turn = -1, env_average = -1; // the sky's map's builds only
+			int env_sampling = -1, env_size = -1, env_sampled = -1;
 			int exposure = -1, aperture = -1, focus_distance = -1, firefly_clamp = -1;
 			int soft_shadows = -1, enable_reflections = -1, enable_refraction = -1, enable_indirect = -1;
 			int specular_albedo_lut = -1;

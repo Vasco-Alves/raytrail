@@ -14,9 +14,11 @@
 namespace raytrail::raytracing {
 
 	// A light sample taken at a path vertex (next event estimation) and the
-	// shadow ray that tested it.
+	// shadow ray that tested it. Environment: the sky's HDR map, a direction
+	// drawn as its light comes (EnvironmentMap::sample), far away like a
+	// directional light's.
 	struct ShadowSample {
-		enum class Light : uint8_t { Point, Directional, Emitter };
+		enum class Light : uint8_t { Point, Directional, Emitter, Environment };
 		Light   light = Light::Point;
 		int     index = 0;        // which light of its kind
 		Vector3 origin{};         // the shading point, nudged off the surface
@@ -49,9 +51,11 @@ namespace raytrail::raytracing {
 		Vector3  throughput{};    // the path's weight on arrival
 		Vector3  emitted{};       // light added here, before that weight: direct + ambient,
 		                          // or the sky's or an emitter's radiance (times `mis`)
-		bool     counted = true;  // false for an emitter the previous vertex's light sampling already counted
-		float    mis = 1.0f;      // for an emitter: the share of its radiance this ray counts, with multiple
-		                          // importance sampling (the previous vertex's shadow ray counted the rest)
+		bool     counted = true;  // false for an emitter (or a sky with a map) the previous vertex's light
+		                          // sampling already counted
+		float    mis = 1.0f;      // for an emitter (or a sky with a map): the share of its radiance this ray
+		                          // counts, with multiple importance sampling (the previous vertex's shadow
+		                          // ray counted the rest)
 		Vector3  weight{};        // f x cos / pdf the next ray carries (when Next isn't None)
 		float    pdf = 0.0f;      // density of the chosen direction under its lobe (0: a mirror's single direction)
 		float    p_spec = 0.0f;   // chance the bounce took the specular lobe

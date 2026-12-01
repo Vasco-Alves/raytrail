@@ -1117,6 +1117,173 @@ int main() {
 		std::remove(path.c_str());
 	}
 
+	// The sky's map as a light (EnvironmentMap's importance sampling, next event
+	// estimation and multiple importance sampling): a floor and a glossy ball
+	// under a sky with a small, very bright sun. Its draws follow its light; the
+	// light it finds is the light the bounces find alone, and without multiple
+	// importance sampling; and far less noisy, near what a gradient sky gives
+	// (which no ray needs to aim at).
+	{
+		using Techniques = raytrail::systems::RaytracerSystem::Techniques;
+		using raytrail::render::EnvironmentMap;
+		// A blue sky over a dark ground, with a sun of `suns` x `suns` texels at
+		// (sun_x, sun_y), in front of the camera and to its left, 45 degrees up.
+		// (Values RGBE holds exactly.)
+		const auto write_sky = [&](const std::string& path, int mw, int mh, int suns, const Vector3& sun) {
+			std::vector<Vector3> texels(static_cast<size_t>(mw) * mh);
+			for (int y = 0; y < mh; ++y)
+				for (int x = 0; x < mw; ++x)
+					texels[static_cast<size_t>(y) * mw + x] = y < mh / 2 ? Vector3{ 0.25f, 0.375f, 0.5f } : Vector3{ 0.0625f, 0.046875f, 0.03125f };
+			const int sx = mw * 3 / 8, sy = mh / 4;
+			for (int y = sy; y < sy + suns; ++y)
+				for (int x = sx; x < sx + suns; ++x) texels[static_cast<size_t>(y) * mw + x] = sun;
+			write_hdr(path, mw, mh, texels);
+		};
+		const std::string wide_sun = "rt_sky_wide_sun.hdr", small_sun = "rt_sky_small_sun.hdr";
+		write_sky(wide_sun, 64, 32, 2, { 1024.0f, 896.0f, 768.0f });       // ~1.6 degrees of the sphere's
+		write_sky(small_sun, 128, 64, 1, { 16384.0f, 14336.0f, 12288.0f }); // a sixteenth of that, as bright in all
+
+		// Its draws follow its light: as many land around the sun as its texels'
+		// share of the chances says, and the density is the draws' own, so that
+		// over the draws 1 / pdf adds up to the sphere's solid angle and
+		// luminance / pdf to the map's light over the sphere (Monte Carlo).
+		if (const auto map = raytrail::render::load_environment_map(wide_sun); map && map->can_sample()) {
+			uint32_t seed = 12345u;
+			const int draws = 400000;
+			int near_sun = 0;
+			double sum_inverse_pdf = 0.0, sum_light = 0.0;
+			const int sx = 64 * 3 / 8, sy = 32 / 4;
+			for (int k = 0; k < draws; ++k) {
+				Vector3 d{};
+				float pdf = 0.0f;
+				if (!map->sample(seed, 30.0f, d, pdf)) continue;
+				const int t = map->texel_index(d, 30.0f);
+				const int tx = t % 64, ty = t / 64;
+				// (A sun texel's draws land within a texel of its centre.)
+				if (tx >= sx - 1 && tx <= sx + 2 && ty >= sy - 1 && ty <= sy + 2) ++near_sun;
+				sum_inverse_pdf += 1.0 / pdf;
+				sum_light += raytrail::raytracing::luminance(map->radiance(d, 30.0f)) / pdf;
+			}
+			double sun_chance = 0.0;
+			for (int y = sy; y < sy + 2; ++y)
+				for (int x = sx; x < sx + 2; ++x) sun_chance += map->texel_chance[static_cast<size_t>(y) * 64 + x];
+			const double around = static_cast<double>(near_sun) / draws;
+			// The map's light over the sphere, by its texels (each by the solid angle it covers).
+			const double sphere_light = 4.0 * PI * raytrail::raytracing::luminance(map->average);
+			std::printf("[path_record] the sky's draws: %.4f around the sun (its texels' chance %.4f); over the draws, 1 / pdf "
+				"%.4f (4 pi = %.4f), luminance / pdf %.4f (the map's %.4f)\n", around, sun_chance, sum_inverse_pdf / draws, 4.0 * PI,
+				sum_light / draws, sphere_light);
+			check(around > sun_chance - 4.0 * std::sqrt(sun_chance * (1.0 - sun_chance) / draws) && sun_chance > 0.5,
+				"the sky's draws land around its sun as often as its share of the light (most of them)");
+			check(std::abs(sum_inverse_pdf / draws - 4.0 * PI) < 0.03 * 4.0 * PI, "the density is the draws' own: 1 / pdf adds up to the sphere");
+			check(std::abs(sum_light / draws - sphere_light) < 0.03 * sphere_light, "and light / pdf to the map's light");
+			check(map->pdf(EnvironmentMap::direction((sx + 1.0f) / 64.0f, (sy + 1.0f) / 32.0f, 30.0f), 30.0f) >
+				50.0f * map->pdf({ 0.0f, 0.2f, 0.98f }, 30.0f), "the density is high toward the sun, low elsewhere");
+		} else {
+			check(false, "a map with a sun can be sampled");
+		}
+
+		// The floor and the ball; and the floor alone, whose light is the sky's
+		// alone: no shadow, no sun reflected off the ball (a caustic, which only
+		// the bounces can find), so its noise is the sampling's.
+		raytrail::Registry sun_reg, floor_reg;
+		add_shape(sun_reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 20.0f, 1.0f, 20.0f }, raytrail::Color{ 200, 200, 200 }, 1.0f, 0.0f);
+		add_shape(sun_reg, Shape3DComponent::Sphere, { 0.6f, 1.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, raytrail::Color{ 120, 170, 230 }, 0.4f, 0.0f);
+		add_shape(floor_reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 20.0f, 1.0f, 20.0f }, raytrail::Color{ 200, 200, 200 }, 1.0f, 0.0f);
+		raytrail::systems::transform_update(sun_reg);
+		raytrail::systems::transform_update(floor_reg);
+		raytrail::systems::RaytracerSystem tracer;
+		tracer.max_bounces = 4;
+		tracer.firefly_clamp = 0.0f; // the rare bright samples the bounces alone need
+		const auto use_sky = [&](const std::string& map, raytrail::Registry& reg) {
+			raytrail::scene::Environment env;
+			env.map = map;
+			env.ambient = 0.0f;
+			raytrail::scene::set_environment(reg, env);
+			tracer.prepare_cpu_scene(reg);
+		};
+		// The mean luminance of `n` samples of each of a few pixels of the floor
+		// (the ball's shadow among them), its standard error, and the noise: one
+		// sample's spread within a pixel, and that over the mean.
+		struct SunEstimate { double mean = 0.0, error = 0.0, noise = 0.0, relative = 0.0; };
+		const auto sun_estimate = [&](const Techniques& t, int n) {
+			tracer.techniques = t;
+			double sum = 0.0, variance = 0.0;
+			int pixels = 0;
+			for (int y = 22; y < h; y += 4) {
+				for (int x = 6; x < w; x += 13) {
+					double s1 = 0.0, s2 = 0.0;
+					for (int k = 0; k < n; ++k) {
+						const double l = raytrail::raytracing::luminance(tracer.sample_pixel(camera, eye, x, y, w, h, k));
+						s1 += l;
+						s2 += l * l;
+					}
+					const double m = s1 / n;
+					sum += m;
+					variance += std::max(0.0, s2 / n - m * m);
+					++pixels;
+				}
+			}
+			SunEstimate e;
+			e.mean = sum / pixels;
+			e.error = std::sqrt(variance / n) / pixels;
+			e.noise = std::sqrt(variance / pixels);
+			e.relative = e.mean > 0.0 ? e.noise / e.mean : 0.0;
+			return e;
+		};
+		const auto sun_agree = [](const SunEstimate& a, const SunEstimate& b) {
+			return std::abs(a.mean - b.mean) <= 4.0 * std::sqrt(a.error * a.error + b.error * b.error);
+		};
+		Techniques no_nee, no_mis;
+		no_nee.nee = false;
+		no_mis.mis = false;
+
+		// The same light every way (a sun wide enough for the bounces alone to find it now and then).
+		use_sky(wide_sun, sun_reg);
+		const SunEstimate wide_mis = sun_estimate(Techniques{}, 512), wide_split = sun_estimate(no_mis, 512),
+			wide_bounces = sun_estimate(no_nee, 4096);
+		std::printf("[path_record] a floor under a sky with a sun (mean +- error, noise): %.4f +- %.4f, %.3f sampling the sky with "
+			"multiple importance sampling, %.4f +- %.4f, %.3f without it, %.4f +- %.4f, %.3f by the bounces alone\n",
+			wide_mis.mean, wide_mis.error, wide_mis.noise, wide_split.mean, wide_split.error, wide_split.noise,
+			wide_bounces.mean, wide_bounces.error, wide_bounces.noise);
+		check(wide_mis.mean > 0.0 && sun_agree(wide_mis, wide_split) && sun_agree(wide_mis, wide_bounces),
+			"the sky's map sampled as a light: the same light as by the bounces alone, with or without multiple importance sampling");
+		check(wide_bounces.noise > 3.0 * wide_mis.noise, "and far less noise than by the bounces alone");
+
+		// A small sun, as a photographed one, over the floor alone: sampled, about
+		// as noisy as the gradient sky (for their light); found by the bounces
+		// alone, many times noisier.
+		use_sky(small_sun, floor_reg);
+		const SunEstimate small_mis = sun_estimate(Techniques{}, 256), small_bounces = sun_estimate(no_nee, 256);
+		use_sky("", floor_reg);
+		const SunEstimate gradient = sun_estimate(Techniques{}, 256);
+		std::printf("[path_record] a floor's noise over its light (one sample's spread over the mean): %.3f under a small sun "
+			"sampled as a light, %.3f found by the bounces alone, %.3f under the gradient sky\n", small_mis.relative,
+			small_bounces.relative, gradient.relative);
+		check(small_mis.relative < 2.0 * gradient.relative, "a sky with a small sun, sampled: about as noisy as the gradient");
+		check(small_bounces.relative > 10.0 * small_mis.relative, "unsampled, many times noisier");
+
+		// What the paths show: the sky's shadow rays keep a share of its light, and
+		// the bounces that leave the scene count the rest; every path still adds up.
+		use_sky(wide_sun, sun_reg);
+		tracer.techniques = Techniques{};
+		bool sky_shadow = false, sky_share = false, sky_sums = true;
+		for (int k = 0; k < 64; ++k) {
+			const PathRecord r = tracer.inspect_pixel(camera, eye, w / 2 + (k % 5) - 2, h - 4, w, h, k);
+			sky_sums = sky_sums && near(recombined(r), r.radiance);
+			for (size_t i = 0; i < r.vertices.size(); ++i) {
+				for (const ShadowSample& sh : r.vertices[i].shadows)
+					sky_shadow = sky_shadow || (sh.light == ShadowSample::Light::Environment && sh.mis > 0.0f && sh.mis < 1.0f);
+				if (i > 0 && r.vertices[i].hit == PathVertex::Hit::Sky)
+					sky_share = sky_share || (r.vertices[i].counted && r.vertices[i].mis > 0.0f && r.vertices[i].mis < 1.0f);
+			}
+		}
+		check(sky_shadow && sky_share, "the sky's shadow rays and the bounces that leave the scene each count a share of its light");
+		check(sky_sums, "every path under the sun adds up to its sample, shares included");
+		std::remove(wide_sun.c_str());
+		std::remove(small_sun.c_str());
+	}
+
 	// What the inspector traces to show a pixel's samples, timed for information.
 	{
 		const auto t0 = std::chrono::steady_clock::now();

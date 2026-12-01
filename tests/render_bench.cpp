@@ -13,6 +13,7 @@
 //     --backend cpu|gpu  path tracer backend          (default gpu, as the editor)
 //     --exposure X  --sky X  --ambient X              (Raytracer Settings; the last two change
 //                                                      the scene's sky, its intensity and ambient fill)
+//     --firefly X                                     the firefly clamp (0: off; default 20)
 //     --sky-map PATH [--sky-rotation DEG]             the scene's sky an HDR map (a .hdr, on disk or
 //                                                      game://...), turned DEG degrees; --sky-map none:
 //                                                      the gradient
@@ -99,7 +100,7 @@ namespace {
 		std::fprintf(stderr,
 			"usage: render_bench <scene.json> <out.png> [--size W H] [--samples N] [--bounces N]\n"
 			"       [--backend cpu|gpu] [--exposure X] [--sky X] [--ambient X] [--sky-map PATH|none]\n"
-			"       [--sky-rotation DEG] [--no-gi]\n"
+			"       [--sky-rotation DEG] [--firefly X] [--no-gi]\n"
 			"       [--no-soft-shadows] [--no-reflections] [--no-refraction] [--game DIR]\n"
 			"       [--aperture X] [--focus D] [--camera X Y Z TX TY TZ [FOV]]\n"
 			"       [--rasterizer [--no-shadows] [--frames N]] [--rebuilds N] [--play N] [--seed N]\n"
@@ -122,6 +123,7 @@ int main(int argc, char** argv) {
 	int width = 1080, height = 1080, samples = 64, bounces = 8;
 	RenderBackend backend = RenderBackend::GPU;
 	float exposure = -1.0f, sky = -1.0f, ambient = -1.0f; // < 0: keep the default
+	float firefly = -1.0f;                                 // < 0: keep the default
 	std::string sky_map;                                   // "": keep the scene's ("none": the gradient)
 	float sky_rotation = -1000.0f;                         // below -360: keep the scene's
 	float aperture = 0.0f, focus = -1.0f;
@@ -158,6 +160,7 @@ int main(int argc, char** argv) {
 		else if (!std::strcmp(a, "--exposure")) exposure = (float)std::atof(next());
 		else if (!std::strcmp(a, "--sky")) sky = (float)std::atof(next());
 		else if (!std::strcmp(a, "--ambient")) ambient = (float)std::atof(next());
+		else if (!std::strcmp(a, "--firefly")) firefly = (float)std::atof(next());
 		else if (!std::strcmp(a, "--sky-map")) sky_map = next();
 		else if (!std::strcmp(a, "--sky-rotation")) sky_rotation = (float)std::atof(next());
 		else if (!std::strcmp(a, "--aperture")) aperture = (float)std::atof(next());
@@ -288,6 +291,7 @@ int main(int argc, char** argv) {
 	rt.current_backend = backend;
 	rt.seed_salt = seed;
 	if (exposure >= 0.0f) rt.exposure = exposure;
+	if (firefly >= 0.0f) rt.firefly_clamp = firefly;
 	rt.aperture = aperture;
 	if (focus >= 0.0f) rt.focus_distance = focus;
 	rt.enable_indirect = gi;
