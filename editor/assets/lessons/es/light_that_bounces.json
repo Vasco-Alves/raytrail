@@ -1,0 +1,54 @@
+{
+	"title": "Luz que rebota",
+	"summary": "Iluminación global: la luz que llega a una superficie después de rebotar en otras, rebote a rebote.",
+	"steps": [
+		{
+			"title": "Una luz, y solo su luz",
+			"text": [
+				"Esta habitación la ilumina una sola luz, el panel del techo, y nada más: el cielo está apagado. La vista muestra Luz por rebote, aquí solo el rebote 0: la luz que llega directamente del panel, tal como la encontró la lección anterior.",
+				"Todo lo que el panel no ve está negro: las sombras de la caja y de las bolas, y el techo alrededor del panel, que mira hacia el mismo lado que él. En una habitación de verdad no lo estarían: la luz rebota en las paredes y en el suelo, e ilumina todo lo demás."
+			],
+			"try": [
+				"Pasa el ratón sobre la imagen: el recuadro emergente separa por rebotes la luz del píxel que hay bajo el ratón."
+			]
+		},
+		{
+			"title": "El primer rebote",
+			"text": [
+				"Solo el rebote 1: la luz que llega a cada punto después de rebotar una vez en otra superficie. Ahora el techo brilla, iluminado por el suelo que tiene debajo, y las sombras se llenan con la luz de las paredes.",
+				"El píxel marcado está en el techo, y el panel apenas lo ilumina: cuelga de él. El camino del píxel continúa. Su rayo de rebote sale del techo y cae abajo, y desde ahí un rayo de sombra encuentra el panel. Esa luz, llevada de vuelta por el camino, es lo que muestra el techo."
+			],
+			"try": [
+				"Pulsa Reproducir en el Inspector de caminos para volver a seguir el camino, con una frase por paso."
+			]
+		},
+		{
+			"title": "El color de las paredes",
+			"text": [
+				"Un rebote toma el color de aquello en lo que rebota. El lado de la bola blanca que da a la pared roja se vuelve rosa, y el otro, verde: luz del panel que ha rebotado en una pared y luego en la bola. Los pintores lo llaman sangrado de color. Un path tracer lo obtiene gratis: un camino lleva el color de cada superficie que encuentra.",
+				"Los rayos tenues son 32 muestras del píxel marcado. Muchos rebotan en la bola hacia la pared roja, y lo que traen es rojo."
+			]
+		},
+		{
+			"title": "Rebote tras rebote",
+			"text": [
+				"Solo el rebote 2: la luz que ha rebotado dos veces antes de llegar. Es todavía más tenue. Cada superficie se queda con parte de la luz que recibe, así que cada rebote trae menos que el anterior.",
+				"Un camino podría seguir rebotando para siempre; Rebotes máx. (Ajustes del trazador, Muestreo) lo detiene, aquí en 4. A partir de ahí queda tan poca luz que apenas cambia la imagen."
+			]
+		},
+		{
+			"title": "Todo sumado",
+			"text": [
+				"Todos los rebotes sumados, con la luz directa, son la propia imagen. Esa suma es la iluminación global: la luz que llega de todas las superficies de la escena, no solo de las luces. Es lo que suaviza las sombras y hace que la habitación parezca una habitación.",
+				"Desactiva la Iluminación global, en los Ajustes del trazador, y la imagen vuelve a ser solo la luz directa."
+			],
+			"try": [
+				"Arrastra el deslizador Rebote (Ajustes del trazador, Vista) de 0 a 4 y mira cómo se va formando la imagen.",
+				"Desactiva y vuelve a activar la Iluminación global (Ajustes del trazador, Efectos)."
+			],
+			"image": {
+				"caption": "Lo mismo, en otra escena, la demo de Raytrail: la luz directa (rebote 0); solo el rebote 1, los reflejos en los metales y la luz del cielo sobre cada superficie; solo el rebote 2, más tenue, la luz a través del vidrio y el sangrado de color de las esferas; y todos sumados, la imagen."
+			}
+		}
+	]
+}

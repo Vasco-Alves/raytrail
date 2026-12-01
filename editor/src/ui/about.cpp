@@ -1,6 +1,7 @@
 #include "editor/ui/about.hpp"
 #include "editor/ui/ui.hpp"
 
+#include "editor/ui/i18n.hpp"
 #include <imgui.h>
 #include <raylib.h>
 #include <raytrail/core/version.hpp>
@@ -38,18 +39,18 @@ namespace editor::ui {
 		// What Raytrail is built on. THIRD_PARTY_NOTICES.txt gives each one's copyright and
 		// license text: a library added here goes there too.
 		constexpr Credit kCredits[] = {
-			{ "raylib", "https://www.raylib.com", RAYLIB_VERSION, "zlib", "the window, input, OpenGL, sound, model files" },
-			{ "Dear ImGui", "https://github.com/ocornut/imgui", IMGUI_VERSION, "MIT", "the editor's interface" },
-			{ "rlImGui", "https://github.com/raylib-extras/rlImGui", "", "zlib", "Dear ImGui drawn with raylib" },
-			{ "ImGuizmo", "https://github.com/CedricGuillemet/ImGuizmo", "", "MIT", "the move, rotate and scale gizmos" },
-			{ "Jolt Physics", "https://github.com/jrouwe/JoltPhysics", kJoltVersion, "MIT", "rigid bodies and collisions in Play" },
-			{ "Lua", "https://www.lua.org", kLuaVersion, "MIT", "the scripts" },
-			{ "sol2", "https://github.com/ThePhD/sol2", SOL_VERSION_STRING, "MIT", "Lua bound to C++" },
-			{ "nlohmann/json", "https://github.com/nlohmann/json", kJsonVersion, "MIT", "scenes, projects, animations, settings" },
-			{ "mini-ecs", "https://github.com/Vasco-Alves/mini-ecs", "", "MIT", "entities and their components" },
-			{ "Portable File Dialogs", "https://github.com/samhocevar/portable-file-dialogs", "", "WTFPL", "the system's file dialogs" },
-			{ "Roboto", "https://fonts.google.com/specimen/Roboto", "", "Apache 2.0", "the interface's font" },
-			{ "Font Awesome", "https://fontawesome.com", "6", "SIL OFL 1.1", "the icons" },
+			{ "raylib", "https://www.raylib.com", RAYLIB_VERSION, "zlib", N_("the window, input, OpenGL, sound, model files") },
+			{ "Dear ImGui", "https://github.com/ocornut/imgui", IMGUI_VERSION, "MIT", N_("the editor's interface") },
+			{ "rlImGui", "https://github.com/raylib-extras/rlImGui", "", "zlib", N_("Dear ImGui drawn with raylib") },
+			{ "ImGuizmo", "https://github.com/CedricGuillemet/ImGuizmo", "", "MIT", N_("the move, rotate and scale gizmos") },
+			{ "Jolt Physics", "https://github.com/jrouwe/JoltPhysics", kJoltVersion, "MIT", N_("rigid bodies and collisions in Play") },
+			{ "Lua", "https://www.lua.org", kLuaVersion, "MIT", N_("the scripts") },
+			{ "sol2", "https://github.com/ThePhD/sol2", SOL_VERSION_STRING, "MIT", N_("Lua bound to C++") },
+			{ "nlohmann/json", "https://github.com/nlohmann/json", kJsonVersion, "MIT", N_("scenes, projects, animations, settings") },
+			{ "mini-ecs", "https://github.com/Vasco-Alves/mini-ecs", "", "MIT", N_("entities and their components") },
+			{ "Portable File Dialogs", "https://github.com/samhocevar/portable-file-dialogs", "", "WTFPL", N_("the system's file dialogs") },
+			{ "Roboto", "https://fonts.google.com/specimen/Roboto", "", "Apache 2.0", N_("the interface's font") },
+			{ "Font Awesome", "https://fontawesome.com", "6", "SIL OFL 1.1", N_("the icons") },
 		};
 
 		struct Link {
@@ -103,22 +104,22 @@ namespace editor::ui {
 		ImGui::SameLine();
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextColored(col::text_faint, "v%s", RAYTRAIL_VERSION_STRING);
-		dim_text("A lab for learning how a path tracer makes an image.");
-		dim_text("Build a scene, watch it trace, open any pixel to see how it formed.");
+		dim_text(tr("A lab for learning how a path tracer makes an image."));
+		dim_text(tr("Build a scene, watch it trace, open any pixel to see how it formed."));
 		ImGui::Spacing();
-		ImGui::TextUnformatted("(c) 2025-2026 Vasco Alves - MIT License");
+		ImGui::TextUnformatted(tr("(c) 2025-2026 Vasco Alves - MIT License"));
 		ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
 		ImGui::TextLinkOpenURL("github.com/Vasco-Alves/raytrail", kProjectUrl);
 
 		ImGui::Spacing();
 		ImGui::Spacing();
-		ImGui::TextColored(col::text_dim, "Built on");
+		ImGui::TextColored(col::text_dim, "%s", tr("Built on"));
 		constexpr ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH;
 		if (ImGui::BeginTable("##credits", 4, flags)) {
-			ImGui::TableSetupColumn("Library");
-			ImGui::TableSetupColumn("Version");
-			ImGui::TableSetupColumn("License");
-			ImGui::TableSetupColumn("Used for");
+			ImGui::TableSetupColumn(tr("Library"));
+			ImGui::TableSetupColumn(tr("Version"));
+			ImGui::TableSetupColumn(tr("License"));
+			ImGui::TableSetupColumn(tr("Used for"));
 			ImGui::TableHeadersRow();
 			for (const Credit& c : kCredits) {
 				ImGui::TableNextRow();
@@ -129,31 +130,31 @@ namespace editor::ui {
 				ImGui::TableNextColumn();
 				ImGui::TextColored(col::text_dim, "%s", c.license);
 				ImGui::TableNextColumn();
-				ImGui::TextUnformatted(c.use);
+				ImGui::TextUnformatted(tr(c.use));
 			}
 			ImGui::EndTable();
 		}
 
 		ImGui::Spacing();
 		ImGui::PushFont(nullptr, kFontSizeSmall);
-		faint("Inside raylib:");
+		faint(tr("Inside raylib:"));
 		for (size_t i = 0; i < std::size(kInsideRaylib); ++i) {
 			ImGui::SameLine();
 			ImGui::TextLinkOpenURL(kInsideRaylib[i].name, kInsideRaylib[i].url);
 			ImGui::SameLine(0.0f, 0.0f);
-			faint(i + 1 < std::size(kInsideRaylib) ? "," : " and more.");
+			faint(i + 1 < std::size(kInsideRaylib) ? "," : tr(" and more."));
 		}
-		faint("The demo's dragon is the Stanford Dragon, from the");
+		faint(tr("The demo's dragon is the Stanford Dragon, from the"));
 		ImGui::SameLine();
 		ImGui::TextLinkOpenURL("Stanford 3D Scanning Repository", kStanfordUrl);
 		ImGui::SameLine(0.0f, 0.0f);
 		faint(",");
-		faint("courtesy of the Stanford Computer Graphics Laboratory: not for commercial use.");
-		faint("Every license, in full:");
+		faint(tr("courtesy of the Stanford Computer Graphics Laboratory: not for commercial use."));
+		faint(tr("Every license, in full:"));
 		ImGui::SameLine();
 		static const std::string local = local_notices();
 		if (ImGui::TextLink(kNoticesFile)) open_notices(local);
-		ImGui::SetItemTooltip("Open '%s'", local.empty() ? kNoticesUrl : local.c_str());
+		ImGui::SetItemTooltip(tr("Open '%s'"), local.empty() ? kNoticesUrl : local.c_str());
 		ImGui::PopFont();
 	}
 

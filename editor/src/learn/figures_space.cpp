@@ -126,7 +126,7 @@ namespace editor {
 		void turn_hint(const FigureCanvas& c) {
 			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
 			c.dl->AddText(ImVec2(c.p0.x + 12.0f * c.s, c.p1.y - ImGui::GetFontSize() - 10.0f * c.s), rgba(col::text_faint, 1.0f),
-				ICON_FA_ROTATE "  Drag the figure to turn the view");
+				tr(ICON_FA_ROTATE, "Drag the figure to turn the view"));
 			ImGui::PopFont();
 		}
 
@@ -309,7 +309,7 @@ namespace editor {
 		if (area > 0.0f) {
 			corner_label(c, 0, "\\lVert \\mathbf{a} \\times \\mathbf{b} \\rVert = " + num(std::abs(n.y)), rgba(col::text, area), area);
 			const ImVec2 at(c.p0.x + 14.0f * c.s, c.p0.y + 12.0f * c.s + c.fs * 2.6f);
-			c.dl->AddText(ImVec2(at.x, at.y - c.fs * 0.78f), rgba(col::text_dim, area), "the area of the parallelogram");
+			c.dl->AddText(ImVec2(at.x, at.y - c.fs * 0.78f), rgba(col::text_dim, area), tr("the area of the parallelogram"));
 		}
 		turn_hint(c);
 
@@ -436,9 +436,9 @@ namespace editor {
 		if (vec > 0.0f) {
 			const ImVec2 corner{ 1.2f, 2.0f }, d{ 1.0f, 0.0f };
 			dot_at(c, M(corner), rgba(col::warning, vec), 6.0f);
-			label_at(c, M(corner), 10.0f, -10.0f, "\\text{a point: } w = 1", rgba(col::warning, vec), vec, 0.85f);
+			label_at(c, M(corner), 10.0f, -10.0f, tex_words("a point:") + "\\; w = 1", rgba(col::warning, vec), vec, 0.85f);
 			arrow(c, { 0.0f, 0.0f }, RS(d), rgba(col::info, vec), 3.0f);
-			label_at(c, RS(d), 10.0f, 24.0f, "\\text{a direction: } w = 0", rgba(col::info, vec), vec, 0.85f);
+			label_at(c, RS(d), 10.0f, 24.0f, tex_words("a direction:") + "\\; w = 0", rgba(col::info, vec), vec, 0.85f);
 		}
 
 		// The matrix, written out.
@@ -538,10 +538,10 @@ namespace editor {
 		}
 		dot_at(c, pw, rgba(col::warning, 1.0f), 6.0f);
 		std::string pt = "\\mathbf{P}";
-		if (local > 0.0f) pt += " = (2, 1)\\;\\text{on its axes}";
+		if (local > 0.0f) pt += " = (2, 1)\\;" + tex_words("on its axes");
 		label_at(c, pw, 12.0f, -12.0f, pt, rgba(col::warning, 1.0f));
 		if (world > 0.0f) {
-			label_at(c, pw, 12.0f, 26.0f, "= " + pair({ rounded(pw.x), rounded(pw.y) }) + "\\;\\text{in the world}", rgba(col::warning, world), world, 0.9f);
+			label_at(c, pw, 12.0f, 26.0f, "= " + pair({ rounded(pw.x), rounded(pw.y) }) + "\\;" + tex_words("in the world"), rgba(col::warning, world), world, 0.9f);
 		}
 
 		// Q, a point of the world, read on the object's axes: the way back.
@@ -551,7 +551,7 @@ namespace editor {
 			dashed(c, O2, to_world({ ql.x, 0.0f }), rgba(col::axis_x, inverse), 2.0f);
 			dashed(c, to_world({ ql.x, 0.0f }), Q, rgba(col::axis_y, inverse), 2.0f);
 			handle(c, Q, rgba(col::danger, inverse), m_Hot == 2);
-			label_at(c, Q, 12.0f, -12.0f, "\\mathbf{Q} = " + pair(Q) + ",\\; " + pair({ rounded(ql.x), rounded(ql.y) }) + "\\;\\text{on its axes}",
+			label_at(c, Q, 12.0f, -12.0f, "\\mathbf{Q} = " + pair(Q) + ",\\; " + pair({ rounded(ql.x), rounded(ql.y) }) + "\\;" + tex_words("on its axes"),
 				rgba(col::danger, inverse), inverse, 0.9f);
 		}
 		handle(c, O2, rgba(col::text, 1.0f), m_Hot == 0);
@@ -588,16 +588,16 @@ namespace editor {
 
 		// The camera's axis, the eye and the image.
 		dashed(c, E, { c.hi().x, 0.0f }, rgba(col::text_faint, 0.9f));
-		label_at(c, { c.hi().x, 0.0f }, -62.0f, 22.0f, "\\text{depth } z", rgba(col::text_faint, 1.0f), 1.0f, 0.85f);
+		label_at(c, { c.hi().x, 0.0f }, -62.0f, 22.0f, tex_words("depth") + "\\; z", rgba(col::text_faint, 1.0f), 1.0f, 0.85f);
 		{
 			const ImVec2 e = c.screen(E);
 			const float b = 14.0f * c.s;
 			c.dl->AddTriangleFilled(e, ImVec2(e.x - b * 1.6f, e.y - b), ImVec2(e.x - b * 1.6f, e.y + b), rgba(col::text_dim, 0.6f));
 			c.dl->AddCircleFilled(e, 5.0f * c.s, rgba(col::text, 1.0f), 16);
-			label_at(c, E, -36.0f, 30.0f, "\\text{eye}", rgba(col::text, 1.0f), 1.0f, 0.85f);
+			label_at(c, E, -36.0f, 30.0f, tex_words("eye"), rgba(col::text, 1.0f), 1.0f, 0.85f);
 		}
 		segment(c, { xi, -half }, { xi, half }, rgba(col::text, 0.9f), 3.0f);
-		label_at(c, { xi, half }, -10.0f, -10.0f, "\\text{image}", rgba(col::text_dim, 1.0f), 1.0f, 0.85f);
+		label_at(c, { xi, half }, -10.0f, -10.0f, tex_words("image"), rgba(col::text_dim, 1.0f), 1.0f, 0.85f);
 		if (pixels > 0.0f) {
 			for (int k = 0; k <= kPixels; ++k) {
 				const ImVec2 a = c.screen({ xi, half - k * pix_h });
@@ -641,10 +641,10 @@ namespace editor {
 				dashed(c, Q2, E, rgba(col::info, 0.8f * depth), 1.5f);
 				dot_at(c, Q2, rgba(col::info, depth), 5.0f);
 				dot_at(c, { xi, yi * 0.5f }, rgba(col::info, depth), 4.0f);
-				label_at(c, Q2, 10.0f, -10.0f, "\\text{twice as far: half as high}", rgba(col::info, depth), depth, 0.85f);
+				label_at(c, Q2, 10.0f, -10.0f, tex_words("twice as far: half as high"), rgba(col::info, depth), depth, 0.85f);
 			}
 		}
-		if (!front) label_at(c, Q, 12.0f, 26.0f, "\\text{behind the eye: no image}", rgba(col::danger, 1.0f), 1.0f, 0.9f);
+		if (!front) label_at(c, Q, 12.0f, 26.0f, tex_words("behind the eye: no image"), rgba(col::danger, 1.0f), 1.0f, 0.9f);
 		handle(c, Q, rgba(col::warning, 1.0f), m_Hot == 0);
 		label_at(c, Q, 12.0f, -12.0f, "\\mathbf{Q}", rgba(col::warning, 1.0f));
 

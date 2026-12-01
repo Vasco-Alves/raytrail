@@ -380,7 +380,11 @@ namespace editor::ui {
 		ImGui::TableNextColumn();
 		ImGui::AlignTextToFramePadding();
 		ImGui::PushStyleColor(ImGuiCol_Text, col::text_dim);
+		// A label longer than its column (more likely in some languages) goes on
+		// in a second line rather than being cut.
+		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextUnformatted(label);
+		ImGui::PopTextWrapPos();
 		ImGui::PopStyleColor();
 		if (help) tooltip(help);
 		ImGui::TableNextColumn();

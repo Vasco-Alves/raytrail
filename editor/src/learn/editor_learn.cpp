@@ -5,6 +5,7 @@
 #include "editor/core/editor_app.hpp"
 #include "editor/ui/toast.hpp"
 
+#include "editor/ui/i18n.hpp"
 #include <raymath.h>
 #include <raytrail/core/engine.hpp>
 #include <raytrail/core/logger.hpp>
@@ -112,8 +113,8 @@ namespace editor {
 			m_PanelsRender.path_inspector = m_PanelsLearn.path_inspector;
 			m_PanelsRender.trail_view = m_PanelsLearn.trail_view;
 			ui::toast(ui::ToastKind::Info, m_CurrentScenePath.empty()
-				? "The lesson's scene is yours now: Save (Ctrl+S) keeps it in this project."
-				: "The scene is in Create now.");
+				? tr("The lesson's scene is yours now: Save (Ctrl+S) keeps it in this project.")
+				: tr("The scene is in Create now."));
 			save_engine_config();
 			return;
 		}

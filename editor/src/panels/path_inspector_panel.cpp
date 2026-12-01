@@ -1,6 +1,7 @@
 #include "editor/panels/path_inspector_panel.hpp"
 #include "editor/ui/ui.hpp"
 
+#include "editor/ui/i18n.hpp"
 #include <imgui_internal.h> // FindWindowByName: open next to the Raytracer Settings
 
 #include <raytrail/core/engine.hpp>
@@ -35,7 +36,7 @@ namespace editor {
 					if (!tag->name.empty()) return tag->name;
 				}
 			}
-			return "Entity #" + std::to_string(id);
+			return fmt(tr("Entity #%u"), static_cast<unsigned>(id));
 		}
 
 		std::string rgb(const Vector3& c) {
@@ -77,28 +78,28 @@ namespace editor {
 
 		const char* light_name(ShadowSample::Light light) {
 			switch (light) {
-			case ShadowSample::Light::Point: return "Point light";
-			case ShadowSample::Light::Directional: return "Directional light";
-			default: return "Emitter";
+			case ShadowSample::Light::Point: return tr("Point light");
+			case ShadowSample::Light::Directional: return tr("Directional light");
+			default: return tr("Emitter");
 			}
 		}
 
 		// How a bounce left its vertex, for the playback's captions.
 		const char* bounce_name(PathVertex::Next how) {
 			switch (how) {
-			case PathVertex::Next::Diffuse: return "diffuse";
-			case PathVertex::Next::Specular: return "specular";
-			case PathVertex::Next::Mirror: return "mirror";
-			case PathVertex::Next::Reflect: return "off the glass";
-			case PathVertex::Next::Refract: return "through the glass";
+			case PathVertex::Next::Diffuse: return tr("diffuse");
+			case PathVertex::Next::Specular: return tr("specular");
+			case PathVertex::Next::Mirror: return tr("mirror");
+			case PathVertex::Next::Reflect: return tr("off the glass");
+			case PathVertex::Next::Refract: return tr("through the glass");
 			default: return "";
 			}
 		}
 
 		// Why a vertex that sent no bounce on is where its path stops.
 		const char* no_bounce(const PathVertex& v) {
-			if (v.below_surface) return "the bounce direction drawn pointed into the surface";
-			return "GI is off, and no mirror reflection leaves this surface";
+			if (v.below_surface) return tr("the bounce direction drawn pointed into the surface");
+			return tr("GI is off, and no mirror reflection leaves this surface");
 		}
 
 		// A window has the keyboard focus: the Scene View after a click in it
@@ -112,27 +113,27 @@ namespace editor {
 		// Why the path stops after its last vertex.
 		std::string ending(const PathRecord& r) {
 			const PathVertex& v = r.vertices.back();
-			if (v.hit == PathVertex::Hit::Sky) return "The path ends here: it left the scene.";
-			if (v.hit == PathVertex::Hit::Emitter) return "The path ends here, on a light.";
-			if (v.roulette_stop) return "The path ends here: the Russian roulette stopped it.";
-			if (v.next != PathVertex::Next::None) return "The path ends here: one more bounce would go past Max Bounces.";
-			return std::string("The path ends here: ") + no_bounce(v) + ".";
+			if (v.hit == PathVertex::Hit::Sky) return tr("The path ends here: it left the scene.");
+			if (v.hit == PathVertex::Hit::Emitter) return tr("The path ends here, on a light.");
+			if (v.roulette_stop) return tr("The path ends here: the Russian roulette stopped it.");
+			if (v.next != PathVertex::Next::None) return tr("The path ends here: one more bounce would go past Max Bounces.");
+			return fmt(tr("The path ends here: %s."), no_bounce(v));
 		}
 
 		// How a surface draws its bounces: its lobes and the chance of each,
 		// as trace_ray picks them under the current settings.
 		std::string lobe_text(const PathVertex& v, const raytrail::systems::RaytracerSystem& rt) {
-			if (v.hit == PathVertex::Hit::Glass) return "reflection or refraction, one or the other by Fresnel's odds";
-			if (v.hit != PathVertex::Hit::Surface) return "none: the path ends there";
+			if (v.hit == PathVertex::Hit::Glass) return tr("reflection or refraction, one or the other by Fresnel's odds");
+			if (v.hit != PathVertex::Hit::Surface) return tr("none: the path ends there");
 			if (!rt.enable_indirect)
-				return rt.enable_reflections ? "the mirror direction only (GI off)" : "no bounce (GI and reflections off)";
+				return rt.enable_reflections ? tr("the mirror direction only (GI off)") : tr("no bounce (GI and reflections off)");
 			const raytrail::raytracing::Shading s = raytrail::raytracing::make_shading(
 				v.normal, Vector3Negate(v.ray_direction), v.base_color, v.roughness, v.metallic);
 			const float p_spec = rt.enable_reflections ? s.p_spec : 0.0f;
 			char buf[128];
-			if (p_spec <= 0.0f) std::snprintf(buf, sizeof(buf), "diffuse only, by the cosine");
-			else if (p_spec >= 1.0f) std::snprintf(buf, sizeof(buf), "specular only: GGX, alpha %.3f", s.alpha);
-			else std::snprintf(buf, sizeof(buf), "diffuse %.0f%%, specular %.0f%% (GGX, alpha %.3f)",
+			if (p_spec <= 0.0f) std::snprintf(buf, sizeof(buf), "%s", tr("diffuse only, by the cosine"));
+			else if (p_spec >= 1.0f) std::snprintf(buf, sizeof(buf), tr("specular only: GGX, alpha %.3f"), s.alpha);
+			else std::snprintf(buf, sizeof(buf), tr("diffuse %.0f%%, specular %.0f%% (GGX, alpha %.3f)"),
 				(1.0f - p_spec) * 100.0f, p_spec * 100.0f, s.alpha);
 			return buf;
 		}
@@ -185,8 +186,8 @@ namespace editor {
 				const float t = (ImGui::GetMousePos().x - (p0.x + pad)) / (w - 2.0f * pad);
 				const int k = std::clamp(static_cast<int>(std::lround(t * static_cast<float>(n - 1))), 0, n - 1);
 				dl->AddCircleFilled(ImVec2(X(k), Y(stats.running[k])), 3.0f * scale, ImGui::GetColorU32(ui::col::text));
-				ImGui::SetTooltip("After %d sample%s: %.4f (luminance)\nThe band: the final mean, give or take one standard error,\n"
-					"which shrinks as 1 / sqrt(samples).", k + 1, k == 0 ? "" : "s", stats.running[k]);
+				ImGui::SetTooltip(tr("After %d sample%s: %.4f (luminance)\nThe band: the final mean, give or take one standard error,\n"
+					"which shrinks as 1 / sqrt(samples)."), k + 1, k == 0 ? "" : "s", stats.running[k]);
 			}
 		}
 
@@ -414,10 +415,10 @@ namespace editor {
 
 		// Open as a tab next to the Raytracer Settings the first time, and in
 		// front when a ray was just selected, to show its properties.
-		if (ImGuiWindow* settings = ImGui::FindWindowByName("Raytracer Settings"); settings && settings->DockId)
+		if (ImGuiWindow* settings = ImGui::FindWindowByName("###Raytracer Settings"); settings && settings->DockId)
 			ImGui::SetNextWindowDockID(settings->DockId, ImGuiCond_FirstUseEver);
 		if (m_RevealRay && selected_ray()) ImGui::SetNextWindowFocus();
-		const bool visible = ImGui::Begin("Path Inspector");
+		const bool visible = ImGui::Begin(window_title("Path Inspector"));
 		if (visible) draw_panel(raytracer, show_trail_view);
 		ImGui::End();
 		m_RevealRay = false;
@@ -594,38 +595,38 @@ namespace editor {
 		const float spacing = ImGui::GetStyle().ItemSpacing.x;
 		const float half = (ImGui::GetContentRegionAvail().x - cube - spacing * 2.0f) * 0.5f;
 		const bool picking_pixel = m_Picking == Pick::Pixel, picking_point = m_Picking == Pick::Point;
-		if (ui::button(picking_pixel ? ICON_FA_CROSSHAIRS "  Click a pixel" : ICON_FA_CROSSHAIRS "  Pick a pixel",
+		if (ui::button(picking_pixel ? tr(ICON_FA_CROSSHAIRS, "Click a pixel") : tr(ICON_FA_CROSSHAIRS, "Pick a pixel"),
 			picking_pixel ? ui::Kind::Primary : ui::Kind::Secondary, ImVec2(std::max(1.0f, half), 0.0f)))
 			m_Picking = picking_pixel ? Pick::None : Pick::Pixel;
-		ui::tooltip(picking_pixel ? "Clicks in the view trace a pixel. Click here to go back to click-to-focus."
-			: "Clicks in the view will trace a pixel's paths, each sample through its own spot of the pixel.");
+		ui::tooltip(picking_pixel ? tr("Clicks in the view trace a pixel. Click here to go back to click-to-focus.")
+			: tr("Clicks in the view will trace a pixel's paths, each sample through its own spot of the pixel."));
 		ImGui::SameLine();
-		if (ui::button(picking_point ? ICON_FA_LOCATION_DOT "  Click a point" : ICON_FA_LOCATION_DOT "  Pick a point",
+		if (ui::button(picking_point ? tr(ICON_FA_LOCATION_DOT, "Click a point") : tr(ICON_FA_LOCATION_DOT, "Pick a point"),
 			picking_point ? ui::Kind::Primary : ui::Kind::Secondary, ImVec2(std::max(1.0f, half), 0.0f)))
 			m_Picking = picking_point ? Pick::None : Pick::Point;
-		ui::tooltip(picking_point ? "Clicks in the view pick the point under the mouse. Click here to go back to click-to-focus."
-			: "Clicks in the view will pick a point of the world: the paths that leave it show the shape of its lobe, "
-			"and their mean is the light it sends back, estimated by Monte Carlo.");
+		ui::tooltip(picking_point ? tr("Clicks in the view pick the point under the mouse. Click here to go back to click-to-focus.")
+			: tr("Clicks in the view will pick a point of the world: the paths that leave it show the shape of its lobe, "
+			"and their mean is the light it sends back, estimated by Monte Carlo."));
 		ImGui::SameLine();
 		if (ui::icon_button(ICON_FA_CUBE, show_trail_view, cube)) show_trail_view = !show_trail_view;
-		ui::tooltip(show_trail_view ? "Close the Trail View" : "Trail View: the scene from a camera of its own, with the paths in 3D "
-			"and the render camera's image on its image plane.");
+		ui::tooltip(show_trail_view ? tr("Close the Trail View") : tr("Trail View: the scene from a camera of its own, with the paths in 3D "
+			"and the render camera's image on its image plane."));
 
 		if (m_Record.empty()) {
-			ui::empty_state(ICON_FA_ROUTE, "No path yet",
-				"Pick a pixel to see how the path tracer made it: every ray, what each surface did, the lights it "
-				"checked and what each step added. Or pick a point to see the paths that leave it.");
+			ui::empty_state(ICON_FA_ROUTE, tr("No path yet"),
+				tr("Pick a pixel to see how the path tracer made it: every ray, what each surface did, the lights it "
+				"checked and what each step added. Or pick a point to see the paths that leave it."));
 			return;
 		}
 		if (point && m_Record.vertices[0].hit == PathVertex::Hit::Sky) {
-			ui::empty_state(ICON_FA_LOCATION_DOT, "No surface there",
-				"The ray through that spot leaves the scene. Pick a point on a surface.");
+			ui::empty_state(ICON_FA_LOCATION_DOT, tr("No surface there"),
+				tr("The ray through that spot leaves the scene. Pick a point on a surface."));
 			return;
 		}
 
 		// The playback's keys, while this panel, the view or the Trail View has
 		// the focus (not while flying the camera, nor typing).
-		if ((ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || window_focused("Scene View") || window_focused("Trail View"))
+		if ((ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) || window_focused("###Scene View") || window_focused("###Trail View"))
 			&& !ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
 			if (m_WalkOn) {
 				// The BVH walk, while it shows.
@@ -646,27 +647,27 @@ namespace editor {
 
 		ImGui::Spacing();
 		ImGui::AlignTextToFramePadding();
-		if (point) ImGui::Text("Point on %s", entity_name(m_Record.vertices[0].entity).c_str());
-		else ImGui::Text("Pixel %d, %d", m_Record.x, m_Record.y);
+		if (point) ImGui::Text(tr("Point on %s"), entity_name(m_Record.vertices[0].entity).c_str());
+		else ImGui::Text(tr("Pixel %d, %d"), m_Record.x, m_Record.y);
 		ImGui::SameLine();
-		ui::dim_text("sample");
+		ui::dim_text(tr("sample"));
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(ImGui::GetFrameHeight() * 4.0f);
 		if (ImGui::InputInt("##sample", &m_Sample)) m_Sample = std::max(0, m_Sample);
-		ui::tooltip(point ? "Each sample leaves the point in its own random direction; step through them."
-			: "Each sample of a pixel takes its own random path; step through them.");
+		ui::tooltip(point ? tr("Each sample leaves the point in its own random direction; step through them.")
+			: tr("Each sample of a pixel takes its own random path; step through them."));
 
 		if (ui::begin_properties("##path_summary")) {
-			ui::property("Sample value", "What this path brings back: the sum of what each vertex adds.");
+			ui::property(tr("Sample value"), tr("What this path brings back: the sum of what each vertex adds."));
 			swatch("##value", m_Record.clamped, raytracer.exposure);
 			ImGui::SameLine();
 			ImGui::TextUnformatted(rgb(m_Record.radiance).c_str());
 			if (m_Record.clamped.x != m_Record.radiance.x || m_Record.clamped.y != m_Record.radiance.y
 				|| m_Record.clamped.z != m_Record.radiance.z) {
-				ui::property("After the clamp", "Firefly clamp (Raytracer Settings): a sample brighter than this is scaled down.");
+				ui::property(tr("After the clamp"), tr("Firefly clamp (Raytracer Settings): a sample brighter than this is scaled down."));
 				ImGui::TextUnformatted(rgb(m_Record.clamped).c_str());
 			}
-			ui::property("Vertices");
+			ui::property(tr("Vertices"));
 			ImGui::Text("%d", static_cast<int>(m_Record.vertices.size()));
 			ui::end_properties();
 		}
@@ -677,35 +678,35 @@ namespace editor {
 		if (const RayId selected = selected_ray()) {
 			if (m_RevealRay) ImGui::SetScrollHereY(0.0f);
 			if (selected.kind == RayId::Kind::Vertex) {
-				if (ui::section_header("##Arriving", ICON_FA_ARROWS_TO_DOT, "Light Arriving")) {
+				if (ui::section_header("##Arriving", ICON_FA_ARROWS_TO_DOT, tr("Light Arriving"))) {
 					draw_arriving(raytracer);
 					ImGui::Spacing();
 				}
-			} else if (ui::section_header("##Ray", ICON_FA_ARROW_RIGHT_LONG, "Ray")) {
+			} else if (ui::section_header("##Ray", ICON_FA_ARROW_RIGHT_LONG, tr("Ray"))) {
 				draw_ray(raytracer);
 				ImGui::Spacing();
 			}
 		} else {
 			ImGui::PushTextWrapPos(0.0f);
-			ui::dim_text("Click a ray in the view or the Trail View to see all its properties, or a numbered point to see the "
-				"light that arrives there.");
+			ui::dim_text(tr("Click a ray in the view or the Trail View to see all its properties, or a numbered point to see the "
+				"light that arrives there."));
 			ImGui::PopTextWrapPos();
 			ImGui::Spacing();
 		}
-		if (m_WalkOn && ui::section_header("##BvhWalk", ICON_FA_SITEMAP, "BVH Walk")) {
+		if (m_WalkOn && ui::section_header("##BvhWalk", ICON_FA_SITEMAP, tr("BVH Walk"))) {
 			draw_walk();
 			ImGui::Spacing();
 		}
 
-		if (ui::section_header("##StepByStep", ICON_FA_LIST_OL, "Step by Step")) {
+		if (ui::section_header("##StepByStep", ICON_FA_LIST_OL, tr("Step by Step"))) {
 			draw_playback();
 			ImGui::Spacing();
 		}
-		if (ui::section_header("##Samples", ICON_FA_LAYER_GROUP, "Samples")) {
+		if (ui::section_header("##Samples", ICON_FA_LAYER_GROUP, tr("Samples"))) {
 			draw_samples(raytracer);
 			ImGui::Spacing();
 		}
-		if (ui::section_header("##Vertices", ICON_FA_ROUTE, "Vertices")) {
+		if (ui::section_header("##Vertices", ICON_FA_ROUTE, tr("Vertices"))) {
 			// While a path plays back, the vertex it is on stands out, and the
 			// ones it hasn't reached yet are faint.
 			const bool playing_back = !m_Playback.at_end(steps);
@@ -725,10 +726,10 @@ namespace editor {
 
 			ImGui::Spacing();
 			ImGui::PushTextWrapPos(0.0f);
-			ImGui::TextColored(ui::col::text_dim, "Rays: white the first (from the camera, or to the point), orange diffuse, "
+			ImGui::TextColored(ui::col::text_dim, "%s", tr("Rays: white the first (from the camera, or to the point), orange diffuse, "
 				"blue specular, green through glass; shadow rays yellow when they reach the light, red when blocked. "
 				"Faint: the other samples' paths. At a point, a dot on each sample's first bounce, all as far from it, "
-				"draws its lobe, and the violet line is the surface's normal.");
+				"draws its lobe, and the violet line is the surface's normal."));
 			ImGui::PopTextWrapPos();
 		}
 	}
@@ -740,33 +741,33 @@ namespace editor {
 		const bool point = m_Mode == Mode::Point;
 
 		if (ui::icon_button(ICON_FA_BACKWARD_FAST, false, b)) { m_Playback.first(steps); m_Played = true; }
-		ui::tooltip(point ? "First step: the ray to the point" : "First step: the camera ray", "Home");
+		ui::tooltip(point ? tr("First step: the ray to the point") : tr("First step: the camera ray"), tr("Home"));
 		ImGui::SameLine(0.0f, gap);
 		if (ui::icon_button(ICON_FA_BACKWARD_STEP, false, b)) { m_Playback.prev(steps); m_Played = true; }
-		ui::tooltip("One step back", "Left");
+		ui::tooltip(tr("One step back"), tr("Left"));
 		ImGui::SameLine(0.0f, gap);
 		const bool playing = m_Playback.playing();
 		if (ui::icon_button(playing ? ICON_FA_PAUSE : ICON_FA_PLAY, playing, b)) { m_Playback.toggle(steps); m_Played = true; }
-		ui::tooltip(playing ? "Pause" : point ? "Play the path: the ray to the point, then each bounce and its shadow rays"
-			: "Play the path: the camera ray, then each bounce and its shadow rays", "Space");
+		ui::tooltip(playing ? tr("Pause") : point ? tr("Play the path: the ray to the point, then each bounce and its shadow rays")
+			: tr("Play the path: the camera ray, then each bounce and its shadow rays"), tr("Space"));
 		ImGui::SameLine(0.0f, gap);
 		if (ui::icon_button(ICON_FA_FORWARD_STEP, false, b)) { m_Playback.next(steps); m_Played = true; }
-		ui::tooltip("One step on", "Right");
+		ui::tooltip(tr("One step on"), tr("Right"));
 		ImGui::SameLine(0.0f, gap);
 		if (ui::icon_button(ICON_FA_FORWARD_FAST, false, b)) { m_Playback.last(); m_Played = false; }
-		ui::tooltip("The whole path", "End");
+		ui::tooltip(tr("The whole path"), tr("End"));
 
 		ImGui::SameLine();
 		ImGui::AlignTextToFramePadding();
 		const bool overview = m_Playback.at_end(steps) && !m_Played;
-		if (overview) ImGui::TextColored(ui::col::text_dim, "%d step%s", steps, steps == 1 ? "" : "s");
-		else ImGui::Text("Step %d of %d", std::max(1, m_Playback.current(steps) + 1), steps);
+		if (overview) ImGui::TextColored(ui::col::text_dim, tr("%d step%s"), steps, steps == 1 ? "" : "s");
+		else ImGui::Text(tr("Step %d of %d"), std::max(1, m_Playback.current(steps) + 1), steps);
 
 		ImGui::SameLine();
 		if (ImGui::GetContentRegionAvail().x < 60.0f * ui::ui_scale()) ImGui::NewLine();
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		ImGui::SliderFloat("##speed", &m_Playback.speed, 0.25f, 4.0f, "%.2gx", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-		ui::tooltip("Playback speed, in steps per second.");
+		ui::tooltip(tr("Playback speed, in steps per second."));
 
 		// What the step on screen does, or what there is to play.
 		std::string caption;
@@ -775,9 +776,9 @@ namespace editor {
 			for (const PathVertex& v : m_Record.vertices) shadows += static_cast<int>(v.shadows.size());
 			const int rays = static_cast<int>(m_Record.vertices.size());
 			char buf[320];
-			std::snprintf(buf, sizeof(buf), "%d ray%s and %d shadow ray%s. Play the path, or step through it, to see the "
-				"tracer take them in order: %s, then each bounce and the shadow rays it sends to the lights.",
-				rays, rays == 1 ? "" : "s", shadows, shadows == 1 ? "" : "s", point ? "the ray to the point" : "the camera ray");
+			std::snprintf(buf, sizeof(buf), tr("%d ray%s and %d shadow ray%s. Play the path, or step through it, to see the "
+				"tracer take them in order: %s, then each bounce and the shadow rays it sends to the lights."),
+				rays, rays == 1 ? "" : "s", shadows, shadows == 1 ? "" : "s", point ? tr("the ray to the point") : tr("the camera ray"));
 			caption = buf;
 		} else {
 			caption = step_caption(std::max(0, m_Playback.current(steps)));
@@ -795,26 +796,26 @@ namespace editor {
 		char buf[384];
 		if (st.kind == PathStep::Kind::Ray) {
 			char ray[64];
-			if (st.vertex == 0) std::snprintf(ray, sizeof(ray), "%s", m_Mode == Mode::Point ? "The ray to the point" : "Camera ray");
-			else std::snprintf(ray, sizeof(ray), "Bounce %d, %s", st.vertex, bounce_name(m_Record.vertices[st.vertex - 1].next));
+			if (st.vertex == 0) std::snprintf(ray, sizeof(ray), "%s", m_Mode == Mode::Point ? tr("The ray to the point") : tr("Camera ray"));
+			else std::snprintf(ray, sizeof(ray), tr("Bounce %d, %s"), st.vertex, bounce_name(m_Record.vertices[st.vertex - 1].next));
 			switch (v.hit) {
 			case PathVertex::Hit::Sky:
-				if (st.vertex == 0) std::snprintf(buf, sizeof(buf), "%s: it hits nothing, so the pixel shows the sky.", ray);
-				else std::snprintf(buf, sizeof(buf), "%s: it leaves the scene, and the sky adds its light.", ray);
+				if (st.vertex == 0) std::snprintf(buf, sizeof(buf), tr("%s: it hits nothing, so the pixel shows the sky."), ray);
+				else std::snprintf(buf, sizeof(buf), tr("%s: it leaves the scene, and the sky adds its light."), ray);
 				break;
 			case PathVertex::Hit::Emitter:
-				if (!v.counted) std::snprintf(buf, sizeof(buf), "%s: lands on the light %s, already counted: the vertex before "
-					"took its light by sampling it.", ray, name.c_str());
-				else if (v.mis < 1.0f) std::snprintf(buf, sizeof(buf), "%s: lands on the light %s, which adds %s of its glow: the "
-					"vertex before sampled it too and counted the rest (multiple importance sampling).", ray, name.c_str(),
+				if (!v.counted) std::snprintf(buf, sizeof(buf), tr("%s: lands on the light %s, already counted: the vertex before "
+					"took its light by sampling it."), ray, name.c_str());
+				else if (v.mis < 1.0f) std::snprintf(buf, sizeof(buf), tr("%s: lands on the light %s, which adds %s of its glow: the "
+					"vertex before sampled it too and counted the rest (multiple importance sampling)."), ray, name.c_str(),
 					share_text(v.mis).c_str());
-				else std::snprintf(buf, sizeof(buf), "%s: lands on the light %s, which adds its glow.", ray, name.c_str());
+				else std::snprintf(buf, sizeof(buf), tr("%s: lands on the light %s, which adds its glow."), ray, name.c_str());
 				break;
 			case PathVertex::Hit::Glass:
-				std::snprintf(buf, sizeof(buf), "%s: lands on %s (glass), %.2f away.", ray, name.c_str(), v.distance);
+				std::snprintf(buf, sizeof(buf), tr("%s: lands on %s (glass), %.2f away."), ray, name.c_str(), v.distance);
 				break;
 			default:
-				std::snprintf(buf, sizeof(buf), "%s: lands on %s, %.2f away.", ray, name.c_str(), v.distance);
+				std::snprintf(buf, sizeof(buf), tr("%s: lands on %s, %.2f away."), ray, name.c_str(), v.distance);
 				break;
 			}
 		} else {
@@ -834,11 +835,11 @@ namespace editor {
 				if (!parts.empty()) parts += ", ";
 				parts += part;
 			};
-			add(reach, "1 reaches its light", "reach their lights");
-			add(glass, "1 gets through glass", "get through glass");
-			add(blocked, "1 is blocked", "are blocked");
+			add(reach, tr("1 reaches its light"), tr("reach their lights"));
+			add(glass, tr("1 gets through glass"), tr("get through glass"));
+			add(blocked, tr("1 is blocked"), tr("are blocked"));
 			const int n = static_cast<int>(v.shadows.size());
-			std::snprintf(buf, sizeof(buf), "At %s the tracer samples the lights with %d shadow ray%s: %s.",
+			std::snprintf(buf, sizeof(buf), tr("At %s the tracer samples the lights with %d shadow ray%s: %s."),
 				name.c_str(), n, n == 1 ? "" : "s", parts.c_str());
 		}
 		std::string caption = buf;
@@ -849,75 +850,75 @@ namespace editor {
 	void PathInspectorPanel::draw_samples(const raytrail::systems::RaytracerSystem& raytracer) {
 		const bool point = m_Mode == Mode::Point;
 		if (ui::begin_properties("##samples")) {
-			ui::property("Show", point
-				? "Draws the paths of the point's first samples, faint: each leaves the point in a direction drawn from "
+			ui::property(tr("Show"), point
+				? tr("Draws the paths of the point's first samples, faint: each leaves the point in a direction drawn from "
 				"its lobe, and a dot on each, all as far from the point, draws the lobe's shape. While a path plays "
-				"back, they follow it one bounce at a time."
-				: "Draws the paths of the pixel's first samples over the image, faint, to show how they spread: where "
+				"back, they follow it one bounce at a time.")
+				: tr("Draws the paths of the pixel's first samples over the image, faint, to show how they spread: where "
 				"the camera rays land inside the pixel, and how each surface scatters the bounces. While a path plays "
-				"back, they follow it one bounce at a time.");
+				"back, they follow it one bounce at a time."));
 			ImGui::Checkbox("##show_samples", &m_ShowSamples);
 			ImGui::SameLine();
 			ImGui::BeginDisabled(!m_ShowSamples);
 			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::SliderInt("##sample_count", &m_SampleCount, 4, 128, "%d paths", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+			ImGui::SliderInt("##sample_count", &m_SampleCount, 4, 128, tr("%d paths"), ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
 			ImGui::EndDisabled();
-			ui::tooltip(point ? "How many samples to take at the point." : "How many of the pixel's samples to draw: its "
-				"first ones, as a fresh accumulation takes them.");
+			ui::tooltip(point ? tr("How many samples to take at the point.") : tr("How many of the pixel's samples to draw: its "
+				"first ones, as a fresh accumulation takes them."));
 
 			if (m_ShowSamples && !m_Samples.empty()) {
 				char label[32];
-				std::snprintf(label, sizeof(label), "Mean of %d", static_cast<int>(m_Samples.size()));
+				std::snprintf(label, sizeof(label), tr("Mean of %d"), static_cast<int>(m_Samples.size()));
 				ui::property(label, point
-					? "The Monte Carlo estimate of the light the point sends back along its ray: the average of what its "
-					"samples bring back (after the firefly clamp)."
-					: "The average of these samples, after the firefly clamp. The image is the average of each pixel's "
-					"samples, so the pixel converges to this as it accumulates.");
+					? tr("The Monte Carlo estimate of the light the point sends back along its ray: the average of what its "
+					"samples bring back (after the firefly clamp).")
+					: tr("The average of these samples, after the firefly clamp. The image is the average of each pixel's "
+					"samples, so the pixel converges to this as it accumulates."));
 				swatch("##mean", m_Stats.mean, raytracer.exposure);
 				ImGui::SameLine();
 				ImGui::TextUnformatted(rgb(m_Stats.mean).c_str());
 
-				ui::property("Error", "How far the mean may still be off, in luminance: one sample strays about sigma from "
-					"it, so the mean of N strays about sigma / sqrt(N), its standard error. Four times the samples halve it.");
-				ImGui::Text("\xC2\xB1 %.4f", m_Stats.std_error);
+				ui::property(tr("Error"), tr("How far the mean may still be off, in luminance: one sample strays about sigma from "
+					"it, so the mean of N strays about sigma / sqrt(N), its standard error. Four times the samples halve it."));
+				ImGui::Text(tr("\xC2\xB1 %.4f"), m_Stats.std_error);
 				ImGui::SameLine();
-				ImGui::TextColored(ui::col::text_dim, " one sample \xC2\xB1 %.4f", m_Stats.sigma);
+				ImGui::TextColored(ui::col::text_dim, tr(" one sample \xC2\xB1 %.4f"), m_Stats.sigma);
 
 				if (point) {
-					ui::property("Direct", "The light the point's own light samples add (next event estimation), plus the "
-						"ambient fill. Only the soft shadows' random spots on the lights make it vary.");
+					ui::property(tr("Direct"), tr("The light the point's own light samples add (next event estimation), plus the "
+						"ambient fill. Only the soft shadows' random spots on the lights make it vary."));
 					swatch("##direct", m_Direct, raytracer.exposure);
 					ImGui::SameLine();
 					ImGui::TextUnformatted(rgb(m_Direct).c_str());
-					ui::property("Indirect", "The light the bounces bring back from the rest of the scene: where the noise "
-						"comes from, since each sample bounces somewhere else.");
+					ui::property(tr("Indirect"), tr("The light the bounces bring back from the rest of the scene: where the noise "
+						"comes from, since each sample bounces somewhere else."));
 					swatch("##indirect", m_Indirect, raytracer.exposure);
 					ImGui::SameLine();
 					ImGui::TextUnformatted(rgb(m_Indirect).c_str());
-					ui::property("Lobe", "How the surface draws its bounce directions under the current settings: the "
+					ui::property(tr("Lobe"), tr("How the surface draws its bounce directions under the current settings: the "
 						"diffuse lobe by the cosine, the specular one through GGX's visible normals, each about as often "
-						"as it reflects light.");
+						"as it reflects light."));
 					ImGui::TextWrapped("%s", lobe_text(m_Record.vertices[0], raytracer).c_str());
 				}
 			}
 			ui::end_properties();
 		}
 		if (m_ShowSamples && m_Stats.running.size() > 1) {
-			ui::dim_text("The mean, sample after sample");
+			ui::dim_text(tr("The mean, sample after sample"));
 			draw_convergence(m_Stats);
 		}
 		// What that light is made of: the direct light, then what each bounce
 		// ray brings back (the bounces a Light by bounce view shows stand out).
 		if (m_ShowSamples && !m_Samples.empty()) {
 			ImGui::Spacing();
-			ui::dim_text("Its light, bounce by bounce");
+			ui::dim_text(tr("Its light, bounce by bounce"));
 			ui::tooltip(point
-				? "The light the point sends back, split by where it comes from: its own direct light (bounce 0), then "
+				? tr("The light the point sends back, split by where it comes from: its own direct light (bounce 0), then "
 				"what each bounce ray brings back. Each adds less, as every surface absorbs part of the light. "
-				"Raytracer Settings > View > Light by bounce shows it over the whole image."
-				: "The pixel's light, split by where it comes from: the direct light the camera ray finds (bounce 0), then "
+				"Raytracer Settings > View > Light by bounce shows it over the whole image.")
+				: tr("The pixel's light, split by where it comes from: the direct light the camera ray finds (bounce 0), then "
 				"what each bounce ray brings back. Each adds less, as every surface absorbs part of the light. "
-				"Raytracer Settings > View > Light by bounce shows it over the whole image.");
+				"Raytracer Settings > View > Light by bounce shows it over the whole image."));
 			draw_light_by_bounce(light_by_bounce(m_Samples), raytracer);
 		}
 	}
@@ -925,9 +926,9 @@ namespace editor {
 	void PathInspectorPanel::draw_vertex(const PathVertex& v, int index, bool last, const ImVec4& title_colour) {
 		std::string title;
 		switch (v.hit) {
-		case PathVertex::Hit::Sky: title = "Sky"; break;
-		case PathVertex::Hit::Emitter: title = "Emitter: " + entity_name(v.entity); break;
-		case PathVertex::Hit::Glass: title = "Glass: " + entity_name(v.entity); break;
+		case PathVertex::Hit::Sky: title = tr("Sky"); break;
+		case PathVertex::Hit::Emitter: title = fmt(tr("Emitter: %s"), entity_name(v.entity).c_str()); break;
+		case PathVertex::Hit::Glass: title = fmt(tr("Glass: %s"), entity_name(v.entity).c_str()); break;
 		default: title = entity_name(v.entity); break;
 		}
 		char label[160];
@@ -944,80 +945,80 @@ namespace editor {
 		const Vector3 added = mul(v.throughput, v.emitted);
 		if (ui::begin_properties("##vertex")) {
 			if (v.hit != PathVertex::Hit::Sky) {
-				ui::property("Surface");
+				ui::property(tr("Surface"));
 				swatch("##base", v.base_color, 1.0f);
 				ImGui::SameLine();
-				ImGui::Text("rough %.2f  metal %.2f%s", v.roughness, v.metallic, v.transmission > 0.0f ? "  glass" : "");
-				ui::property("Distance", "How far the ray travelled to get here.");
+				ImGui::Text(tr("rough %.2f  metal %.2f%s"), v.roughness, v.metallic, v.transmission > 0.0f ? tr("  glass") : "");
+				ui::property(tr("Distance"), tr("How far the ray travelled to get here."));
 				ImGui::Text("%.3f", v.distance);
 			}
-			ui::property("Path weight", "What the path carries here: the product of the weights of the bounces before.");
+			ui::property(tr("Path weight"), tr("What the path carries here: the product of the weights of the bounces before."));
 			ImGui::TextUnformatted(rgb(v.throughput).c_str());
 
 			switch (v.hit) {
 			case PathVertex::Hit::Sky:
-				ui::property("Sky light", "The sky's radiance in the ray's direction.");
+				ui::property(tr("Sky light"), tr("The sky's radiance in the ray's direction."));
 				break;
 			case PathVertex::Hit::Emitter:
-				ui::property("Emitted", !v.counted ? "Not counted: the vertex before already took this emitter's light by sampling it."
-					: v.mis < 1.0f ? "A share of the emitter's radiance (multiple importance sampling): the vertex before sampled "
+				ui::property(tr("Emitted"), !v.counted ? tr("Not counted: the vertex before already took this emitter's light by sampling it.")
+					: v.mis < 1.0f ? tr("A share of the emitter's radiance (multiple importance sampling): the vertex before sampled "
 					"this emitter too, and its shadow ray counted the rest. Each way keeps the share the power heuristic gives it, "
-					"by how likely it was to find this direction."
-					: "The emitter's radiance, seen directly or in a reflection.");
+					"by how likely it was to find this direction.")
+					: tr("The emitter's radiance, seen directly or in a reflection."));
 				break;
 			case PathVertex::Hit::Glass:
-				ui::property("Light here", "Glass adds no light of its own: it only passes the path on.");
+				ui::property(tr("Light here"), tr("Glass adds no light of its own: it only passes the path on."));
 				break;
 			default:
-				ui::property("Light here", "Direct light from the lights it sampled, plus the ambient fill.");
+				ui::property(tr("Light here"), tr("Direct light from the lights it sampled, plus the ambient fill."));
 				break;
 			}
-			if (v.hit == PathVertex::Hit::Emitter && !v.counted) ImGui::TextUnformatted("already counted");
-			else if (v.hit == PathVertex::Hit::Emitter && v.mis < 1.0f) ImGui::Text("%s  (%s of it)", rgb(v.emitted).c_str(), share_text(v.mis).c_str());
+			if (v.hit == PathVertex::Hit::Emitter && !v.counted) ImGui::TextUnformatted(tr("already counted"));
+			else if (v.hit == PathVertex::Hit::Emitter && v.mis < 1.0f) ImGui::Text(tr("%s  (%s of it)"), rgb(v.emitted).c_str(), share_text(v.mis).c_str());
 			else ImGui::TextUnformatted(rgb(v.emitted).c_str());
-			ui::property("Adds to pixel", "Path weight x light here.");
+			ui::property(tr("Adds to pixel"), tr("Path weight x light here."));
 			ImGui::TextUnformatted(rgb(added).c_str());
 
 			// How the path went on, or why it stopped.
-			ui::property("Then");
+			ui::property(tr("Then"));
 			char then[160] = "";
 			switch (v.next) {
 			case PathVertex::Next::Diffuse:
-				std::snprintf(then, sizeof(then), "diffuse bounce (chance %.0f%%), pdf %.3f", (1.0f - v.p_spec) * 100.0f, v.pdf);
+				std::snprintf(then, sizeof(then), tr("diffuse bounce (chance %.0f%%), pdf %.3f"), (1.0f - v.p_spec) * 100.0f, v.pdf);
 				break;
 			case PathVertex::Next::Specular:
-				std::snprintf(then, sizeof(then), "specular bounce, GGX (chance %.0f%%), pdf %.3f", v.p_spec * 100.0f, v.pdf);
+				std::snprintf(then, sizeof(then), tr("specular bounce, GGX (chance %.0f%%), pdf %.3f"), v.p_spec * 100.0f, v.pdf);
 				break;
-			case PathVertex::Next::Mirror: std::snprintf(then, sizeof(then), "mirror reflection (GI off)"); break;
-			case PathVertex::Next::Reflect: std::snprintf(then, sizeof(then), "reflection off the glass"); break;
-			case PathVertex::Next::Refract: std::snprintf(then, sizeof(then), "refraction into the glass"); break;
+			case PathVertex::Next::Mirror: std::snprintf(then, sizeof(then), "%s", tr("mirror reflection (GI off)")); break;
+			case PathVertex::Next::Reflect: std::snprintf(then, sizeof(then), "%s", tr("reflection off the glass")); break;
+			case PathVertex::Next::Refract: std::snprintf(then, sizeof(then), "%s", tr("refraction into the glass")); break;
 			default:
-				if (v.hit == PathVertex::Hit::Sky) std::snprintf(then, sizeof(then), "the path left the scene");
-				else if (v.hit == PathVertex::Hit::Emitter) std::snprintf(then, sizeof(then), "the path ends on the light");
-				else std::snprintf(then, sizeof(then), "no bounce: %s", no_bounce(v));
+				if (v.hit == PathVertex::Hit::Sky) std::snprintf(then, sizeof(then), "%s", tr("the path left the scene"));
+				else if (v.hit == PathVertex::Hit::Emitter) std::snprintf(then, sizeof(then), "%s", tr("the path ends on the light"));
+				else std::snprintf(then, sizeof(then), tr("no bounce: %s"), no_bounce(v));
 				break;
 			}
 			ImGui::TextWrapped("%s", then);
 			if (v.next != PathVertex::Next::None) {
-				ui::property("Bounce weight", "f x cos / pdf: how much of the light found further along this surface passes on.");
+				ui::property(tr("Bounce weight"), tr("f x cos / pdf: how much of the light found further along this surface passes on."));
 				ImGui::TextUnformatted(rgb(v.weight).c_str());
 				if (v.roulette_stop) {
-					ui::property("Roulette", "Russian roulette: a path that carries little light is stopped at random, "
-						"and the survivors are weighted up so the average stays right.");
-					ImGui::TextUnformatted("stopped the path here");
+					ui::property(tr("Roulette"), tr("Russian roulette: a path that carries little light is stopped at random, "
+						"and the survivors are weighted up so the average stays right."));
+					ImGui::TextUnformatted(tr("stopped the path here"));
 				} else if (v.survival < 1.0f) {
-					ui::property("Roulette", "Russian roulette: the chance the path survived, and its weight was divided by it.");
-					ImGui::Text("survived (chance %.0f%%)", v.survival * 100.0f);
+					ui::property(tr("Roulette"), tr("Russian roulette: the chance the path survived, and its weight was divided by it."));
+					ImGui::Text(tr("survived (chance %.0f%%)"), v.survival * 100.0f);
 				} else if (last) {
-					ui::property("Max Bounces", "The next ray would have gone past Max Bounces (Raytracer Settings).");
-					ImGui::TextUnformatted("the path stops here");
+					ui::property(tr("Max Bounces"), tr("The next ray would have gone past Max Bounces (Raytracer Settings)."));
+					ImGui::TextUnformatted(tr("the path stops here"));
 				}
 			}
 			ui::end_properties();
 		}
 
 		if (!v.shadows.empty()) {
-			ui::dim_text("Lights sampled (shadow rays)");
+			ui::dim_text(tr("Lights sampled (shadow rays)"));
 			if (ui::begin_properties("##lights")) {
 				for (size_t k = 0; k < v.shadows.size(); ++k) {
 					const ShadowSample& s = v.shadows[k];
@@ -1025,10 +1026,10 @@ namespace editor {
 					std::snprintf(name, sizeof(name), "%s %d", light_name(s.light), s.index + 1);
 					ui::property(name);
 					const float vis = std::max({ s.visibility.x, s.visibility.y, s.visibility.z });
-					if (vis <= 0.0f) ImGui::TextColored(ui::col::danger, "blocked");
-					else if (s.mis < 1.0f) ImGui::Text("%s  +%s  (%s share)", vis < 0.999f ? "through glass" : "reaches it",
+					if (vis <= 0.0f) ImGui::TextColored(ui::col::danger, "%s", tr("blocked"));
+					else if (s.mis < 1.0f) ImGui::Text(tr("%s  +%s  (%s share)"), vis < 0.999f ? tr("through glass") : tr("reaches it"),
 						rgb(s.radiance).c_str(), share_text(s.mis).c_str());
-					else ImGui::Text("%s  +%s", vis < 0.999f ? "through glass" : "reaches it", rgb(s.radiance).c_str());
+					else ImGui::Text("%s  +%s", vis < 0.999f ? tr("through glass") : tr("reaches it"), rgb(s.radiance).c_str());
 				}
 				ui::end_properties();
 			}
@@ -1038,10 +1039,10 @@ namespace editor {
 		// back along the ray that reached it, sample by sample.
 		const bool surface = v.hit == PathVertex::Hit::Surface || v.hit == PathVertex::Hit::Glass;
 		if (surface && !(m_Mode == Mode::Point && index == 0)) {
-			if (ui::button(ICON_FA_LOCATION_DOT "  Inspect this point", ui::Kind::Ghost))
+			if (ui::button(tr(ICON_FA_LOCATION_DOT, "Inspect this point"), ui::Kind::Ghost))
 				inspect_point({ v.ray_origin, v.ray_direction }, pick_u());
-			ui::tooltip("See the paths that leave this point along this ray: the shape of its lobe, and the Monte Carlo "
-				"estimate of the light it sends back that way.");
+			ui::tooltip(tr("See the paths that leave this point along this ray: the shape of its lobe, and the Monte Carlo "
+				"estimate of the light it sends back that way."));
 		}
 		ImGui::TreePop();
 		if (header_hovered) m_Hovered = index;
@@ -1054,7 +1055,7 @@ namespace editor {
 		const int i = id.vertex;
 		const PathVertex& v = m_Record.vertices[static_cast<size_t>(i)];
 		const auto vertex_name = [&](int k) {
-			return "vertex " + std::to_string(k + 1) + ", " + entity_name(m_Record.vertices[static_cast<size_t>(k)].entity);
+			return fmt(tr("vertex %d, %s"), k + 1, entity_name(m_Record.vertices[static_cast<size_t>(k)].entity).c_str());
 		};
 		// A colour, its swatch, and its share of the sample's value (in luminance).
 		const float sample_luminance = raytrail::raytracing::luminance(m_Record.radiance);
@@ -1063,33 +1064,33 @@ namespace editor {
 			ImGui::SameLine();
 			ImGui::TextUnformatted(rgb(c).c_str());
 			if (share && sample_luminance > 0.0f)
-				ImGui::TextColored(ui::col::text_dim, "%.0f%% of the sample's value",
+				ImGui::TextColored(ui::col::text_dim, tr("%.0f%% of the sample's value"),
 					100.0f * raytrail::raytracing::luminance(c) / sample_luminance);
 		};
 		const auto words = [](const std::string& text) { ImGui::TextWrapped("%s", text.c_str()); };
-		const auto angle = [](float c) { ImGui::Text("%.1f\xC2\xB0 from the normal  (cos %.3f)", degrees(c), c); };
+		const auto angle = [](float c) { ImGui::Text(tr("%.1f\xC2\xB0 from the normal  (cos %.3f)"), degrees(c), c); };
 
 		// What it is, and a button to let it go.
 		char title[128];
 		if (id.kind == RayId::Kind::Path) {
-			if (i == 0) std::snprintf(title, sizeof(title), "%s", point ? "The ray to the point" : "The camera ray");
-			else std::snprintf(title, sizeof(title), "Bounce %d, %s", i, bounce_name(m_Record.vertices[static_cast<size_t>(i - 1)].next));
+			if (i == 0) std::snprintf(title, sizeof(title), "%s", point ? tr("The ray to the point") : tr("The camera ray"));
+			else std::snprintf(title, sizeof(title), tr("Bounce %d, %s"), i, bounce_name(m_Record.vertices[static_cast<size_t>(i - 1)].next));
 		} else {
 			const ShadowSample& sh = v.shadows[static_cast<size_t>(id.shadow)];
-			std::snprintf(title, sizeof(title), "Shadow ray to %s %d", light_name(sh.light), sh.index + 1);
+			std::snprintf(title, sizeof(title), tr("Shadow ray to %s %d"), light_name(sh.light), sh.index + 1);
 		}
 		const float b = ImGui::GetFrameHeight();
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextColored(ui::col::accent_text, "%s", title);
 		ImGui::SameLine();
-		ImGui::TextColored(ui::col::text_dim, "of sample %d", m_Sample);
+		ImGui::TextColored(ui::col::text_dim, tr("of sample %d"), m_Sample);
 		ImGui::SameLine();
 		ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - b));
 		if (ui::icon_button(ICON_FA_XMARK, false, b)) {
 			m_Selected = {};
 			return;
 		}
-		ui::tooltip("Let go of the ray (so does a click where there is none)");
+		ui::tooltip(tr("Let go of the ray (so does a click where there is none)"));
 
 		if (!ui::begin_properties("##ray")) return;
 		if (id.kind == RayId::Kind::Path) {
@@ -1097,121 +1098,121 @@ namespace editor {
 			const Vector3 d = v.ray_direction;
 			const bool sky = v.hit == PathVertex::Hit::Sky;
 
-			ui::property("From", "Where the ray starts.");
-			words(from ? vertex_name(i - 1) : point ? "where the camera was (every sample takes this ray)" : "the camera's eye");
-			ui::property("To", "What the ray found.");
-			words(sky ? "nothing: it leaves the scene, toward the sky" : vertex_name(i));
-			ui::property("Origin");
+			ui::property(tr("From"), tr("Where the ray starts."));
+			words(from ? vertex_name(i - 1) : point ? tr("where the camera was (every sample takes this ray)") : tr("the camera's eye"));
+			ui::property(tr("To"), tr("What the ray found."));
+			words(sky ? tr("nothing: it leaves the scene, toward the sky") : vertex_name(i));
+			ui::property(tr("Origin"));
 			ImGui::TextUnformatted(xyz(v.ray_origin).c_str());
-			ui::property("Direction", "A unit vector.");
+			ui::property(tr("Direction"), tr("A unit vector."));
 			ImGui::TextUnformatted(xyz(d).c_str());
-			ui::property("Length", "How far it went to what it found.");
-			if (sky) ImGui::TextUnformatted("endless");
+			ui::property(tr("Length"), tr("How far it went to what it found."));
+			if (sky) ImGui::TextUnformatted(tr("endless"));
 			else ImGui::Text("%.3f", v.distance);
 			if (!sky) {
-				ui::property("End", "Where it landed.");
+				ui::property(tr("End"), tr("Where it landed."));
 				ImGui::TextUnformatted(xyz(v.position).c_str());
 			}
 			if (from) {
-				ui::property("Leaves at", "The angle between the ray and the normal of the surface it leaves. Its cosine weighs "
-					"the light the ray brings back to that surface (Lambert's cosine law).");
+				ui::property(tr("Leaves at"), tr("The angle between the ray and the normal of the surface it leaves. Its cosine weighs "
+					"the light the ray brings back to that surface (Lambert's cosine law)."));
 				angle(std::abs(Vector3DotProduct(from->normal, d)));
 			}
 			if (!sky) {
-				ui::property("Arrives at", "The angle between the ray and the normal of the surface it reaches.");
+				ui::property(tr("Arrives at"), tr("The angle between the ray and the normal of the surface it reaches."));
 				angle(std::abs(Vector3DotProduct(v.normal, d)));
 			}
 
 			// How the tracer chose it, and what that choice weighs.
-			ui::property("Chosen", "How the tracer picked this direction.");
+			ui::property(tr("Chosen"), tr("How the tracer picked this direction."));
 			if (!from) {
-				ImGui::TextWrapped("%s", point ? "fixed: the ray that reached the point, the same for every sample"
-					: raytracer.aperture > 0.0f ? "through a random spot of the pixel (anti-aliasing) and of the lens (depth of field)"
-					: "through a random spot of the pixel (anti-aliasing)");
+				ImGui::TextWrapped("%s", point ? tr("fixed: the ray that reached the point, the same for every sample")
+					: raytracer.aperture > 0.0f ? tr("through a random spot of the pixel (anti-aliasing) and of the lens (depth of field)")
+					: tr("through a random spot of the pixel (anti-aliasing)"));
 			} else {
 				switch (from->next) {
 				case PathVertex::Next::Diffuse:
-					ImGui::TextWrapped("drawn from the diffuse lobe, by the cosine (chance %.0f%%)", (1.0f - from->p_spec) * 100.0f);
+					ImGui::TextWrapped(tr("drawn from the diffuse lobe, by the cosine (chance %.0f%%)"), (1.0f - from->p_spec) * 100.0f);
 					break;
 				case PathVertex::Next::Specular:
-					ImGui::TextWrapped("drawn from the specular lobe, through GGX's visible normals (chance %.0f%%)", from->p_spec * 100.0f);
+					ImGui::TextWrapped(tr("drawn from the specular lobe, through GGX's visible normals (chance %.0f%%)"), from->p_spec * 100.0f);
 					break;
-				case PathVertex::Next::Mirror: ImGui::TextWrapped("the mirror direction (GI off)"); break;
-				case PathVertex::Next::Reflect: ImGui::TextWrapped("reflected off the glass, by Fresnel's odds"); break;
-				case PathVertex::Next::Refract: ImGui::TextWrapped("refracted into the glass, by Fresnel's odds"); break;
+				case PathVertex::Next::Mirror: ImGui::TextWrapped("%s", tr("the mirror direction (GI off)")); break;
+				case PathVertex::Next::Reflect: ImGui::TextWrapped("%s", tr("reflected off the glass, by Fresnel's odds")); break;
+				case PathVertex::Next::Refract: ImGui::TextWrapped("%s", tr("refracted into the glass, by Fresnel's odds")); break;
 				default: break;
 				}
 				if (from->next == PathVertex::Next::Diffuse || from->next == PathVertex::Next::Specular) {
-					ui::property("Density", "The pdf of this direction under the lobe it was drawn from: how likely the tracer was "
-						"to pick it, per steradian. What the ray brings back is divided by it, so rarer directions count for more.");
+					ui::property(tr("Density"), tr("The pdf of this direction under the lobe it was drawn from: how likely the tracer was "
+						"to pick it, per steradian. What the ray brings back is divided by it, so rarer directions count for more."));
 					ImGui::Text("%.4f", from->pdf);
 				}
-				ui::property("Bounce weight", "f x cos / pdf at the surface it leaves: how much of the light the ray brings back "
-					"passes on toward the camera.");
+				ui::property(tr("Bounce weight"), tr("f x cos / pdf at the surface it leaves: how much of the light the ray brings back "
+					"passes on toward the camera."));
 				ImGui::TextUnformatted(rgb(from->weight).c_str());
 				if (from->survival < 1.0f) {
-					ui::property("Roulette", "The path survived the Russian roulette there with this chance, and its weight was "
-						"divided by it.");
-					ImGui::Text("survived (chance %.0f%%)", from->survival * 100.0f);
+					ui::property(tr("Roulette"), tr("The path survived the Russian roulette there with this chance, and its weight was "
+						"divided by it."));
+					ImGui::Text(tr("survived (chance %.0f%%)"), from->survival * 100.0f);
 				}
 			}
 
 			// What it carries, and what it brings back.
-			ui::property("Carries", "The path's weight on this ray: the product of the bounce weights before it. Whatever "
-				"light it brings back is multiplied by it.");
+			ui::property(tr("Carries"), tr("The path's weight on this ray: the product of the bounce weights before it. Whatever "
+				"light it brings back is multiplied by it."));
 			ImGui::TextUnformatted(rgb(v.throughput).c_str());
-			ui::property("Brings back", "What the pixel gets through this ray: the light added where it lands and at every "
-				"vertex after it, each times the path's weight there.");
+			ui::property(tr("Brings back"), tr("What the pixel gets through this ray: the light added where it lands and at every "
+				"vertex after it, each times the path's weight there."));
 			value("##back", brought_back(m_Record, i), true);
-			ui::property("Radiance", "The light arriving back along this ray, as this one sample estimates it: what it brings "
+			ui::property(tr("Radiance"), tr("The light arriving back along this ray, as this one sample estimates it: what it brings "
 				"back, before the path's weight. At the surface it leaves, it's the incoming light the rendering equation "
-				"integrates; averaged over many samples, the estimate converges to it.");
+				"integrates; averaged over many samples, the estimate converges to it."));
 			value("##radiance", radiance_along(m_Record, i), false);
 		} else {
 			const ShadowSample& sh = v.shadows[static_cast<size_t>(id.shadow)];
 			const bool open = !(sh.length < 1e30f);
 			const float vis = std::max({ sh.visibility.x, sh.visibility.y, sh.visibility.z });
 
-			ui::property("From", "The surface whose light this ray samples (next event estimation).");
+			ui::property(tr("From"), tr("The surface whose light this ray samples (next event estimation)."));
 			words(vertex_name(i));
-			ui::property("To", "The light it samples.");
-			words(std::string(light_name(sh.light)) + " " + std::to_string(sh.index + 1) + (open ? ", far away: a direction" : ", a point on it"));
-			ui::property("Origin", "The shading point, nudged off the surface so the ray doesn't hit it.");
+			ui::property(tr("To"), tr("The light it samples."));
+			words(fmt(open ? tr("%s %d, far away: a direction") : tr("%s %d, a point on it"), light_name(sh.light), sh.index + 1));
+			ui::property(tr("Origin"), tr("The shading point, nudged off the surface so the ray doesn't hit it."));
 			ImGui::TextUnformatted(xyz(sh.origin).c_str());
-			ui::property("Direction", "A unit vector, toward the point sampled on the light.");
+			ui::property(tr("Direction"), tr("A unit vector, toward the point sampled on the light."));
 			ImGui::TextUnformatted(xyz(sh.direction).c_str());
-			ui::property("Length", "To the point sampled on the light.");
-			if (open) ImGui::TextUnformatted("endless (a directional light)");
+			ui::property(tr("Length"), tr("To the point sampled on the light."));
+			if (open) ImGui::TextUnformatted(tr("endless (a directional light)"));
 			else ImGui::Text("%.3f", sh.length);
 			if (!open) {
-				ui::property("End", "The point sampled on the light.");
+				ui::property(tr("End"), tr("The point sampled on the light."));
 				ImGui::TextUnformatted(xyz(Vector3Add(sh.origin, Vector3Scale(sh.direction, sh.length))).c_str());
 			}
-			ui::property("Angle", "The angle between the shadow ray and the surface's normal. Its cosine weighs the light "
-				"that arrives (Lambert's cosine law).");
+			ui::property(tr("Angle"), tr("The angle between the shadow ray and the surface's normal. Its cosine weighs the light "
+				"that arrives (Lambert's cosine law)."));
 			angle(Vector3DotProduct(v.normal, sh.direction));
-			ui::property("Result", "Whether the light is seen from the surface: blocked, reached, or reached through glass "
-				"(tinted by it).");
+			ui::property(tr("Result"), tr("Whether the light is seen from the surface: blocked, reached, or reached through glass "
+				"(tinted by it)."));
 			if (vis <= 0.0f) {
 				ImGui::PushStyleColor(ImGuiCol_Text, ui::col::danger);
-				words("blocked: none of its light gets here");
+				words(tr("blocked: none of its light gets here"));
 				ImGui::PopStyleColor();
 			} else if (vis < 0.999f) {
-				words("reaches it through glass, tinted " + rgb(sh.visibility));
+				words(fmt(tr("reaches it through glass, tinted %s"), rgb(sh.visibility).c_str()));
 			} else {
-				ImGui::TextUnformatted("reaches it");
+				ImGui::TextUnformatted(tr("reaches it"));
 			}
 			if (sh.mis < 1.0f) {
-				ui::property("Share", "Multiple importance sampling: a bounce from the surface could find this emitter too. The "
+				ui::property(tr("Share"), tr("Multiple importance sampling: a bounce from the surface could find this emitter too. The "
 					"shadow ray keeps this share of its light, the bounce counts the rest when it hits it: each way the share the "
 					"power heuristic gives it, by how likely it was to find this direction. A small emitter goes to the shadow "
-					"ray, a sharp reflection to the bounce.");
+					"ray, a sharp reflection to the bounce."));
 				ImGui::TextUnformatted(share_text(sh.mis).c_str());
 			}
-			ui::property("Adds here", "The light it brings to the surface: the light x the BRDF x the cosine x the visibility "
-				"(x its share, with multiple importance sampling).");
+			ui::property(tr("Adds here"), tr("The light it brings to the surface: the light x the BRDF x the cosine x the visibility "
+				"(x its share, with multiple importance sampling)."));
 			value("##shadow_here", sh.radiance, false);
-			ui::property("To the pixel", "What it adds to the pixel: the light it brings, times the path's weight at the surface.");
+			ui::property(tr("To the pixel"), tr("What it adds to the pixel: the light it brings, times the path's weight at the surface."));
 			value("##shadow_pixel", Vector3Multiply(v.throughput, sh.radiance), true);
 		}
 		ui::end_properties();
@@ -1220,30 +1221,30 @@ namespace editor {
 		ImGui::Spacing();
 		const RayId walked{ id.kind, -1, id.vertex, id.shadow };
 		const bool walking = m_WalkOn && m_WalkRay == walked;
-		if (ui::button(walking ? ICON_FA_SITEMAP "  Stop walking the BVH" : ICON_FA_SITEMAP "  Walk the BVH",
+		if (ui::button(walking ? tr(ICON_FA_SITEMAP, "Stop walking the BVH") : tr(ICON_FA_SITEMAP, "Walk the BVH"),
 			walking ? ui::Kind::Primary : ui::Kind::Secondary, ImVec2(ImGui::GetContentRegionAvail().x, 0.0f))) {
 			if (walking) stop_walk();
 			else start_walk(walked);
 		}
-		ui::tooltip(walking ? "Stop the walk: the views show the path again"
+		ui::tooltip(walking ? tr("Stop the walk: the views show the path again")
 			: id.kind == RayId::Kind::Shadow
-			? "See how the BVH finds what blocks this ray, box by box: the boxes it enters, those it leaves out, the shapes "
-			"it tests. A shadow ray stops at the first opaque surface it finds."
-			: "See how the BVH finds what this ray hits, box by box: the boxes it enters, nearest first, those it leaves "
-			"out, the shapes it tests, and how the nearest hit so far cuts the rest short.");
+			? tr("See how the BVH finds what blocks this ray, box by box: the boxes it enters, those it leaves out, the shapes "
+			"it tests. A shadow ray stops at the first opaque surface it finds.")
+			: tr("See how the BVH finds what this ray hits, box by box: the boxes it enters, nearest first, those it leaves "
+			"out, the shapes it tests, and how the nearest hit so far cuts the rest short."));
 	}
 
 	std::string PathInspectorPanel::walk_title() const {
 		const RayId& r = m_WalkRay;
-		if (r.vertex < 0 || r.vertex >= static_cast<int>(m_Record.vertices.size())) return "The ray";
+		if (r.vertex < 0 || r.vertex >= static_cast<int>(m_Record.vertices.size())) return tr("The ray");
 		const PathVertex& v = m_Record.vertices[static_cast<size_t>(r.vertex)];
 		if (r.kind == RayId::Kind::Shadow) {
-			if (r.shadow < 0 || r.shadow >= static_cast<int>(v.shadows.size())) return "A shadow ray";
+			if (r.shadow < 0 || r.shadow >= static_cast<int>(v.shadows.size())) return tr("A shadow ray");
 			const ShadowSample& s = v.shadows[static_cast<size_t>(r.shadow)];
-			return std::string("Shadow ray to ") + light_name(s.light) + " " + std::to_string(s.index + 1);
+			return fmt(tr("Shadow ray to %s %d"), light_name(s.light), s.index + 1);
 		}
-		if (r.vertex == 0) return m_Mode == Mode::Point ? "The ray to the point" : "The camera ray";
-		return "Bounce " + std::to_string(r.vertex) + ", " + bounce_name(m_Record.vertices[static_cast<size_t>(r.vertex - 1)].next);
+		if (r.vertex == 0) return m_Mode == Mode::Point ? tr("The ray to the point") : tr("The camera ray");
+		return fmt(tr("Bounce %d, %s"), r.vertex, bounce_name(m_Record.vertices[static_cast<size_t>(r.vertex - 1)].next));
 	}
 
 	void PathInspectorPanel::draw_walk() {
@@ -1256,53 +1257,53 @@ namespace editor {
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextColored(ui::col::accent_text, "%s", walk_title().c_str());
 		ImGui::SameLine();
-		ImGui::TextColored(ui::col::text_dim, "%s", m_Walk.query == BvhWalk::Query::Any ? "any hit" : "nearest hit");
+		ImGui::TextColored(ui::col::text_dim, "%s", m_Walk.query == BvhWalk::Query::Any ? tr("any hit") : tr("nearest hit"));
 		ui::tooltip(m_Walk.query == BvhWalk::Query::Any
-			? "A shadow ray toward a point or directional light: any opaque surface in the way blocks the light, so the walk "
-			"stops at the first it finds, the nearest or not, and goes on past glass."
-			: "The walk looks for the nearest surface the ray hits: a camera or bounce ray, or a shadow ray toward an emitter, "
-			"which has to reach the emitter itself.");
+			? tr("A shadow ray toward a point or directional light: any opaque surface in the way blocks the light, so the walk "
+			"stops at the first it finds, the nearest or not, and goes on past glass.")
+			: tr("The walk looks for the nearest surface the ray hits: a camera or bounce ray, or a shadow ray toward an emitter, "
+			"which has to reach the emitter itself."));
 		ImGui::SameLine();
 		ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - b));
 		if (ui::icon_button(ICON_FA_XMARK, false, b)) {
 			stop_walk();
 			return;
 		}
-		ui::tooltip("Stop the walk: the views show the path again");
+		ui::tooltip(tr("Stop the walk: the views show the path again"));
 
 		// Its playback, as a path's.
 		if (ui::icon_button(ICON_FA_BACKWARD_FAST, false, b)) m_WalkPlayback.first(steps);
-		ui::tooltip("First step: the root's box", "Home");
+		ui::tooltip(tr("First step: the root's box"), tr("Home"));
 		ImGui::SameLine(0.0f, gap);
 		if (ui::icon_button(ICON_FA_BACKWARD_STEP, false, b)) m_WalkPlayback.prev(steps);
-		ui::tooltip("One step back", "Left");
+		ui::tooltip(tr("One step back"), tr("Left"));
 		ImGui::SameLine(0.0f, gap);
 		const bool playing = m_WalkPlayback.playing();
 		if (ui::icon_button(playing ? ICON_FA_PAUSE : ICON_FA_PLAY, playing, b)) m_WalkPlayback.toggle(steps);
-		ui::tooltip(playing ? "Pause" : "Play the walk: from the root's box down to the leaves, box by box", "Space");
+		ui::tooltip(playing ? tr("Pause") : tr("Play the walk: from the root's box down to the leaves, box by box"), tr("Space"));
 		ImGui::SameLine(0.0f, gap);
 		if (ui::icon_button(ICON_FA_FORWARD_STEP, false, b)) m_WalkPlayback.next(steps);
-		ui::tooltip("One step on", "Right");
+		ui::tooltip(tr("One step on"), tr("Right"));
 		ImGui::SameLine(0.0f, gap);
 		if (ui::icon_button(ICON_FA_FORWARD_FAST, false, b)) m_WalkPlayback.last();
-		ui::tooltip("The end: what the walk found, and every box it entered", "End");
+		ui::tooltip(tr("The end: what the walk found, and every box it entered"), tr("End"));
 
 		ImGui::SameLine();
 		ImGui::AlignTextToFramePadding();
 		const int current = m_WalkPlayback.current(steps);
-		ImGui::Text("Step %d of %d", std::max(0, current + 1), steps);
+		ImGui::Text(tr("Step %d of %d"), std::max(0, current + 1), steps);
 		ImGui::SameLine();
 		if (ImGui::GetContentRegionAvail().x < 60.0f * ui::ui_scale()) ImGui::NewLine();
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		ImGui::SliderFloat("##walk_speed", &m_WalkPlayback.speed, 0.25f, 8.0f, "%.2gx", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-		ui::tooltip("Playback speed, in steps per second.");
+		ui::tooltip(tr("Playback speed, in steps per second."));
 
 		// What the step on screen does.
 		std::string caption;
 		if (current < 0) {
 			char buf[256];
-			std::snprintf(buf, sizeof(buf), "%d steps. The walk starts at the root's box, around the whole scene, and goes down "
-				"the tree box by box, testing only the shapes in the boxes the ray crosses.", steps);
+			std::snprintf(buf, sizeof(buf), tr("%d steps. The walk starts at the root's box, around the whole scene, and goes down "
+				"the tree box by box, testing only the shapes in the boxes the ray crosses."), steps);
 			caption = buf;
 		} else {
 			caption = walk_caption(current);
@@ -1314,25 +1315,25 @@ namespace editor {
 		// Its work so far, as the BVH Cost view counts it.
 		const WalkTally tally = walk_tally(m_Walk, current >= 0 ? m_WalkSteps[static_cast<size_t>(current)].last : 0);
 		if (ui::begin_properties("##walk_tally")) {
-			ui::property("Boxes entered", "The nodes whose box the ray crosses, nearer than the nearest hit so far: the walk "
-				"looks inside them.");
+			ui::property(tr("Boxes entered"), tr("The nodes whose box the ray crosses, nearer than the nearest hit so far: the walk "
+				"looks inside them."));
 			ImGui::Text("%d", tally.nodes);
-			ui::property("Tests", "The shapes, and the triangles of models, tested against the ray.");
+			ui::property(tr("Tests"), tr("The shapes, and the triangles of models, tested against the ray."));
 			ImGui::Text("%d", tally.tests);
-			ui::property("Work", "Boxes entered plus tests, so far and in all: the count the BVH Cost view shows (at a pixel, "
-				"for its camera ray).");
-			ImGui::Text("%d of %d", tally.nodes + tally.tests, m_Walk.cost.total());
-			ui::property("On the stack", "The boxes crossed and kept for later. The nearer goes on top, so it comes off first.");
+			ui::property(tr("Work"), tr("Boxes entered plus tests, so far and in all: the count the BVH Cost view shows (at a pixel, "
+				"for its camera ray)."));
+			ImGui::Text(tr("%d of %d"), tally.nodes + tally.tests, m_Walk.cost.total());
+			ui::property(tr("On the stack"), tr("The boxes crossed and kept for later. The nearer goes on top, so it comes off first."));
 			ImGui::Text("%d", tally.stacked);
 			ui::end_properties();
 		}
 
 		ImGui::Spacing();
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ui::col::text_dim, "Boxes: yellow the one the walk enters, blue those kept on the stack for later, "
+		ImGui::TextColored(ui::col::text_dim, "%s", tr("Boxes: yellow the one the walk enters, blue those kept on the stack for later, "
 			"red those left out or passed over (the ray misses them, or meets them beyond the nearest hit so far), grey those "
 			"around it; a model's own boxes violet. Shapes and triangles: green the nearest hit so far, orange a hit beyond "
-			"it (or glass a shadow ray goes through), red a miss.");
+			"it (or glass a shadow ray goes through), red a miss."));
 		ImGui::PopTextWrapPos();
 	}
 
@@ -1347,7 +1348,7 @@ namespace editor {
 		};
 		const auto away = [](float t) {
 			char b[48];
-			std::snprintf(b, sizeof(b), "%.2f away", t);
+			std::snprintf(b, sizeof(b), tr("%.2f away"), t);
 			return std::string(b);
 		};
 		char buf[768];
@@ -1355,26 +1356,27 @@ namespace editor {
 		// The end: what it found, and what that took.
 		if (st.event < 0) {
 			const WalkTally t = walk_tally(m_Walk, st.last);
-			const std::string work = "entering " + plural(t.nodes, "box", "boxes") + " and making " + plural(t.tests, "test", "tests");
+			const std::string work = fmt(tr("entering %s and making %s"), plural(t.nodes, tr("box"), tr("boxes")).c_str(),
+				plural(t.tests, tr("test"), tr("tests")).c_str());
 			if (any) {
 				if (m_Walk.hit) {
-					std::snprintf(buf, sizeof(buf), "Done: %s blocks the light. The walk found it after %s, and stopped there: "
-						"one opaque surface in the way is enough for a shadow ray, the nearest or not.", entity_name(m_Walk.entity).c_str(), work.c_str());
+					std::snprintf(buf, sizeof(buf), tr("Done: %s blocks the light. The walk found it after %s, and stopped there: "
+						"one opaque surface in the way is enough for a shadow ray, the nearest or not."), entity_name(m_Walk.entity).c_str(), work.c_str());
 				} else {
-					std::snprintf(buf, sizeof(buf), "Done: nothing opaque is in the way, so the light gets here. The walk made sure "
-						"by %s.%s", work.c_str(), m_Walk.glass ? " The ray crossed glass, which lets light through: the tracer then "
-						"follows it through, surface by surface, to see how much of the light gets here." : "");
+					std::snprintf(buf, sizeof(buf), tr("Done: nothing opaque is in the way, so the light gets here. The walk made sure "
+						"by %s.%s"), work.c_str(), m_Walk.glass ? tr(" The ray crossed glass, which lets light through: the tracer then "
+						"follows it through, surface by surface, to see how much of the light gets here.") : "");
 				}
 			} else if (m_Walk.hit) {
 				const bool camera_ray = m_Mode == Mode::Pixel && m_WalkRay.kind == RayId::Kind::Path && m_WalkRay.vertex == 0;
-				std::snprintf(buf, sizeof(buf), "Done: the nearest hit is %s, %s. The walk found it by %s: %d in all, %s. "
-					"Without a BVH, the ray would test every shape and every triangle of every model: %lld tests.",
+				std::snprintf(buf, sizeof(buf), tr("Done: the nearest hit is %s, %s. The walk found it by %s: %d in all, %s. "
+					"Without a BVH, the ray would test every shape and every triangle of every model: %lld tests."),
 					entity_name(m_Walk.entity).c_str(), away(m_Walk.t).c_str(), work.c_str(), t.nodes + t.tests,
-					camera_ray ? "the count the BVH Cost view shows at this pixel" : "as the BVH Cost view counts the work",
+					camera_ray ? tr("the count the BVH Cost view shows at this pixel") : tr("as the BVH Cost view counts the work"),
 					m_Walk.tests_without);
 			} else {
-				std::snprintf(buf, sizeof(buf), "Done: the ray hits nothing, and leaves the scene. The walk made sure by %s: %d "
-					"in all, where testing every shape and triangle would take %lld.", work.c_str(), t.nodes + t.tests, m_Walk.tests_without);
+				std::snprintf(buf, sizeof(buf), tr("Done: the ray hits nothing, and leaves the scene. The walk made sure by %s: %d "
+					"in all, where testing every shape and triangle would take %lld."), work.c_str(), t.nodes + t.tests, m_Walk.tests_without);
 			}
 			return buf;
 		}
@@ -1383,22 +1385,23 @@ namespace editor {
 		const std::string name = entity_name(e.entity);
 		// A node: which box it is, and where the ray enters it.
 		const auto box = [&]() {
-			if (e.depth == 0) return e.model ? "The root of " + name + "'s own BVH, around the whole model" : std::string("The root's box, around the whole scene");
-			char b[160];
-			std::snprintf(b, sizeof(b), "%s %d level%s down%s%s", e.count > 0 ? "A leaf" : "A box", e.depth, e.depth == 1 ? "" : "s",
-				e.model ? " in " : "", e.model ? name.c_str() : "");
-			return std::string(b);
+			if (e.depth == 0) return e.model ? fmt(tr("The root of %s's own BVH, around the whole model"), name.c_str())
+				: std::string(tr("The root's box, around the whole scene"));
+			const char* kind = e.count > 0 ? tr("A leaf") : tr("A box");
+			if (e.model) return fmt(e.depth == 1 ? tr("%s %d level down in %s") : tr("%s %d levels down in %s"), kind, e.depth, name.c_str());
+			return fmt(e.depth == 1 ? tr("%s %d level down") : tr("%s %d levels down"), kind, e.depth);
 		};
-		const auto enters = [&](float t) { return t < 0.0f ? std::string("the ray starts inside it") : "the ray enters it " + away(t); };
+		const auto enters = [&](float t) {
+			return t < 0.0f ? std::string(tr("the ray starts inside it")) : fmt(tr("the ray enters it %s"), away(t).c_str());
+		};
 		const float best = e.best;
 		const bool any_best = best < 1e30f;
 
 		switch (e.kind) {
 		case Kind::Enter: {
 			if (e.count > 0 && !e.model) {
-				std::snprintf(buf, sizeof(buf), "%s: %s. It holds %s.", box().c_str(), enters(e.t).c_str(),
-					e.count == 1 ? "one shape, which the walk tests next" : (std::to_string(e.count) + " shapes, which the walk "
-					"tests one by one").c_str());
+				std::snprintf(buf, sizeof(buf), tr("%s: %s. It holds %s."), box().c_str(), enters(e.t).c_str(),
+					e.count == 1 ? tr("one shape, which the walk tests next") : fmt(tr("%d shapes, which the walk tests one by one"), e.count).c_str());
 				return buf;
 			}
 			if (e.count > 0) {
@@ -1412,16 +1415,16 @@ namespace editor {
 					else if (f.t < 1e30f && f.t > 0.0f) beyond = &f;
 				}
 				std::string outcome;
-				if (hit) outcome = "one is hit " + away(hit->t) + ", the nearest so far";
-				else if (beyond) outcome = "the ray meets one only " + away(beyond->t) + ", beyond the nearest hit so far";
-				else outcome = e.count == 1 ? "the ray misses it" : "the ray misses them";
-				std::snprintf(buf, sizeof(buf), "%s: %s. It holds %s, tested: %s.", box().c_str(), enters(e.t).c_str(),
-					plural(e.count, "triangle", "triangles").c_str(), outcome.c_str());
+				if (hit) outcome = fmt(tr("one is hit %s, the nearest so far"), away(hit->t).c_str());
+				else if (beyond) outcome = fmt(tr("the ray meets one only %s, beyond the nearest hit so far"), away(beyond->t).c_str());
+				else outcome = e.count == 1 ? tr("the ray misses it") : tr("the ray misses them");
+				std::snprintf(buf, sizeof(buf), tr("%s: %s. It holds %s, tested: %s."), box().c_str(), enters(e.t).c_str(),
+					plural(e.count, tr("triangle"), tr("triangles")).c_str(), outcome.c_str());
 				return buf;
 			}
 			if (any && !e.model) {
-				std::snprintf(buf, sizeof(buf), "%s: %s. A shadow ray only asks whether anything is in the way, not what is "
-					"nearest: both halves go on the stack untested, and each box is tested when its turn comes.", box().c_str(), enters(e.t).c_str());
+				std::snprintf(buf, sizeof(buf), tr("%s: %s. A shadow ray only asks whether anything is in the way, not what is "
+					"nearest: both halves go on the stack untested, and each box is tested when its turn comes."), box().c_str(), enters(e.t).c_str());
 				return buf;
 			}
 			std::vector<const BvhWalk::Event*> pushed, culled;
@@ -1430,65 +1433,66 @@ namespace editor {
 				if (f.kind == Kind::Push) pushed.push_back(&f);
 				else if (f.kind == Kind::Cull) culled.push_back(&f);
 			}
-			const std::string what = e.model ? "triangles" : "shapes";
+			const std::string what = e.model ? tr("triangles") : tr("shapes");
 			if (pushed.size() == 2) {
 				const float near = std::min(pushed[0]->t, pushed[1]->t), far = std::max(pushed[0]->t, pushed[1]->t);
-				std::snprintf(buf, sizeof(buf), "%s: %s. It splits in two, and the ray crosses both halves, %.2f and %.2f away: "
-					"the walk goes into the nearer first, and keeps the other on the stack for later.", box().c_str(),
+				std::snprintf(buf, sizeof(buf), tr("%s: %s. It splits in two, and the ray crosses both halves, %.2f and %.2f away: "
+					"the walk goes into the nearer first, and keeps the other on the stack for later."), box().c_str(),
 					enters(e.t).c_str(), near, far);
 			} else if (pushed.size() == 1 && culled.size() == 1) {
 				const BvhWalk::Event& c = *culled[0];
 				const std::string other = c.t < 1e30f && any_best
-					? "meets the other only " + away(c.t) + ", beyond the nearest hit so far (" + away(best) + "): nothing in it "
-					"could be nearer, so it is left out with all its " + what
-					: "misses the other, which is left out with all its " + what;
-				std::snprintf(buf, sizeof(buf), "%s: %s. It splits in two: the ray crosses one half, %s, and %s.", box().c_str(),
+					? fmt(tr("meets the other only %s, beyond the nearest hit so far (%s): nothing in it could be nearer, so it is "
+						"left out with all its %s"), away(c.t).c_str(), away(best).c_str(), what.c_str())
+					: fmt(tr("misses the other, which is left out with all its %s"), what.c_str());
+				std::snprintf(buf, sizeof(buf), tr("%s: %s. It splits in two: the ray crosses one half, %s, and %s."), box().c_str(),
 					enters(e.t).c_str(), away(pushed[0]->t).c_str(), other.c_str());
 			} else {
-				std::snprintf(buf, sizeof(buf), "%s: %s, but it misses both halves (or meets them beyond the nearest hit so far): "
-					"none of the %s below can be hit.", box().c_str(), enters(e.t).c_str(), what.c_str());
+				std::snprintf(buf, sizeof(buf), tr("%s: %s, but it misses both halves (or meets them beyond the nearest hit so far): "
+					"none of the %s below can be hit."), box().c_str(), enters(e.t).c_str(), what.c_str());
 			}
 			return buf;
 		}
 		case Kind::Skip:
 			if (e.t >= 1e30f) {
-				if (e.depth == 0 && !e.model) std::snprintf(buf, sizeof(buf), "The ray misses the root's box, around the whole "
-					"scene: it hits nothing, and not a single shape needs testing.");
-				else if (e.depth == 0) std::snprintf(buf, sizeof(buf), "The ray misses %s's own box, the root of its BVH: the box "
-					"the scene keeps for the model, lined up with the world's axes, fits it only loosely.", name.c_str());
-				else std::snprintf(buf, sizeof(buf), "%s comes off the stack. Tested now, its box is missed: everything in it is "
-					"passed over.", box().c_str());
+				if (e.depth == 0 && !e.model) std::snprintf(buf, sizeof(buf), "%s", tr("The ray misses the root's box, around the whole "
+					"scene: it hits nothing, and not a single shape needs testing."));
+				else if (e.depth == 0) std::snprintf(buf, sizeof(buf), tr("The ray misses %s's own box, the root of its BVH: the box "
+					"the scene keeps for the model, lined up with the world's axes, fits it only loosely."), name.c_str());
+				else std::snprintf(buf, sizeof(buf), tr("%s comes off the stack. Tested now, its box is missed: everything in it is "
+					"passed over."), box().c_str());
 			} else {
-				std::snprintf(buf, sizeof(buf), "%s comes off the stack: the ray enters it %s, beyond the nearest hit so far (%s). "
-					"Nothing in it can be nearer, so it is passed over with everything in it.", box().c_str(), away(e.t).c_str(),
+				std::snprintf(buf, sizeof(buf), tr("%s comes off the stack: the ray enters it %s, beyond the nearest hit so far (%s). "
+					"Nothing in it can be nearer, so it is passed over with everything in it."), box().c_str(), away(e.t).c_str(),
 					away(best).c_str());
 			}
 			return buf;
 		case Kind::Test: {
 			if (e.shape == BvhWalk::Shape::Model) {
-				std::snprintf(buf, sizeof(buf), "%s is a model: its triangles have a BVH of their own, built around them in the "
-					"model's space. The ray goes into it, carried there by the inverse of the model's matrix.", name.c_str());
+				std::snprintf(buf, sizeof(buf), tr("%s is a model: its triangles have a BVH of their own, built around them in the "
+					"model's space. The ray goes into it, carried there by the inverse of the model's matrix."), name.c_str());
 				return buf;
 			}
-			const char* kind = e.shape == BvhWalk::Shape::Sphere ? "a sphere" : e.shape == BvhWalk::Shape::Cube ? "a cube"
-				: e.shape == BvhWalk::Shape::Plane ? "a plane" : "a shape";
+			const char* kind = e.shape == BvhWalk::Shape::Sphere ? tr("a sphere") : e.shape == BvhWalk::Shape::Cube ? tr("a cube")
+				: e.shape == BvhWalk::Shape::Plane ? tr("a plane") : tr("a shape");
+			const std::string at = away(e.t);
 			std::string outcome;
-			if (e.hit && any) outcome = e.glass ? "hit " + away(e.t) + ", but it's glass, which lets light through: the walk goes on"
-				: "hit " + away(e.t) + ". It's opaque, so it blocks the light: the shadow ray stops here";
-			else if (e.hit) outcome = "hit " + away(e.t) + ", the nearest so far. From now on, boxes beyond it are passed over";
-			else if (e.t < 1e30f && any) outcome = "the ray meets it only " + away(e.t) + ", past the light";
-			else if (e.t < 1e30f) outcome = "the ray meets it " + away(e.t) + ", beyond the nearest hit so far (" + away(best) + ")";
-			else outcome = "missed";
-			std::snprintf(buf, sizeof(buf), "Tests %s (%s): %s.", name.c_str(), kind, outcome.c_str());
+			if (e.hit && any) outcome = e.glass ? fmt(tr("hit %s, but it's glass, which lets light through: the walk goes on"), at.c_str())
+				: fmt(tr("hit %s. It's opaque, so it blocks the light: the shadow ray stops here"), at.c_str());
+			else if (e.hit) outcome = fmt(tr("hit %s, the nearest so far. From now on, boxes beyond it are passed over"), at.c_str());
+			else if (e.t < 1e30f && any) outcome = fmt(tr("the ray meets it only %s, past the light"), at.c_str());
+			else if (e.t < 1e30f) outcome = fmt(tr("the ray meets it %s, beyond the nearest hit so far (%s)"), at.c_str(), away(best).c_str());
+			else outcome = tr("missed");
+			std::snprintf(buf, sizeof(buf), tr("Tests %s (%s): %s."), name.c_str(), kind, outcome.c_str());
 			return buf;
 		}
 		case Kind::Result:
-			if (e.hit && any && !e.glass) std::snprintf(buf, sizeof(buf), "Out of %s: a triangle is hit %s. It blocks the light: "
-				"the shadow ray stops here.", name.c_str(), away(e.t).c_str());
-			else if (e.hit) std::snprintf(buf, sizeof(buf), "Out of %s: its nearest triangle, %s, is the nearest hit so far.",
+			if (e.hit && any && !e.glass) std::snprintf(buf, sizeof(buf), tr("Out of %s: a triangle is hit %s. It blocks the light: "
+				"the shadow ray stops here."), name.c_str(), away(e.t).c_str());
+			else if (e.hit) std::snprintf(buf, sizeof(buf), tr("Out of %s: its nearest triangle, %s, is the nearest hit so far."),
 				name.c_str(), away(e.t).c_str());
-			else if (any_best) std::snprintf(buf, sizeof(buf), "Out of %s: none of its triangles is hit nearer than %.2f.", name.c_str(), best);
-			else std::snprintf(buf, sizeof(buf), "Out of %s: none of its triangles is hit.", name.c_str());
+			else if (any_best) std::snprintf(buf, sizeof(buf), tr("Out of %s: none of its triangles is hit nearer than %.2f."), name.c_str(), best);
+			else std::snprintf(buf, sizeof(buf), tr("Out of %s: none of its triangles is hit."), name.c_str());
 			return buf;
 		default:
 			return {};
@@ -1509,131 +1513,131 @@ namespace editor {
 			swatch(swatch_id, c, raytracer.exposure);
 			ImGui::SameLine();
 			ImGui::TextUnformatted(rgb(c).c_str());
-			if (share && sent > 0.0f) ImGui::TextColored(ui::col::text_dim, "%.0f%% of what it sends back", 100.0f * luminance(c) / sent);
+			if (share && sent > 0.0f) ImGui::TextColored(ui::col::text_dim, tr("%.0f%% of what it sends back"), 100.0f * luminance(c) / sent);
 		};
-		const auto angle = [](float c) { ImGui::Text("%.1f\xC2\xB0 from the normal  (cos %.3f)", degrees(c), c); };
+		const auto angle = [](float c) { ImGui::Text(tr("%.1f\xC2\xB0 from the normal  (cos %.3f)"), degrees(c), c); };
 
 		// What it is, and a button to let it go.
 		char title[160];
-		std::snprintf(title, sizeof(title), "Vertex %d, %s", i + 1,
-			v.hit == PathVertex::Hit::Emitter ? ("emitter " + entity_name(v.entity)).c_str() : entity_name(v.entity).c_str());
+		std::snprintf(title, sizeof(title), tr("Vertex %d, %s"), i + 1,
+			v.hit == PathVertex::Hit::Emitter ? fmt(tr("emitter %s"), entity_name(v.entity).c_str()).c_str() : entity_name(v.entity).c_str());
 		const float b = ImGui::GetFrameHeight();
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextColored(ui::col::accent_text, "%s", title);
 		ImGui::SameLine();
-		ImGui::TextColored(ui::col::text_dim, "of sample %d", m_Sample);
+		ImGui::TextColored(ui::col::text_dim, tr("of sample %d"), m_Sample);
 		ImGui::SameLine();
 		ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - b));
 		if (ui::icon_button(ICON_FA_XMARK, false, b)) {
 			m_Selected = {};
 			return;
 		}
-		ui::tooltip("Let go of the point (so does a click where there is nothing)");
+		ui::tooltip(tr("Let go of the point (so does a click where there is nothing)"));
 
 		ImGui::PushTextWrapPos(0.0f);
 		ui::dim_text(v.hit == PathVertex::Hit::Emitter
-			? "An emitter: the path ends here, on its light."
-			: "The light this sample finds arriving here: from each light, through a shadow ray, from all around (the ambient "
+			? tr("An emitter: the path ends here, on its light.")
+			: tr("The light this sample finds arriving here: from each light, through a shadow ray, from all around (the ambient "
 			"fill), and back along the bounce ray from what it hits. The surface sends part of it back along the ray that "
-			"reached it, toward the camera: the rendering equation, estimated with one sample.");
+			"reached it, toward the camera: the rendering equation, estimated with one sample."));
 		ImGui::PopTextWrapPos();
 
 		if (!ui::begin_properties("##arriving")) return;
-		ui::property("Where");
+		ui::property(tr("Where"));
 		ImGui::TextUnformatted(xyz(v.position).c_str());
 		if (v.hit == PathVertex::Hit::Emitter) {
-			ui::property("Its light", !v.counted ? "Not counted: the vertex before already took this emitter's light by sampling it."
-				: v.mis < 1.0f ? "A share of the emitter's radiance (multiple importance sampling): the vertex before sampled "
-				"this emitter too, and its shadow ray counted the rest."
-				: "The emitter's radiance, seen directly or in a reflection.");
-			if (!v.counted) ImGui::TextUnformatted("already counted");
+			ui::property(tr("Its light"), !v.counted ? tr("Not counted: the vertex before already took this emitter's light by sampling it.")
+				: v.mis < 1.0f ? tr("A share of the emitter's radiance (multiple importance sampling): the vertex before sampled "
+				"this emitter too, and its shadow ray counted the rest.")
+				: tr("The emitter's radiance, seen directly or in a reflection."));
+			if (!v.counted) ImGui::TextUnformatted(tr("already counted"));
 			else {
 				value("##own", a.own, false);
 				if (v.mis < 1.0f) {
 					ImGui::SameLine();
-					ImGui::TextColored(ui::col::text_dim, "%s of it", share_text(v.mis).c_str());
+					ImGui::TextColored(ui::col::text_dim, tr("%s of it"), share_text(v.mis).c_str());
 				}
 			}
 		} else {
-			ui::property("Surface");
+			ui::property(tr("Surface"));
 			swatch("##base", v.base_color, 1.0f);
 			ImGui::SameLine();
-			ImGui::Text("rough %.2f  metal %.2f%s", v.roughness, v.metallic, v.transmission > 0.0f ? "  glass" : "");
+			ImGui::Text(tr("rough %.2f  metal %.2f%s"), v.roughness, v.metallic, v.transmission > 0.0f ? tr("  glass") : "");
 
 			// From the lights: what each sends back, through its shadow ray.
 			if (v.hit == PathVertex::Hit::Glass) {
-				ui::property("From the lights", "Glass samples no lights: all its light comes along the bounce ray.");
-				ImGui::TextUnformatted("none sampled");
+				ui::property(tr("From the lights"), tr("Glass samples no lights: all its light comes along the bounce ray."));
+				ImGui::TextUnformatted(tr("none sampled"));
 			}
 			for (size_t k = 0; k < v.shadows.size(); ++k) {
 				const ShadowSample& s = v.shadows[k];
 				ImGui::PushID(static_cast<int>(k));
 				char name[64];
 				std::snprintf(name, sizeof(name), "%s %d", light_name(s.light), s.index + 1);
-				ui::property(name, "A light sampled here (next event estimation): whether its shadow ray reaches it, the angle its "
+				ui::property(name, tr("A light sampled here (next event estimation): whether its shadow ray reaches it, the angle its "
 					"light arrives at, and what that light sends back toward the camera (light x BRDF x cosine; for an emitter, "
-					"with multiple importance sampling, the shadow ray's share of it: the bounce counts the rest).");
+					"with multiple importance sampling, the shadow ray's share of it: the bounce counts the rest)."));
 				const float vis = std::max({ s.visibility.x, s.visibility.y, s.visibility.z });
 				if (vis <= 0.0f) {
-					ImGui::TextColored(ui::col::danger, "blocked: none of its light arrives");
+					ImGui::TextColored(ui::col::danger, "%s", tr("blocked: none of its light arrives"));
 				} else {
-					ImGui::TextUnformatted(vis < 0.999f ? "arrives through glass, tinted" : "arrives");
+					ImGui::TextUnformatted(vis < 0.999f ? tr("arrives through glass, tinted") : tr("arrives"));
 					angle(Vector3DotProduct(v.normal, s.direction));
 					value("##light", s.radiance, true);
-					if (s.mis < 1.0f) ImGui::TextColored(ui::col::text_dim, "the shadow ray's share: %s", share_text(s.mis).c_str());
+					if (s.mis < 1.0f) ImGui::TextColored(ui::col::text_dim, tr("the shadow ray's share: %s"), share_text(s.mis).c_str());
 				}
 				ImGui::PopID();
 			}
 			if (v.hit == PathVertex::Hit::Surface) {
-				ui::property("Ambient fill", "Light from all around, the sky's, approximated (Raytracer Settings > Environment > "
-					"Ambient Fill): what it sends back.");
+				ui::property(tr("Ambient fill"), tr("Light from all around, the sky's, approximated (Raytracer Settings > Environment > "
+					"Ambient Fill): what it sends back."));
 				value("##ambient", a.ambient, true);
 			}
 
 			// From the bounce ray: the light coming back along it.
-			ui::property("Bounce ray", "The one direction this sample draws from the surface's lobe: the light found that way "
-				"comes back along it, and arrives here.");
+			ui::property(tr("Bounce ray"), tr("The one direction this sample draws from the surface's lobe: the light found that way "
+				"comes back along it, and arrives here."));
 			if (v.next == PathVertex::Next::None) {
-				ImGui::TextWrapped("none: %s", no_bounce(v));
+				ImGui::TextWrapped(tr("none: %s"), no_bounce(v));
 			} else if (v.roulette_stop) {
-				ImGui::TextWrapped("none: the Russian roulette stopped the path here");
+				ImGui::TextWrapped("%s", tr("none: the Russian roulette stopped the path here"));
 			} else if (i + 1 >= static_cast<int>(m_Record.vertices.size())) {
-				ImGui::TextWrapped("none: the next ray would go past Max Bounces");
+				ImGui::TextWrapped("%s", tr("none: the next ray would go past Max Bounces"));
 			} else {
 				const PathVertex& next = m_Record.vertices[static_cast<size_t>(i + 1)];
-				const std::string from = next.hit == PathVertex::Hit::Sky ? std::string("from the sky")
-					: "from vertex " + std::to_string(i + 2) + ", " + entity_name(next.entity);
+				const std::string from = next.hit == PathVertex::Hit::Sky ? std::string(tr("from the sky"))
+					: fmt(tr("from vertex %d, %s"), i + 2, entity_name(next.entity).c_str());
 				ImGui::TextWrapped("%s, %s", bounce_name(v.next), from.c_str());
-				ui::property("Arrives", "The radiance coming back along the bounce ray, as this sample estimates it: what the "
-					"rest of the path finds.");
+				ui::property(tr("Arrives"), tr("The radiance coming back along the bounce ray, as this sample estimates it: what the "
+					"rest of the path finds."));
 				value("##bounce_in", a.bounce_in, false);
-				ui::property("At", "The angle between the bounce ray and the normal: its cosine weighs the light arriving.");
+				ui::property(tr("At"), tr("The angle between the bounce ray and the normal: its cosine weighs the light arriving."));
 				angle(std::abs(Vector3DotProduct(v.normal, next.ray_direction)));
-				ui::property("Sends back", "What that light sends back toward the camera: it, times the bounce weight "
-					"(f x cos / pdf, and the roulette's).");
+				ui::property(tr("Sends back"), tr("What that light sends back toward the camera: it, times the bounce weight "
+					"(f x cos / pdf, and the roulette's)."));
 				value("##bounce", a.bounce, true);
 			}
 		}
 
 		// All of it, and what reaches the pixel.
-		ui::property("In all", "What this point sends back along the ray that reached it: the light arriving here that it "
-			"reflects toward the camera, as this sample estimates it (the radiance along that ray).");
+		ui::property(tr("In all"), tr("What this point sends back along the ray that reached it: the light arriving here that it "
+			"reflects toward the camera, as this sample estimates it (the radiance along that ray)."));
 		value("##sent", a.sent_back, false);
-		ui::property("To the pixel", "Times the path's weight on arrival: what reaches the pixel from this point on.");
+		ui::property(tr("To the pixel"), tr("Times the path's weight on arrival: what reaches the pixel from this point on."));
 		const Vector3 to_pixel = brought_back(m_Record, i);
 		swatch("##pixel", to_pixel, raytracer.exposure);
 		ImGui::SameLine();
 		ImGui::TextUnformatted(rgb(to_pixel).c_str());
 		if (const float sample = luminance(m_Record.radiance); sample > 0.0f)
-			ImGui::TextColored(ui::col::text_dim, "%.0f%% of the sample's value", 100.0f * luminance(to_pixel) / sample);
+			ImGui::TextColored(ui::col::text_dim, tr("%.0f%% of the sample's value"), 100.0f * luminance(to_pixel) / sample);
 		ui::end_properties();
 
 		// The same point over many samples: what arrives from every direction.
 		const bool surface = v.hit == PathVertex::Hit::Surface || v.hit == PathVertex::Hit::Glass;
 		if (surface && !(point && i == 0)) {
-			if (ui::button(ICON_FA_LOCATION_DOT "  Inspect this point", ui::Kind::Ghost)) inspect_point({ v.ray_origin, v.ray_direction }, pick_u());
-			ui::tooltip("One sample takes one direction. See the paths that leave this point along this ray, many samples: "
-				"the light arriving from all around, and the Monte Carlo estimate of what it sends back.");
+			if (ui::button(tr(ICON_FA_LOCATION_DOT, "Inspect this point"), ui::Kind::Ghost)) inspect_point({ v.ray_origin, v.ray_direction }, pick_u());
+			ui::tooltip(tr("One sample takes one direction. See the paths that leave this point along this ray, many samples: "
+				"the light arriving from all around, and the Monte Carlo estimate of what it sends back."));
 		}
 	}
 
@@ -1642,13 +1646,13 @@ namespace editor {
 		float total = 0.0f;
 		for (const Vector3& l : layers) total += std::max(0.0f, raytrail::raytracing::luminance(l));
 		if (total <= 0.0f) {
-			ui::dim_text("No light comes back.");
+			ui::dim_text(tr("No light comes back."));
 			return;
 		}
 		const float s = ui::ui_scale();
 		const float h = ImGui::GetTextLineHeight();
 		const float gap = ImGui::GetStyle().ItemSpacing.x;
-		const float label_w = ImGui::CalcTextSize("Bounce 00").x;
+		const float label_w = ImGui::CalcTextSize(fmt(tr("Bounce %d"), 10).c_str()).x;
 		if (bar_width <= 0.0f)
 			bar_width = std::max(40.0f * s, ImGui::GetContentRegionAvail().x - label_w - ImGui::CalcTextSize("100%").x - 3.0f * gap);
 		ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -1662,8 +1666,8 @@ namespace editor {
 			const float shown = shown_bounces.weight(b); // 1: shown, 0: not, between: fading
 			const ImVec4 colour = mix(ui::col::text_faint, ui::col::text, shown);
 			const float x0 = ImGui::GetCursorPosX();
-			if (b == 0) ImGui::TextColored(colour, "Direct");
-			else ImGui::TextColored(colour, "Bounce %d", b);
+			if (b == 0) ImGui::TextColored(colour, "%s", tr("Direct"));
+			else ImGui::TextColored(colour, tr("Bounce %d"), b);
 			ImGui::SameLine(x0 + label_w + gap);
 			const ImVec2 p = ImGui::GetCursorScreenPos();
 			dl->AddRectFilled(p, ImVec2(p.x + bar_width, p.y + h), ImGui::GetColorU32(ui::col::field), 2.0f * s);

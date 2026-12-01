@@ -20,6 +20,7 @@ set(EDITOR_SOURCES
     "src/panels/trail_view_panel.cpp"
     "src/panels/viewport_panel.cpp"
     "src/ui/about.cpp"
+    "src/ui/i18n.cpp"
     "src/ui/rich_text.cpp"
     "src/ui/toast.cpp"
     "src/ui/ui.cpp"
@@ -63,15 +64,19 @@ add_custom_command(TARGET editor POST_BUILD
     COMMENT "Copying engine + editor assets to build directory..."
 )
 
-# The lessons are edited by hand, the editor untouched: copy them on every build,
-# not only when the editor relinks, or an edited lesson would leave the old one in
-# its place. The folder is emptied first: a lesson renamed or taken out would stay
-# behind, outside the course.
+# The lessons and the languages' words are edited by hand, the editor untouched:
+# copy them on every build, not only when the editor relinks, or an edited file
+# would leave the old one in its place. Each folder is emptied first: a file
+# renamed or taken out would stay behind.
 add_custom_target(editor_lessons ALL
     COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:editor>/assets/lessons"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/lessons"
     "$<TARGET_FILE_DIR:editor>/assets/lessons"
-    COMMENT "Copying the lessons to the build directory..."
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:editor>/assets/lang"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/lang"
+    "$<TARGET_FILE_DIR:editor>/assets/lang"
+    COMMENT "Copying the lessons and the languages to the build directory..."
 )
 add_dependencies(editor_lessons editor)

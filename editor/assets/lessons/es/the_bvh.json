@@ -1,0 +1,46 @@
+{
+	"title": "El BVH",
+	"summary": "Cómo encuentra un rayo la única forma con la que choca entre cien, sin probarlas todas.",
+	"steps": [
+		{
+			"title": "¿Con qué forma choca un rayo?",
+			"text": [
+				"Cada rayo tiene que encontrar la superficie más cercana con la que se cruza. La manera sencilla es probarlo contra cada forma de la escena: aquí cien, para cada rayo de cada muestra; cien pruebas donde solo una acierta.",
+				"Una jerarquía de volúmenes envolventes, el BVH, reduce ese trabajo. Se construye una vez, antes de cualquier rayo, y mete las formas en cajas: una caja alrededor de toda la escena, dividida en dos cajas, cada una de ellas dividida otra vez en dos, hasta llegar a cajas pequeñas con unas pocas formas cada una. Un rayo que no toca una caja se salta todo lo que hay dentro."
+			]
+		},
+		{
+			"title": "Caja a caja",
+			"text": [
+				"El Inspector de caminos recorre el BVH para el rayo de cámara del píxel marcado, paso a paso, en la vista y en la Vista de trayectorias. El rayo entra en la caja de la raíz; de sus dos mitades, cruza una o las dos, y la más cercana va primero mientras la otra espera en una pila; una caja que no toca se deja fuera, y con ella todo lo que contiene. En una hoja, se prueban las pocas formas que hay dentro.",
+				"Sigue las frases del recorrido en el Inspector de caminos. Al final, cuenta el trabajo: unas pocas cajas visitadas y un puñado de formas probadas, no cien."
+			],
+			"try": [
+				"Pausa el recorrido y avanza paso a paso con las flechas (Inspector de caminos, Recorrido del BVH).",
+				"En la Vista de trayectorias, activa Seguir el rayo para ir bajando por las cajas con el recorrido."
+			]
+		},
+		{
+			"title": "Lo que cuesta cada rayo",
+			"text": [
+				"La vista Coste del BVH muestra, para cada píxel, cuánto trabajo hizo su rayo de cámara: las cajas en las que entró y las formas que probó. Los rayos que pasan cerca de muchas formas son los que más cuestan; los que caen en suelo despejado, lejos de ellas, cuestan solo un puñado."
+			],
+			"try": [
+				"Pasa el ratón sobre la imagen: el recuadro emergente cuenta las cajas visitadas y las formas probadas."
+			]
+		},
+		{
+			"title": "Sin el BVH",
+			"text": [
+				"La vista está dividida: con el BVH a la izquierda, sin él a la derecha. Sin él, cada rayo prueba todas las formas, 101 contando el suelo, vaya donde vaya: el mismo brillo en todas partes."
+			]
+		},
+		{
+			"title": "La misma imagen, con otro coste",
+			"text": [
+				"De vuelta a la imagen, todavía dividida: los dos lados son exactamente iguales, píxel a píxel. El BVH cambia lo que cuesta un rayo, nunca lo que encuentra.",
+				"Lo que ahorra crece con la escena. Con una docena de formas, probarlas todas puede ser incluso más rápido que recorrer el árbol; con cien, el BVH ya va muy por delante; con los miles de triángulos de un modelo, sin uno no habría ninguna imagen."
+			]
+		}
+	]
+}

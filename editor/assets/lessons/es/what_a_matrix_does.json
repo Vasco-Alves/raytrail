@@ -1,0 +1,51 @@
+{
+	"title": "Qué hace una matriz",
+	"summary": "Una tabla de números que mueve todo el plano: sus columnas son donde caen los ejes, y todos los puntos los siguen.",
+	"steps": [
+		{
+			"title": "Adónde van los ejes",
+			"text": [
+				"Imagina el plano dibujado en una lámina de goma que se puede estirar, girar o inclinar, pero que mantiene rectas sus líneas y el origen en su sitio. Un movimiento así queda fijado del todo por dónde caen dos flechas: $\\mathbf{i} = (1, 0)$, un paso a lo largo de x, y $\\mathbf{j} = (0, 1)$, un paso hacia arriba.",
+				"Escribe dónde caen como las dos columnas de una **matriz**: $$M = \\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}$$ $(a, c)$ es donde cae $\\mathbf{i}$, y $(b, d)$, donde cae $\\mathbf{j}$."
+			],
+			"try": [
+				"Arrastra las puntas de $M\\mathbf{i}$ y $M\\mathbf{j}$, y mira cómo cambia la matriz con ellas."
+			]
+		},
+		{
+			"title": "Todos los puntos los siguen",
+			"text": [
+				"Un punto $\\mathbf{p} = (x, y)$ son $x$ pasos de $\\mathbf{i}$ e $y$ pasos de $\\mathbf{j}$. Mueve los pasos y el punto se mueve con ellos: cae en $x$ veces $M\\mathbf{i}$ más $y$ veces $M\\mathbf{j}$. $$M\\mathbf{p} = x \\begin{bmatrix} a \\\\ c \\end{bmatrix} + y \\begin{bmatrix} b \\\\ d \\end{bmatrix} = \\begin{bmatrix} a x + b y \\\\ c x + d y \\end{bmatrix}$$",
+				"Toda la cuadrícula se mueve igual: sus líneas siguen rectas e igual de separadas, y el origen se queda quieto."
+			],
+			"try": [
+				"Fíjate en la cuadrícula tenue mientras arrastras: se convierte en una cuadrícula de paralelogramos."
+			]
+		},
+		{
+			"title": "Algunas matrices",
+			"text": [
+				"Algunas importan tanto que tienen nombre. La **identidad** deja $\\mathbf{i}$ y $\\mathbf{j}$ donde están, y no mueve nada. Una **escala** estira a lo largo de los ejes, una **reflexión** da la vuelta y una **cizalla** inclina: estas tres hacen todo el doble de ancho, lo reflejan en el eje y, y lo inclinan hacia la derecha. $$\\begin{bmatrix} 2 & 0 \\\\ 0 & 1 \\end{bmatrix} \\quad \\begin{bmatrix} -1 & 0 \\\\ 0 & 1 \\end{bmatrix} \\quad \\begin{bmatrix} 1 & 1 \\\\ 0 & 1 \\end{bmatrix}$$",
+				"La F muestra lo que hace cada una: se ve distinta la pongas como la pongas, así que una reflexión no tiene dónde esconderse."
+			],
+			"try": [
+				"Haz cada una de ellas y fíjate en la F.",
+				"Pon $M\\mathbf{i}$ y $M\\mathbf{j}$ sobre una misma recta: todo el plano se aplasta sobre ella, y la F también."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Averigua dónde tienen que caer $\\mathbf{i}$ y $\\mathbf{j}$, y luego arrástralos hasta allí. La F te dice si está bien."
+			],
+			"task": "Haz la matriz que {name}."
+		},
+		{
+			"title": "En 3D",
+			"text": [
+				"En el espacio, una matriz tiene tres columnas, donde caen los ejes x, y y z: una tabla de $3 \\times 3$ números, y todos los puntos los siguen de la misma manera. Girar, estirar y reflejar un objeto en una escena: todo eso son matrices como esta.",
+				"Dos matrices, una detrás de otra, son una sola matriz: su producto. La siguiente lección junta giros y estiramientos, y descubre que su orden importa."
+			]
+		}
+	]
+}

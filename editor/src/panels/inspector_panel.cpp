@@ -4,6 +4,7 @@
 #include "editor/ui/toast.hpp"
 #include "editor/ui/ui.hpp"
 
+#include "editor/ui/i18n.hpp"
 #include <raytrail/core/engine.hpp>
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/ecs/physics_components.hpp>
@@ -97,7 +98,7 @@ namespace editor {
 			s_Clipboard.label = label;
 			s_Clipboard.data = meta->save(reg, entity.get_id());
 			if (auto* t = entity.try_get_component<raytrail::components::TransformComponent>()) s_Clipboard.transform = *t;
-			ui::toast(ui::ToastKind::Info, std::string("Copied ") + label);
+			ui::toast(ui::ToastKind::Info, fmt(tr("Copied %s"), tr(label)));
 		}
 
 		// One undo step for all targets: added where missing, replaced where
@@ -132,8 +133,8 @@ namespace editor {
 			if (batch->empty()) return;
 			const size_t n = batch->size();
 			history.AddCommand(std::move(batch));
-			ui::toast(ui::ToastKind::Success, n == 1 ? "Pasted " + s_Clipboard.label
-				: "Pasted " + s_Clipboard.label + " to " + std::to_string(n) + " entities");
+			const char* what = tr(s_Clipboard.label.c_str());
+			ui::toast(ui::ToastKind::Success, n == 1 ? fmt(tr("Pasted %s"), what) : fmt(tr("Pasted %s to %d entities"), what, static_cast<int>(n)));
 		}
 
 		// RAII collapsible component section: a neutral header with an icon, a
@@ -142,33 +143,35 @@ namespace editor {
 		// so removing a component mid-draw can't leave it unbalanced.
 		class ComponentSection {
 		public:
-			// `meta` is the component's registry name (copy, paste, ImGui id).
+			// `meta` is the component's registry name (copy, paste, ImGui id); `label`,
+			// its name in English, shown in the language (tr).
 			ComponentSection(raytrail::Entity entity, const char* meta, const char* icon, const char* label, bool removable = true) {
 				ImGui::PushID(meta);
-				m_Opened = ui::section_header("##Header", icon, label);
+				m_Opened = ui::section_header("##Header", icon, tr(label));
 				const ImVec2 hmin = ImGui::GetItemRectMin();
 				const ImVec2 hmax = ImGui::GetItemRectMax();
 				const bool right_clicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
 
 				int slot = 0;
-				if (removable) m_Remove = ui::header_button(ICON_FA_TRASH_CAN, "Remove component", true, hmin, hmax, slot++);
-				if (ui::header_button(ICON_FA_ELLIPSIS_VERTICAL, "Copy, paste", false, hmin, hmax, slot) || right_clicked)
+				if (removable) m_Remove = ui::header_button(ICON_FA_TRASH_CAN, tr("Remove component"), true, hmin, hmax, slot++);
+				if (ui::header_button(ICON_FA_ELLIPSIS_VERTICAL, tr("Copy, paste"), false, hmin, hmax, slot) || right_clicked)
 					ImGui::OpenPopup("##ComponentMenu");
 
 				if (ImGui::BeginPopup("##ComponentMenu")) {
-					if (ImGui::MenuItem((std::string(ICON_FA_COPY "  Copy ") + label).c_str()))
+					if (ImGui::MenuItem((std::string(ICON_FA_COPY "  ") + fmt(tr("Copy %s"), tr(label))).c_str()))
 						copy_component(entity, meta, label);
 
 					const auto targets = paste_targets(entity);
-					std::string paste = ICON_FA_PASTE "  Paste Values";
-					if (targets.size() > 1) paste += " to " + std::to_string(targets.size()) + " Entities";
+					const std::string paste = targets.size() > 1
+						? std::string(ICON_FA_PASTE "  ") + fmt(tr("Paste Values to %d Entities"), static_cast<int>(targets.size()))
+						: std::string(tr(ICON_FA_PASTE, "Paste Values"));
 					if (ImGui::MenuItem(paste.c_str(), nullptr, false, s_Clipboard.meta == meta))
 						s_PendingPaste = PendingPaste{ targets, false };
 
 					if (removable) {
 						ImGui::Separator();
 						ImGui::PushStyleColor(ImGuiCol_Text, ui::col::danger);
-						if (ImGui::MenuItem(ICON_FA_TRASH_CAN "  Remove Component")) m_Remove = true;
+						if (ImGui::MenuItem(tr(ICON_FA_TRASH_CAN, "Remove Component"))) m_Remove = true;
 						ImGui::PopStyleColor();
 					}
 					ImGui::EndPopup();
@@ -259,13 +262,13 @@ namespace editor {
 				char buffer[256];
 				snprintf(buffer, sizeof(buffer), "%s", tag->name.c_str());
 				ImGui::SetNextItemWidth(-FLT_MIN);
-				if (ImGui::InputTextWithHint("##Tag", "Name", buffer, sizeof(buffer))) {
+				if (ImGui::InputTextWithHint("##Tag", tr("Name"), buffer, sizeof(buffer))) {
 					tag->name = std::string(buffer);
 				}
 				track_edit(entity, tag, command_history);
 			} else {
 				ImGui::AlignTextToFramePadding();
-				ImGui::TextColored(ui::col::text_dim, "Entity %u", (unsigned)entity.get_id());
+				ImGui::TextColored(ui::col::text_dim, tr("Entity %u"), (unsigned)entity.get_id());
 			}
 			ImGui::Spacing();
 		}
@@ -279,15 +282,15 @@ namespace editor {
 			if (!transform) return;
 
 			// Every entity has a transform, so it has no remove button.
-			ComponentSection section(entity, "Transform", ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT, "Transform", /*removable*/ false);
+			ComponentSection section(entity, "Transform", ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT, N_("Transform"), /*removable*/ false);
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Position");
+				ui::property(tr("Position"));
 				track_edit(entity, transform, command_history, ui::drag_float3("##Position", &transform->position.x, fine(0.1f)));
-				ui::property("Rotation", "Degrees around X, Y and Z.");
+				ui::property(tr("Rotation"), tr("Degrees around X, Y and Z."));
 				track_edit(entity, transform, command_history, ui::drag_float3("##Rotation", &transform->rotation.x, fine(1.0f), 0.0f, 0.0f, "%.1f"));
-				ui::property("Scale");
+				ui::property(tr("Scale"));
 				track_edit(entity, transform, command_history, ui::drag_float3("##Scale", &transform->scale.x, fine(0.1f)));
 				ui::end_properties();
 			}
@@ -297,26 +300,26 @@ namespace editor {
 			auto* shape = entity.try_get_component<raytrail::components::Shape3DComponent>();
 			if (!shape) return;
 
-			ComponentSection section(entity, "MeshRenderer", ICON_FA_SHAPES, "Shape 3D");
+			ComponentSection section(entity, "MeshRenderer", ICON_FA_SHAPES, N_("Shape 3D"));
 			if (section.remove_clicked()) { remove_via_history(entity, "MeshRenderer", command_history); return; }
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Primitive");
-				const char* types[] = { "Cube", "Sphere", "Plane" };
+				ui::property(tr("Primitive"));
+				const char* types[] = { tr("Cube"), tr("Sphere"), tr("Plane") };
 				int current_type = static_cast<int>(shape->type);
 				if (ImGui::Combo("##Primitive", &current_type, types, 3)) {
 					shape->type = static_cast<raytrail::components::Shape3DComponent::Type>(current_type);
 				}
 				track_edit(entity, shape, command_history);
 
-				ui::property("Color");
+				ui::property(tr("Color"));
 				float color[4];
 				color_to_floats(shape->color, color);
 				if (ImGui::ColorEdit4("##Color", color)) shape->color = color_from_floats(color);
 				track_edit(entity, shape, command_history);
 
-				ui::property("Wireframe");
+				ui::property(tr("Wireframe"));
 				ImGui::Checkbox("##Wireframe", &shape->wireframe);
 				track_edit(entity, shape, command_history);
 				ui::end_properties();
@@ -327,40 +330,40 @@ namespace editor {
 			auto* mat = entity.try_get_component<raytrail::components::MaterialComponent>();
 			if (!mat) return;
 
-			ComponentSection section(entity, "Material", ICON_FA_PALETTE, "Material");
+			ComponentSection section(entity, "Material", ICON_FA_PALETTE, N_("Material"));
 			if (section.remove_clicked()) { remove_via_history(entity, "Material", command_history); return; }
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Albedo", "Base color (and the tint of glass).");
+				ui::property(tr("Albedo"), tr("Base color (and the tint of glass)."));
 				float color[4];
 				color_to_floats(mat->albedo, color);
 				if (ImGui::ColorEdit4("##Albedo", color)) mat->albedo = color_from_floats(color);
 				track_edit(entity, mat, command_history);
 
-				ui::property("Roughness", "0 = perfect mirror, 1 = matte.");
+				ui::property(tr("Roughness"), tr("0 = perfect mirror, 1 = matte."));
 				ImGui::SliderFloat("##Roughness", &mat->roughness, 0.0f, 1.0f);
 				track_edit(entity, mat, command_history);
 
-				ui::property("Metallic", "0 = plastic, wood, stone; 1 = metal.");
+				ui::property(tr("Metallic"), tr("0 = plastic, wood, stone; 1 = metal."));
 				ImGui::SliderFloat("##Metallic", &mat->metallic, 0.0f, 1.0f);
 				track_edit(entity, mat, command_history);
 
-				ui::property("Emission", "Makes the surface glow and light the scene (path tracer).");
+				ui::property(tr("Emission"), tr("Makes the surface glow and light the scene (path tracer)."));
 				ImGui::DragFloat("##Emission", &mat->emission_power, fine(0.1f), 0.0f, 100.0f);
 				track_edit(entity, mat, command_history);
 
-				ui::property("Transmission", "0 = opaque, 1 = fully transparent glass.");
+				ui::property(tr("Transmission"), tr("0 = opaque, 1 = fully transparent glass."));
 				ImGui::SliderFloat("##Transmission", &mat->transmission, 0.0f, 1.0f);
 				track_edit(entity, mat, command_history);
 
-				ui::property("IOR", "Index of refraction: 1.0 air, 1.33 water, 1.5 glass, 2.4 diamond.");
+				ui::property(tr("IOR"), tr("Index of refraction: 1.0 air, 1.33 water, 1.5 glass, 2.4 diamond."));
 				ImGui::DragFloat("##IOR", &mat->ior, fine(0.01f), 1.0f, 3.0f, "%.2f");
 				track_edit(entity, mat, command_history);
 
 				// How strongly the glass interior absorbs toward the albedo:
 				// 0 = always clear, 1 = physical Beer–Lambert, higher = denser tint.
-				ui::property("Tint Strength", "How strongly glass absorbs toward its albedo:\n0 = always clear, 1 = physical, higher = denser tint.");
+				ui::property(tr("Tint Strength"), tr("How strongly glass absorbs toward its albedo:\n0 = always clear, 1 = physical, higher = denser tint."));
 				ImGui::SliderFloat("##TintStrength", &mat->tint_strength, 0.0f, 10.0f, "%.2f");
 				track_edit(entity, mat, command_history);
 				ui::end_properties();
@@ -371,15 +374,15 @@ namespace editor {
 			auto* modelComp = entity.try_get_component<raytrail::components::Model3DComponent>();
 			if (!modelComp) return;
 
-			ComponentSection section(entity, "Model", ICON_FA_CUBES, "3D Model");
+			ComponentSection section(entity, "Model", ICON_FA_CUBES, N_("3D Model"));
 			if (section.remove_clicked()) { remove_via_history(entity, "Model", command_history); return; }
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Model", "Drop a .obj or .glb from the Content Browser to swap it.");
+				ui::property(tr("Model"), tr("Drop a .obj or .glb from the Content Browser to swap it."));
 				const std::string uri = raytrail::assets::model_uri(modelComp->model);
 				const bool empty = uri.empty();
-				ui::asset_slot("##Model", ICON_FA_CUBES, empty ? "None (drop a .obj / .glb)" : file_name(uri).c_str(), empty);
+				ui::asset_slot("##Model", ICON_FA_CUBES, empty ? tr("None (drop a .obj / .glb)") : file_name(uri).c_str(), empty);
 				if (!empty) ui::tooltip(uri.c_str());
 
 				if (ImGui::BeginDragDropTarget()) {
@@ -404,22 +407,22 @@ namespace editor {
 			auto* light = entity.try_get_component<raytrail::components::LightComponent>();
 			if (!light) return;
 
-			ComponentSection section(entity, "Light", ICON_FA_LIGHTBULB, "Light");
+			ComponentSection section(entity, "Light", ICON_FA_LIGHTBULB, N_("Light"));
 			if (section.remove_clicked()) { remove_via_history(entity, "Light", command_history); return; }
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Color");
+				ui::property(tr("Color"));
 				float color[4];
 				color_to_floats(light->color, color);
 				if (ImGui::ColorEdit3("##Color", color)) light->color = color_from_floats(color);
 				track_edit(entity, light, command_history);
 
-				ui::property("Intensity");
+				ui::property(tr("Intensity"));
 				ImGui::DragFloat("##Intensity", &light->intensity, fine(0.1f), 0.0f, 100.0f);
 				track_edit(entity, light, command_history);
 
-				ui::property("Radius", "Size of the light: larger = softer shadows.");
+				ui::property(tr("Radius"), tr("Size of the light: larger = softer shadows."));
 				ImGui::DragFloat("##Radius", &light->radius, fine(0.01f), 0.0f, 20.0f);
 				track_edit(entity, light, command_history);
 				ui::end_properties();
@@ -430,35 +433,35 @@ namespace editor {
 			auto* light = entity.try_get_component<raytrail::components::DirectionalLightComponent>();
 			if (!light) return;
 
-			ComponentSection section(entity, "DirectionalLight", ICON_FA_SUN, "Directional Light");
+			ComponentSection section(entity, "DirectionalLight", ICON_FA_SUN, N_("Directional Light"));
 			if (section.remove_clicked()) { remove_via_history(entity, "DirectionalLight", command_history); return; }
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Color");
+				ui::property(tr("Color"));
 				float color[4];
 				color_to_floats(light->color, color);
 				if (ImGui::ColorEdit3("##Color", color)) light->color = color_from_floats(color);
 				track_edit(entity, light, command_history);
 
-				ui::property("Intensity");
+				ui::property(tr("Intensity"));
 				ImGui::DragFloat("##Intensity", &light->intensity, fine(0.1f), 0.0f, 100.0f);
 				track_edit(entity, light, command_history);
 
-				ui::property("Angular Radius", "Apparent size of the light in degrees: larger = softer shadows.");
-				ImGui::DragFloat("##AngularRadius", &light->angular_radius, fine(0.05f), 0.0f, 30.0f, "%.2f deg");
+				ui::property(tr("Angular Radius"), tr("Apparent size of the light in degrees: larger = softer shadows."));
+				ImGui::DragFloat("##AngularRadius", &light->angular_radius, fine(0.05f), 0.0f, 30.0f, tr("%.2f deg"));
 				track_edit(entity, light, command_history);
 
-				ui::property("Cast Shadows", "Real-time shadow map in the viewport and exported games.\nThe path tracer computes its own shadows regardless.");
+				ui::property(tr("Cast Shadows"), tr("Real-time shadow map in the viewport and exported games.\nThe path tracer computes its own shadows regardless."));
 				ImGui::Checkbox("##CastShadows", &light->cast_shadows);
 				track_edit(entity, light, command_history);
 
 				if (light->cast_shadows) {
-					ui::property("Shadow Extent", "World-unit width of the shadowed area around the camera.\nSmaller = sharper shadows that end closer; larger = softer but reach further.");
+					ui::property(tr("Shadow Extent"), tr("World-unit width of the shadowed area around the camera.\nSmaller = sharper shadows that end closer; larger = softer but reach further."));
 					ImGui::DragFloat("##ShadowExtent", &light->shadow_extent, fine(1.0f), 5.0f, 500.0f);
 					track_edit(entity, light, command_history);
 
-					ui::property("Shadow Resolution");
+					ui::property(tr("Shadow Resolution"));
 					const char* resolutions[] = { "512", "1024", "2048", "4096" };
 					const int res_values[] = { 512, 1024, 2048, 4096 };
 					int res_index = 2; // default 2048
@@ -476,29 +479,29 @@ namespace editor {
 			auto* cam = entity.try_get_component<raytrail::components::CameraComponent>();
 			if (!cam) return;
 
-			ComponentSection section(entity, "Camera", ICON_FA_VIDEO, "Camera");
+			ComponentSection section(entity, "Camera", ICON_FA_VIDEO, N_("Camera"));
 			if (section.remove_clicked()) { remove_via_history(entity, "Camera", command_history); return; }
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Active", "The primary camera: Play views the scene through it.");
+				ui::property(tr("Active"), tr("The primary camera: Play views the scene through it."));
 				ImGui::Checkbox("##Active", &cam->active);
 				track_edit(entity, cam, command_history);
 
-				ui::property("Projection");
-				const char* projections[] = { "Perspective", "Orthographic" };
+				ui::property(tr("Projection"));
+				const char* projections[] = { tr("Perspective"), tr("Orthographic") };
 				int proj = cam->projection;
 				if (ImGui::Combo("##Projection", &proj, projections, 2)) cam->projection = proj;
 				track_edit(entity, cam, command_history);
 
-				ui::property("Field of View");
-				ImGui::DragFloat("##FieldOfView", &cam->fov, fine(0.5f), 1.0f, 179.0f, "%.1f deg");
+				ui::property(tr("Field of View"));
+				ImGui::DragFloat("##FieldOfView", &cam->fov, fine(0.5f), 1.0f, 179.0f, tr("%.1f deg"));
 				track_edit(entity, cam, command_history);
 
-				ui::property("Look-at Target");
+				ui::property(tr("Look-at Target"));
 				track_edit(entity, cam, command_history, ui::drag_float3("##Target", &cam->target.x, fine(0.1f)));
 
-				ui::property("Up");
+				ui::property(tr("Up"));
 				track_edit(entity, cam, command_history, ui::drag_float3("##Up", &cam->up.x, fine(0.05f)));
 				ui::end_properties();
 			}
@@ -508,13 +511,13 @@ namespace editor {
 			auto* rb = entity.try_get_component<raytrail::components::RigidBodyComponent>();
 			if (!rb) return;
 
-			ComponentSection section(entity, "RigidBody", ICON_FA_WEIGHT_HANGING, "Rigid Body");
+			ComponentSection section(entity, "RigidBody", ICON_FA_WEIGHT_HANGING, N_("Rigid Body"));
 			if (section.remove_clicked()) { remove_via_history(entity, "RigidBody", command_history); return; }
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Body Type", "Static: never moves. Dynamic: simulated.\nKinematic: moved by scripts, pushes dynamic bodies.");
-				const char* body_types[] = { "Static", "Dynamic", "Kinematic" };
+				ui::property(tr("Body Type"), tr("Static: never moves. Dynamic: simulated.\nKinematic: moved by scripts, pushes dynamic bodies."));
+				const char* body_types[] = { tr("Static"), tr("Dynamic"), tr("Kinematic") };
 				int current_type = static_cast<int>(rb->type);
 				if (ImGui::Combo("##BodyType", &current_type, body_types, 3)) {
 					rb->type = static_cast<raytrail::components::RigidBodyType>(current_type);
@@ -522,26 +525,26 @@ namespace editor {
 				track_edit(entity, rb, command_history);
 
 				if (rb->type == raytrail::components::RigidBodyType::Dynamic) {
-					ui::property("Mass");
+					ui::property(tr("Mass"));
 					ImGui::DragFloat("##Mass", &rb->mass, fine(0.1f), 0.001f, 1000.0f);
 					track_edit(entity, rb, command_history);
 				}
 
-				ui::property("Bounciness");
+				ui::property(tr("Bounciness"));
 				ImGui::DragFloat("##Bounciness", &rb->bounciness, fine(0.05f), 0.0f, 1.0f);
 				track_edit(entity, rb, command_history);
 
-				ui::property("Friction");
+				ui::property(tr("Friction"));
 				ImGui::DragFloat("##Friction", &rb->friction, fine(0.05f), 0.0f, 10.0f);
 				track_edit(entity, rb, command_history);
 
-				ui::property("Is Trigger", "Overlaps fire script collision callbacks but don't physically collide\n(pickups, damage zones, level exits).");
+				ui::property(tr("Is Trigger"), tr("Overlaps fire script collision callbacks but don't physically collide\n(pickups, damage zones, level exits)."));
 				ImGui::Checkbox("##IsTrigger", &rb->is_trigger);
 				track_edit(entity, rb, command_history);
 
 				// Per-axis rotation lock. For an upright character, freeze X and Z
 				// so it can't tip over while walking.
-				ui::property("Freeze Rotation", "Locks rotation about each world axis (Dynamic bodies).\nFreeze X and Z to keep a character upright while it walks.");
+				ui::property(tr("Freeze Rotation"), tr("Locks rotation about each world axis (Dynamic bodies).\nFreeze X and Z to keep a character upright while it walks."));
 				ui::EditResult freeze;
 				tracked_checkbox("X##FreezeX", &rb->freeze_rot_x, freeze);
 				ImGui::SameLine();
@@ -557,15 +560,15 @@ namespace editor {
 			auto* col = entity.try_get_component<raytrail::components::BoxColliderComponent>();
 			if (!col) return;
 
-			ComponentSection section(entity, "BoxCollider", ICON_FA_BOX, "Box Collider");
+			ComponentSection section(entity, "BoxCollider", ICON_FA_BOX, N_("Box Collider"));
 			if (section.remove_clicked()) { remove_via_history(entity, "BoxCollider", command_history); return; }
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Half Extents", "Half the box's size along X, Y and Z.");
+				ui::property(tr("Half Extents"), tr("Half the box's size along X, Y and Z."));
 				track_edit(entity, col, command_history, ui::drag_float3("##HalfExtents", &col->half_extents.x, fine(0.1f), 0.01f, 100.0f));
 
-				ui::property("Show Wireframe", "Draw the collider in the viewport.");
+				ui::property(tr("Show Wireframe"), tr("Draw the collider in the viewport."));
 				ImGui::Checkbox("##ShowDebug", &col->show_debug);
 				track_edit(entity, col, command_history);
 				ui::end_properties();
@@ -576,16 +579,16 @@ namespace editor {
 			auto* col = entity.try_get_component<raytrail::components::SphereColliderComponent>();
 			if (!col) return;
 
-			ComponentSection section(entity, "SphereCollider", ICON_FA_GLOBE, "Sphere Collider");
+			ComponentSection section(entity, "SphereCollider", ICON_FA_GLOBE, N_("Sphere Collider"));
 			if (section.remove_clicked()) { remove_via_history(entity, "SphereCollider", command_history); return; }
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Radius");
+				ui::property(tr("Radius"));
 				ImGui::DragFloat("##Radius", &col->radius, fine(0.1f), 0.01f, 100.0f);
 				track_edit(entity, col, command_history);
 
-				ui::property("Show Wireframe", "Draw the collider in the viewport.");
+				ui::property(tr("Show Wireframe"), tr("Draw the collider in the viewport."));
 				ImGui::Checkbox("##ShowDebug", &col->show_debug);
 				track_edit(entity, col, command_history);
 				ui::end_properties();
@@ -613,14 +616,14 @@ namespace editor {
 			auto* audio = entity.try_get_component<raytrail::components::AudioSourceComponent>();
 			if (!audio) return;
 
-			ComponentSection section(entity, "AudioSource", ICON_FA_VOLUME_HIGH, "Audio Source");
+			ComponentSection section(entity, "AudioSource", ICON_FA_VOLUME_HIGH, N_("Audio Source"));
 			if (section.remove_clicked()) { remove_via_history(entity, "AudioSource", command_history); return; }
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Clip", "Drop a .wav, .ogg or .mp3 from the Content Browser.");
+				ui::property(tr("Clip"), tr("Drop a .wav, .ogg or .mp3 from the Content Browser."));
 				const bool empty = audio->filepath.empty();
-				ui::asset_slot("##Clip", ICON_FA_FILE_AUDIO, empty ? "None (drop a sound)" : file_name(audio->filepath).c_str(), empty);
+				ui::asset_slot("##Clip", ICON_FA_FILE_AUDIO, empty ? tr("None (drop a sound)") : file_name(audio->filepath).c_str(), empty);
 				std::string dropped;
 				if (accept_audio_drop(dropped)) {
 					if (audio->clip.handle != 0) raytrail::audio::release(audio->clip);
@@ -628,30 +631,30 @@ namespace editor {
 					audio->clip = raytrail::audio::load(dropped.c_str());
 				}
 
-				ui::property("Volume");
+				ui::property(tr("Volume"));
 				ImGui::DragFloat("##Volume", &audio->volume, fine(0.05f), 0.0f, 10.0f);
 				track_edit(entity, audio, command_history);
 
-				ui::property("Pitch");
+				ui::property(tr("Pitch"));
 				ImGui::DragFloat("##Pitch", &audio->pitch, fine(0.05f), 0.1f, 3.0f);
 				track_edit(entity, audio, command_history);
 
-				ui::property("Play on Awake");
+				ui::property(tr("Play on Awake"));
 				ImGui::Checkbox("##PlayOnAwake", &audio->play_on_awake);
 				track_edit(entity, audio, command_history);
 
-				ui::property("3D Spatial", "Volume and panning follow the distance and direction to the listener.");
+				ui::property(tr("3D Spatial"), tr("Volume and panning follow the distance and direction to the listener."));
 				ImGui::Checkbox("##Spatial", &audio->spatial);
 				track_edit(entity, audio, command_history);
 
 				if (audio->spatial) {
-					ui::property("Max Distance");
+					ui::property(tr("Max Distance"));
 					ImGui::DragFloat("##MaxDistance", &audio->max_distance, fine(1.0f), 0.1f, 1000.0f);
 					track_edit(entity, audio, command_history);
 				}
 
-				ui::property("Preview");
-				if (ui::button(ICON_FA_PLAY "  Test Play", ui::Kind::Secondary, ImVec2(-FLT_MIN, 0.0f))) {
+				ui::property(tr("Preview"));
+				if (ui::button(tr(ICON_FA_PLAY, "Test Play"), ui::Kind::Secondary, ImVec2(-FLT_MIN, 0.0f))) {
 					audio->trigger_play = true;
 				}
 				ui::end_properties();
@@ -662,12 +665,12 @@ namespace editor {
 			auto* listener = entity.try_get_component<raytrail::components::AudioListenerComponent>();
 			if (!listener) return;
 
-			ComponentSection section(entity, "AudioListener", ICON_FA_HEADPHONES, "Audio Listener");
+			ComponentSection section(entity, "AudioListener", ICON_FA_HEADPHONES, N_("Audio Listener"));
 			if (section.remove_clicked()) { remove_via_history(entity, "AudioListener", command_history); return; }
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Active", "3D sounds are heard from this entity's position.");
+				ui::property(tr("Active"), tr("3D sounds are heard from this entity's position."));
 				ImGui::Checkbox("##Active", &listener->active);
 				track_edit(entity, listener, command_history);
 				ui::end_properties();
@@ -678,14 +681,14 @@ namespace editor {
 			auto* bgm = entity.try_get_component<raytrail::components::BackgroundMusicComponent>();
 			if (!bgm) return;
 
-			ComponentSection section(entity, "BackgroundMusic", ICON_FA_MUSIC, "Background Music");
+			ComponentSection section(entity, "BackgroundMusic", ICON_FA_MUSIC, N_("Background Music"));
 			if (section.remove_clicked()) { remove_via_history(entity, "BackgroundMusic", command_history); return; }
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
-				ui::property("Track", "Drop a .wav, .ogg or .mp3 from the Content Browser.");
+				ui::property(tr("Track"), tr("Drop a .wav, .ogg or .mp3 from the Content Browser."));
 				const bool empty = bgm->filepath.empty();
-				ui::asset_slot("##Track", ICON_FA_FILE_AUDIO, empty ? "None (drop a track)" : file_name(bgm->filepath).c_str(), empty);
+				ui::asset_slot("##Track", ICON_FA_FILE_AUDIO, empty ? tr("None (drop a track)") : file_name(bgm->filepath).c_str(), empty);
 				std::string dropped;
 				if (accept_audio_drop(dropped)) {
 					if (bgm->stream.handle != 0) raytrail::audio::release(bgm->stream);
@@ -693,31 +696,31 @@ namespace editor {
 					bgm->stream = raytrail::audio::load_music(dropped.c_str());
 				}
 
-				ui::property("Volume");
+				ui::property(tr("Volume"));
 				ImGui::DragFloat("##Volume", &bgm->volume, fine(0.05f), 0.0f, 10.0f);
 				track_edit(entity, bgm, command_history);
 
-				ui::property("Loop");
+				ui::property(tr("Loop"));
 				ImGui::Checkbox("##Loop", &bgm->loop);
 				track_edit(entity, bgm, command_history);
 
-				ui::property("Play on Awake");
+				ui::property(tr("Play on Awake"));
 				ImGui::Checkbox("##PlayOnAwake", &bgm->play_on_awake);
 				track_edit(entity, bgm, command_history);
 
-				ui::property("Preview");
+				ui::property(tr("Preview"));
 				const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3.0f) / 4.0f;
 				if (ui::button(ICON_FA_PLAY "##Play", ui::Kind::Secondary, ImVec2(w, 0.0f))) bgm->trigger_play = true;
-				ui::tooltip("Play");
+				ui::tooltip(tr("Play"));
 				ImGui::SameLine();
 				if (ui::button(ICON_FA_PAUSE "##Pause", ui::Kind::Secondary, ImVec2(w, 0.0f))) bgm->trigger_pause = true;
-				ui::tooltip("Pause");
+				ui::tooltip(tr("Pause"));
 				ImGui::SameLine();
 				if (ui::button(ICON_FA_FORWARD "##Resume", ui::Kind::Secondary, ImVec2(w, 0.0f))) bgm->trigger_resume = true;
-				ui::tooltip("Resume");
+				ui::tooltip(tr("Resume"));
 				ImGui::SameLine();
 				if (ui::button(ICON_FA_STOP "##Stop", ui::Kind::Secondary, ImVec2(w, 0.0f))) bgm->trigger_stop = true;
-				ui::tooltip("Stop");
+				ui::tooltip(tr("Stop"));
 				ui::end_properties();
 			}
 		}
@@ -746,7 +749,7 @@ namespace editor {
 
 			if (script_comp) {
 				// Scripts are detached one by one below, not as a whole component.
-				ComponentSection section(entity, "Script", ICON_FA_CODE, "Lua Scripts", /*removable*/ false);
+				ComponentSection section(entity, "Script", ICON_FA_CODE, N_("Lua Scripts"), /*removable*/ false);
 				if (section.body_visible()) {
 					size_t script_to_delete = (size_t)-1;
 					const float button_size = ImGui::GetFrameHeight();
@@ -762,7 +765,7 @@ namespace editor {
 						ui::tooltip(path.c_str());
 						ImGui::SameLine(right_x);
 						if (ui::icon_button(ICON_FA_TRASH_CAN, false, button_size)) script_to_delete = i;
-						ui::tooltip("Detach script");
+						ui::tooltip(tr("Detach script"));
 						ImGui::PopID();
 					}
 
@@ -778,7 +781,7 @@ namespace editor {
 			}
 
 			ImGui::Spacing();
-			ui::drop_zone("##ScriptDrop", ICON_FA_FILE_CODE, "Drop a .lua script here", "CONTENT_BROWSER_ITEM");
+			ui::drop_zone("##ScriptDrop", ICON_FA_FILE_CODE, tr("Drop a .lua script here"), "CONTENT_BROWSER_ITEM");
 			if (ImGui::BeginDragDropTarget()) {
 				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM")) {
 					const char* dropped_path = (const char*)payload->Data;
@@ -818,33 +821,33 @@ namespace editor {
 		const std::vector<InspectorComponent>& inspector_components() {
 			using namespace raytrail::components;
 			static const std::vector<InspectorComponent> table = {
-				{ "3D Primitive Shape", ICON_FA_SHAPES,         AddGroup::Rendering, insp_has<Shape3DComponent>,          draw_shape3d,           "MeshRenderer" },
-				{ "3D Model",           ICON_FA_CUBES,          AddGroup::Rendering, insp_has<Model3DComponent>,          draw_model3d,           "Model" },
-				{ "Material",           ICON_FA_PALETTE,        AddGroup::Rendering, insp_has<MaterialComponent>,         draw_material,          "Material" },
-				{ "Camera",             ICON_FA_VIDEO,          AddGroup::Rendering, insp_has<CameraComponent>,           draw_camera,            "Camera" },
-				{ "Light",              ICON_FA_LIGHTBULB,      AddGroup::Rendering, insp_has<LightComponent>,            draw_light,             "Light" },
-				{ "Directional Light",  ICON_FA_SUN,            AddGroup::Rendering, insp_has<DirectionalLightComponent>, draw_directional_light, "DirectionalLight" },
-				{ "Rigid Body",         ICON_FA_WEIGHT_HANGING, AddGroup::Physics,   insp_has<RigidBodyComponent>,        draw_rigidbody,         "RigidBody" },
-				{ "Box Collider",       ICON_FA_BOX,            AddGroup::Physics,   insp_has<BoxColliderComponent>,      draw_box_collider,      "BoxCollider" },
-				{ "Sphere Collider",    ICON_FA_GLOBE,          AddGroup::Physics,   insp_has<SphereColliderComponent>,   draw_sphere_collider,   "SphereCollider" },
-				{ "Audio Source",       ICON_FA_VOLUME_HIGH,    AddGroup::Audio,     insp_has<AudioSourceComponent>,      draw_audio_source,      "AudioSource" },
-				{ "Audio Listener",     ICON_FA_HEADPHONES,     AddGroup::Audio,     insp_has<AudioListenerComponent>,    draw_audio_listener,    "AudioListener" },
-				{ "Background Music",   ICON_FA_MUSIC,          AddGroup::Audio,     insp_has<BackgroundMusicComponent>,  draw_background_music,  "BackgroundMusic" },
+				{ N_("3D Primitive Shape"), ICON_FA_SHAPES,         AddGroup::Rendering, insp_has<Shape3DComponent>,          draw_shape3d,           "MeshRenderer" },
+				{ N_("3D Model"),           ICON_FA_CUBES,          AddGroup::Rendering, insp_has<Model3DComponent>,          draw_model3d,           "Model" },
+				{ N_("Material"),           ICON_FA_PALETTE,        AddGroup::Rendering, insp_has<MaterialComponent>,         draw_material,          "Material" },
+				{ N_("Camera"),             ICON_FA_VIDEO,          AddGroup::Rendering, insp_has<CameraComponent>,           draw_camera,            "Camera" },
+				{ N_("Light"),              ICON_FA_LIGHTBULB,      AddGroup::Rendering, insp_has<LightComponent>,            draw_light,             "Light" },
+				{ N_("Directional Light"),  ICON_FA_SUN,            AddGroup::Rendering, insp_has<DirectionalLightComponent>, draw_directional_light, "DirectionalLight" },
+				{ N_("Rigid Body"),         ICON_FA_WEIGHT_HANGING, AddGroup::Physics,   insp_has<RigidBodyComponent>,        draw_rigidbody,         "RigidBody" },
+				{ N_("Box Collider"),       ICON_FA_BOX,            AddGroup::Physics,   insp_has<BoxColliderComponent>,      draw_box_collider,      "BoxCollider" },
+				{ N_("Sphere Collider"),    ICON_FA_GLOBE,          AddGroup::Physics,   insp_has<SphereColliderComponent>,   draw_sphere_collider,   "SphereCollider" },
+				{ N_("Audio Source"),       ICON_FA_VOLUME_HIGH,    AddGroup::Audio,     insp_has<AudioSourceComponent>,      draw_audio_source,      "AudioSource" },
+				{ N_("Audio Listener"),     ICON_FA_HEADPHONES,     AddGroup::Audio,     insp_has<AudioListenerComponent>,    draw_audio_listener,    "AudioListener" },
+				{ N_("Background Music"),   ICON_FA_MUSIC,          AddGroup::Audio,     insp_has<BackgroundMusicComponent>,  draw_background_music,  "BackgroundMusic" },
 			};
 			return table;
 		}
 
 		const char* group_name(AddGroup group) {
 			switch (group) {
-			case AddGroup::Physics: return "Physics";
-			case AddGroup::Audio:   return "Audio";
-			default:                return "Rendering";
+			case AddGroup::Physics: return tr("Physics");
+			case AddGroup::Audio:   return tr("Audio");
+			default:                return tr("Rendering");
 			}
 		}
 
 		void draw_add_component_menu(raytrail::Entity entity, editor::CommandHistory& command_history) {
 			ImGui::Spacing();
-			if (ui::button(ICON_FA_PLUS "  Add Component", ui::Kind::Primary, ImVec2(-FLT_MIN, ImGui::GetFrameHeight() + 6.0f))) {
+			if (ui::button(tr(ICON_FA_PLUS, "Add Component"), ui::Kind::Primary, ImVec2(-FLT_MIN, ImGui::GetFrameHeight() + 6.0f))) {
 				ImGui::OpenPopup("AddComponentPopup");
 			}
 
@@ -858,9 +861,10 @@ namespace editor {
 					for (auto id : paste_targets(entity))
 						if (meta && !meta->has(reg, id)) missing.push_back(id);
 
-					ImGui::SeparatorText("Clipboard");
-					std::string paste = ICON_FA_PASTE "  Paste " + s_Clipboard.label;
-					if (missing.size() > 1) paste += " to " + std::to_string(missing.size()) + " Entities";
+					ImGui::SeparatorText(tr("Clipboard"));
+					const char* what = tr(s_Clipboard.label.c_str());
+					const std::string paste = std::string(ICON_FA_PASTE "  ") + (missing.size() > 1
+						? fmt(tr("Paste %s to %d Entities"), what, static_cast<int>(missing.size())) : fmt(tr("Paste %s"), what));
 					if (ImGui::MenuItem(paste.c_str(), nullptr, false, !missing.empty()))
 						s_PendingPaste = PendingPaste{ missing, true };
 				}
@@ -875,7 +879,7 @@ namespace editor {
 					// Components the entity already has stay listed, greyed out,
 					// so the menu always shows the full set.
 					char label[96];
-					snprintf(label, sizeof(label), "%s  %s", c.icon, c.label);
+					snprintf(label, sizeof(label), "%s  %s", c.icon, tr(c.label));
 					const bool present = c.has(entity);
 					if (ImGui::MenuItem(label, nullptr, false, !present)) {
 						command_history.AddCommand(std::make_unique<editor::AddComponentCommand>(
@@ -890,7 +894,7 @@ namespace editor {
 
 	void InspectorPanel::on_imgui_render(raytrail::Entity selected_entity, const std::vector<raytrail::entity::entity_id>& selection,
 		editor::CommandHistory& command_history) {
-		ImGui::Begin("Inspector");
+		ImGui::Begin(window_title("Inspector"));
 		s_Selection = &selection;
 
 		if (selected_entity.is_valid()) {
@@ -904,11 +908,11 @@ namespace editor {
 			for (auto e : selection)
 				if (raytrail::get_registry().is_alive(e)) ++selected_count;
 			if (selected_count > 1) {
-				ImGui::TextColored(ui::col::text_dim, ICON_FA_LAYER_GROUP "  %d selected", selected_count);
+				ImGui::TextColored(ui::col::text_dim, tr(ICON_FA_LAYER_GROUP, "%d selected"), selected_count);
 				ImGui::SameLine();
-				ImGui::TextColored(ui::col::text_faint, "- the fields edit this one");
-				ui::tooltip("Delete, Duplicate, the gizmo and Paste Values (in a component's menu) "
-					"apply to every selected entity; the fields below edit this one.");
+				ImGui::TextColored(ui::col::text_faint, "%s", tr("- the fields edit this one"));
+				ui::tooltip(tr("Delete, Duplicate, the gizmo and Paste Values (in a component's menu) "
+					"apply to every selected entity; the fields below edit this one."));
 				ImGui::Spacing();
 			}
 
@@ -921,8 +925,8 @@ namespace editor {
 			draw_script(selected_entity, command_history);
 			draw_add_component_menu(selected_entity, command_history);
 		} else {
-			ui::empty_state(ICON_FA_ARROW_POINTER, "Nothing selected",
-				"Select an entity in the Scene Hierarchy, or click one in the viewport, to edit its properties.");
+			ui::empty_state(ICON_FA_ARROW_POINTER, tr("Nothing selected"),
+				tr("Select an entity in the Scene Hierarchy, or click one in the viewport, to edit its properties."));
 		}
 
 		ImGui::End();

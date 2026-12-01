@@ -184,7 +184,7 @@ namespace editor {
 			std::string name = m_TargetName;
 			for (const auto& [n, t] : named_matrices())
 				if (t == m_Target) name = n;
-			replace("{name}", name);
+			replace("{name}", tr(name.c_str()));
 		}
 		if (!m_Target.empty()) replace("{pixel}", num(m_Target[0]));
 		if (!m_Target.empty()) {
@@ -620,7 +620,7 @@ namespace editor {
 		if (value > 0.0f) {
 			corner_label(c, 0, "\\mathbf{a} \\cdot \\mathbf{b} = " + term(a.x) + " \\cdot " + term(b.x) + " + " + term(a.y) + " \\cdot " + term(b.y) +
 				" = " + num(d), rgba(sign_col, value), value);
-			const char* says = std::abs(d) < 1e-3f ? "at right angles" : d > 0.0f ? "less than 90\xC2\xB0 apart" : "more than 90\xC2\xB0 apart";
+			const char* says = std::abs(d) < 1e-3f ? tr("at right angles") : d > 0.0f ? tr("less than 90\xC2\xB0 apart") : tr("more than 90\xC2\xB0 apart");
 			const ImVec2 at(c.p0.x + 14.0f * c.s, c.p0.y + 12.0f * c.s + c.fs * 2.6f);
 			c.dl->AddText(ImVec2(at.x, at.y - c.fs * 0.78f), rgba(sign_col, value), says);
 		}
@@ -726,7 +726,7 @@ namespace editor {
 
 		if (dist > 0.0f) {
 			dashed(c, C, Q, rgba(qcol, dist));
-			const char* where = on ? "on the circle" : inside ? "inside" : "outside";
+			const char* where = on ? tr("on the circle") : inside ? tr("inside") : tr("outside");
 			label_at(c, mul(add(C, Q), 0.5f), 10.0f, 26.0f, "\\lVert \\mathbf{Q} - \\mathbf{C} \\rVert = " + num(std::round(d * 100.0f) / 100.0f),
 				rgba(qcol, dist), dist, 0.9f);
 			const ImVec2 at = c.screen(Q);
@@ -881,7 +881,8 @@ namespace editor {
 			const std::string text = "b^2 - 4ac = " + num(std::round(disc * 100.0f) / 100.0f);
 			const ImVec2 at(c.p0.x + 12.0f * s, c.p0.y + 12.0f * s + fs);
 			label(c, at, text, fs, rgba(verdict_col, hits_in), hits_in);
-			const std::string verdict = grazes ? std::string("it grazes the ") + body + ": about zero" : disc < 0.0f ? "it misses" : "it goes in, and out";
+			const std::string verdict = grazes ? (sphere ? tr("it grazes the sphere: about zero") : tr("it grazes the circle: about zero"))
+				: disc < 0.0f ? tr("it misses") : tr("it goes in, and out");
 			const ImVec2 size = ui::formula_size(text.c_str(), fs);
 			c.dl->AddText(ImVec2(at.x + size.x + 10.0f * s, at.y - fs * 0.78f), rgba(verdict_col, hits_in), verdict.c_str());
 		}
@@ -914,7 +915,7 @@ namespace editor {
 			c.dl->AddText(rp, ImGui::GetColorU32(col::text), reset);
 			if (over) {
 				ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-				ImGui::SetTooltip("Let the ray move by itself again");
+				ImGui::SetTooltip("%s", tr("Let the ray move by itself again"));
 				if (c.pressed && !c.taken) {
 					c.taken = true;
 					m_Aimed = false;

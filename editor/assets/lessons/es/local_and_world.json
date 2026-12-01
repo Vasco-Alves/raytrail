@@ -1,0 +1,53 @@
+{
+	"title": "Coordenadas locales y del mundo",
+	"summary": "Cada objeto tiene sus propios ejes: de ellos a los del mundo, ida y vuelta, y objetos que van sobre los ejes de otros.",
+	"steps": [
+		{
+			"title": "Los ejes propios de un objeto",
+			"text": [
+				"Un objeto lleva consigo sus propios ejes: un origen $\\mathbf{O}'$ en el lugar donde está, y unos ejes $x'$ e $y'$ que giran con él. Su forma se describe sobre ellos de una vez por todas: el punto $\\mathbf{P}$ es $(2, 1)$, dos en la dirección de $x'$ y uno en la de $y'$, vaya donde vaya el objeto.",
+				"Esas son sus coordenadas **locales**. Las **del mundo** se leen en la cuadrícula que nunca se mueve."
+			],
+			"try": [
+				"Arrastra el origen del objeto para moverlo, y la punta de su eje $x'$ para girarlo: P va con él, y sigue siendo $(2, 1)$ en sus ejes."
+			]
+		},
+		{
+			"title": "De coordenadas locales a las del mundo",
+			"text": [
+				"Para encontrar P en el mundo, recorre sus coordenadas locales sobre los ejes del objeto: desde $\\mathbf{O}'$, 2 en la dirección de $x'$, y luego 1 en la de $y'$. Esos ejes son los del mundo girados por la rotación $R$ del objeto, así que $$\\mathbf{P}_{\\text{mundo}} = \\mathbf{O}' + R\\,\\mathbf{P}_{\\text{local}}$$",
+				"Es la matriz de modelo de la lección anterior, sin estirar nada: lleva las coordenadas locales a las del mundo."
+			],
+			"try": [
+				"Gira el objeto un cuarto de vuelta: las coordenadas locales de P siguen siendo $(2, 1)$, y las del mundo cambian."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"P está siempre a $(2, 1)$ de $\\mathbf{O}'$ en los ejes del objeto. Sin girar, eso son 2 a la derecha y 1 hacia arriba: entonces, ¿dónde tiene que ir $\\mathbf{O}'$? Con un cuarto de vuelta o media vuelta también se puede, con $\\mathbf{O}'$ en otro sitio."
+			],
+			"task": "Lleva $\\mathbf{P}$ hasta $\\mathbf{X} = ({x}, {y})$."
+		},
+		{
+			"title": "Padres e hijos",
+			"text": [
+				"Un objeto puede colocarse sobre los ejes de otro: una rueda en un coche, una mano en un brazo, una luna alrededor de un planeta. La posición y el giro del **hijo** se dan en los ejes de su **padre**, así que, vaya donde vaya el padre, el hijo va con él, y gira con él.",
+				"La matriz que lo lleva al mundo es la de su padre después de la suya: $$M_{\\text{mundo}} = M_{\\text{padre}}\\,M_{\\text{local}}$$ Un padre también puede tener padre, y una escena construida así es un árbol, un **grafo de escena**. En la Jerarquía de escena de Raytrail, arrastra un objeto sobre otro para hacerlo hijo suyo: su Transformación se lee entonces en los ejes de su padre."
+			],
+			"try": [
+				"Gira el padre: el hijo da la vuelta con él. Desliza $\\phi$: solo gira el hijo, en los ejes de su padre."
+			]
+		},
+		{
+			"title": "Y de vuelta",
+			"text": [
+				"Lo contrario hace falta igual de a menudo: un punto del mundo, leído en los ejes propios de un objeto. Deshaz lo que hizo la matriz de modelo, en el orden contrario: quita el desplazamiento y luego deshaz el giro, $$\\mathbf{Q}_{\\text{local}} = R^{-1}\\,(\\mathbf{Q}_{\\text{mundo}} - \\mathbf{O}')$$ Deshacer el giro es girar $-\\theta$; un estiramiento se desharía al final de todo.",
+				"Esa es la inversa de la matriz de modelo, $M^{-1}$, y así es como el path tracer de Raytrail se encuentra con las formas: lleva cada rayo al espacio propio de una forma, donde todas las esferas son iguales, de radio 1 en el origen, y devuelve el impacto al mundo."
+			],
+			"try": [
+				"Arrastra $\\mathbf{Q}$ y luego gira el objeto: Q se queda donde está en el mundo, mientras que sus coordenadas en los ejes del objeto cambian."
+			]
+		}
+	]
+}

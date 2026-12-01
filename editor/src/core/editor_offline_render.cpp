@@ -2,6 +2,7 @@
 #include "editor/ui/toast.hpp"
 #include "editor/ui/ui.hpp"
 
+#include "editor/ui/i18n.hpp"
 #include <imgui.h>
 #include <nlohmann/json.hpp>
 
@@ -174,7 +175,7 @@ namespace editor {
 		// Output size row shared by both dialogs: width x height plus the
 		// common presets, so nobody has to remember 3840 x 2160.
 		auto resolution_rows = [&]() {
-			property("Resolution");
+			property(tr("Resolution"));
 			const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 			ImGui::SetNextItemWidth(half);
 			ImGui::InputInt("##Width", &m_Raytracer.export_width, 0);
@@ -182,7 +183,7 @@ namespace editor {
 			ImGui::SetNextItemWidth(half);
 			ImGui::InputInt("##Height", &m_Raytracer.export_height, 0);
 
-			property("Presets");
+			property(tr("Presets"));
 			struct Preset { const char* label; int w, h; };
 			static const Preset presets[] = { { "HD", 1280, 720 }, { "Full HD", 1920, 1080 }, { "QHD", 2560, 1440 }, { "4K", 3840, 2160 } };
 			const float pw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3.0f) / 4.0f;
@@ -202,17 +203,17 @@ namespace editor {
 		// ==========================================
 		// 2. EXPORT RENDER MODAL (Settings)
 		// ==========================================
-		if (m_ShowExportModal) ImGui::OpenPopup("Export Image");
+		if (m_ShowExportModal) ImGui::OpenPopup(window_title("Export Image"));
 		ImGui::SetNextWindowSize(ImVec2(480.0f * s, 0.0f));
-		if (ImGui::BeginPopupModal("Export Image", &m_ShowExportModal, ImGuiWindowFlags_NoResize)) {
+		if (ImGui::BeginPopupModal(window_title("Export Image"), &m_ShowExportModal, ImGuiWindowFlags_NoResize)) {
 			ImGui::PushTextWrapPos(0.0f);
-			dim_text("Path-traces the current view at high resolution and saves a PNG in the project's renders/ folder.");
+			dim_text(tr("Path-traces the current view at high resolution and saves a PNG in the project's renders/ folder."));
 			// A debug view exports as it is shown (Raytracer Settings > View).
 			if (m_Raytracer.debug_view == raytrail::systems::DebugView::LightByBounce)
-				ImGui::TextColored(col::info, ICON_FA_CIRCLE_INFO "  The View shows the light of some bounces only (Light by bounce): "
-					"that is what gets saved.");
+				ImGui::TextColored(col::info, "%s", tr(ICON_FA_CIRCLE_INFO, "The View shows the light of some bounces only (Light by bounce): "
+					"that is what gets saved."));
 			else if (m_Raytracer.debug_view != raytrail::systems::DebugView::Image)
-				ImGui::TextColored(col::info, ICON_FA_CIRCLE_INFO "  The View is a debug view: it is what gets saved, not the image.");
+				ImGui::TextColored(col::info, "%s", tr(ICON_FA_CIRCLE_INFO, "The View is a debug view: it is what gets saved, not the image."));
 			ImGui::PopTextWrapPos();
 			ImGui::Spacing();
 
@@ -220,9 +221,9 @@ namespace editor {
 			// resolution / samples / bounces and gets them back afterwards.
 			if (begin_properties("##ExportProps")) {
 				resolution_rows();
-				property("Samples", "Rays per pixel. Noise falls with the square root:\n4x the samples = half the noise.");
+				property(tr("Samples"), tr("Rays per pixel. Noise falls with the square root:\n4x the samples = half the noise."));
 				ImGui::InputInt("##Samples", &m_Raytracer.export_samples);
-				property("Max Bounces");
+				property(tr("Max Bounces"));
 				ImGui::InputInt("##Bounces", &m_Raytracer.export_bounces);
 				end_properties();
 			}
@@ -237,19 +238,19 @@ namespace editor {
 
 				ImGui::Spacing();
 				ImGui::PushFont(nullptr, kFontSizeSmall);
-				ImGui::TextColored(col::text_faint, "%.1f MP per sample   ~%d MB VRAM   %d samples   %s backend",
+				ImGui::TextColored(col::text_faint, tr("%.1f MP per sample   ~%d MB VRAM   %d samples   %s backend"),
 					mpx, vram_mb, m_Raytracer.export_samples,
 					m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU");
 				ImGui::PopFont();
 
 				const char* warning = nullptr;
 				if (m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU) {
-					if (work > 120.0) warning = "Very heavy GPU export: the UI will be sluggish while it runs. "
-						"If your GPU driver still resets, switch the Backend to CPU.";
-					else if (work > 40.0) warning = "Heavy GPU export: rendered in bands; the UI may stutter.";
+					if (work > 120.0) warning = tr("Very heavy GPU export: the UI will be sluggish while it runs. "
+						"If your GPU driver still resets, switch the Backend to CPU.");
+					else if (work > 40.0) warning = tr("Heavy GPU export: rendered in bands; the UI may stutter.");
 				} else if (work > 8.0) {
-					warning = "The CPU will be slow at this size. The GPU backend renders in watchdog-safe "
-						"bands and is usually the faster, safe choice.";
+					warning = tr("The CPU will be slow at this size. The GPU backend renders in watchdog-safe "
+						"bands and is usually the faster, safe choice.");
 				}
 				if (warning) {
 					ImGui::TextColored(col::warning, ICON_FA_TRIANGLE_EXCLAMATION);
@@ -264,7 +265,7 @@ namespace editor {
 			ImGui::Separator();
 			ImGui::Spacing();
 
-			if (button(ICON_FA_IMAGE "  Render & Save", Kind::Primary, button_size)) {
+			if (button(tr(ICON_FA_IMAGE, "Render & Save"), Kind::Primary, button_size)) {
 
 				// 1. Create directory and filename
 				std::string renders_dir = (m_ProjectPath / "renders").string();
@@ -312,7 +313,7 @@ namespace editor {
 			}
 
 			ImGui::SameLine();
-			if (button("Cancel", Kind::Secondary, ImVec2(110.0f * s, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+			if (button(tr("Cancel"), Kind::Secondary, ImVec2(110.0f * s, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
 				m_ShowExportModal = false;
 				ImGui::CloseCurrentPopup();
 			}
@@ -322,43 +323,43 @@ namespace editor {
 		// ==========================================
 		// RENDER ANIMATION MODAL (Settings)
 		// ==========================================
-		if (m_ShowAnimRenderModal) ImGui::OpenPopup("Render Animation");
+		if (m_ShowAnimRenderModal) ImGui::OpenPopup(window_title("Render Animation"));
 		ImGui::SetNextWindowSize(ImVec2(480.0f * s, 0.0f));
-		if (ImGui::BeginPopupModal("Render Animation", &m_ShowAnimRenderModal, ImGuiWindowFlags_NoResize)) {
+		if (ImGui::BeginPopupModal(window_title("Render Animation"), &m_ShowAnimRenderModal, ImGuiWindowFlags_NoResize)) {
 			ImGui::PushTextWrapPos(0.0f);
 			dim_text(m_AnimTrailView
-				? "Renders every frame of the timeline in the Trail View (the scene rasterized, with the inspected paths in 3D), as numbered PNGs."
-				: "Renders every frame of the timeline with the path tracer, as numbered PNGs.");
+				? tr("Renders every frame of the timeline in the Trail View (the scene rasterized, with the inspected paths in 3D), as numbered PNGs.")
+				: tr("Renders every frame of the timeline with the path tracer, as numbered PNGs."));
 			// The frames show the View (Raytracer Settings), as an image export does.
 			if (!m_AnimTrailView) {
 				if (!m_Animation.light_keys.empty())
-					ImGui::TextColored(col::info, ICON_FA_CIRCLE_INFO "  The Light by Bounce track sets the View: each frame shows "
-						"the light of the bounces it keys there.");
+					ImGui::TextColored(col::info, "%s", tr(ICON_FA_CIRCLE_INFO, "The Light by Bounce track sets the View: each frame shows "
+						"the light of the bounces it keys there."));
 				else if (m_Raytracer.debug_view == raytrail::systems::DebugView::LightByBounce)
-					ImGui::TextColored(col::info, ICON_FA_CIRCLE_INFO "  The View shows the light of some bounces only (Light by "
-						"bounce): that is what gets saved.");
+					ImGui::TextColored(col::info, "%s", tr(ICON_FA_CIRCLE_INFO, "The View shows the light of some bounces only (Light by "
+						"bounce): that is what gets saved."));
 				else if (m_Raytracer.debug_view != raytrail::systems::DebugView::Image)
-					ImGui::TextColored(col::info, ICON_FA_CIRCLE_INFO "  The View is a debug view: it is what gets saved, not the image.");
+					ImGui::TextColored(col::info, "%s", tr(ICON_FA_CIRCLE_INFO, "The View is a debug view: it is what gets saved, not the image."));
 			}
 			ImGui::PopTextWrapPos();
 			ImGui::Spacing();
 
 			if (begin_properties("##AnimProps")) {
-				property("Render", "What each frame shows: the path-traced image, or the Trail View with the Path Inspector's paths.");
+				property(tr("Render"), tr("What each frame shows: the path-traced image, or the Trail View with the Path Inspector's paths."));
 				int output = m_AnimTrailView ? 1 : 0;
-				const char* outputs[] = { "Path-traced image", "Trail View (paths in 3D)" };
+				const char* outputs[] = { tr("Path-traced image"), tr("Trail View (paths in 3D)") };
 				if (ImGui::Combo("##AnimOutput", &output, outputs, IM_ARRAYSIZE(outputs))) m_AnimTrailView = output == 1;
 				resolution_rows();
 				if (m_AnimTrailView) {
-					property("Image Samples", "Path-traced samples per frame for the image on the render camera's plane.");
+					property(tr("Image Samples"), tr("Path-traced samples per frame for the image on the render camera's plane."));
 					ImGui::InputInt("##TrailSamples", &m_TrailImageSamples);
 					// The frames' camera is the Trail View's, moved by what moves it
 					// there (its toolbar sets the same).
-					property("Camera", "What moves the Trail View's camera through the frames: its keys on the timeline's "
-						"Trail View track, the ray a playback is on, or nothing (it stays where the Trail View has it).");
+					property(tr("Camera"), tr("What moves the Trail View's camera through the frames: its keys on the timeline's "
+						"Trail View track, the ray a playback is on, or nothing (it stays where the Trail View has it)."));
 					const bool has_keys = !m_Animation.trail_keys.empty();
 					const int camera_mode = has_keys && m_TrailViewPanel.on_keys() ? 0 : m_TrailViewPanel.following() ? 1 : 2;
-					const char* camera_modes[] = { "Its keys (Trail View track)", "Following the ray", "Held where it is now" };
+					const char* camera_modes[] = { tr("Its keys (Trail View track)"), tr("Following the ray"), tr("Held where it is now") };
 					if (ImGui::BeginCombo("##TrailCamera", camera_modes[camera_mode])) {
 						for (int i = 0; i < IM_ARRAYSIZE(camera_modes); ++i) {
 							const ImGuiSelectableFlags flags = i == 0 && !has_keys ? ImGuiSelectableFlags_Disabled : 0;
@@ -370,12 +371,12 @@ namespace editor {
 						ImGui::EndCombo();
 					}
 				} else {
-					property("Samples / Frame");
+					property(tr("Samples / Frame"));
 					ImGui::InputInt("##Samples", &m_Raytracer.export_samples);
-					property("Max Bounces");
+					property(tr("Max Bounces"));
 					ImGui::InputInt("##Bounces", &m_Raytracer.export_bounces);
 				}
-				property("Frame Rate");
+				property(tr("Frame Rate"));
 				ImGui::InputInt("##Fps", &m_AnimFps);
 				end_properties();
 			}
@@ -384,22 +385,22 @@ namespace editor {
 			int frames = (int)std::ceil(m_Animation.play_duration() * (float)show_fps) + 1;
 			ImGui::Spacing();
 			ImGui::PushFont(nullptr, kFontSizeSmall);
-			ImGui::TextColored(col::text_dim, "%.2f s at speed %.2gx  ->  %d frames at %d fps", m_Animation.play_duration(),
+			ImGui::TextColored(col::text_dim, tr("%.2f s at speed %.2gx  ->  %d frames at %d fps"), m_Animation.play_duration(),
 				m_Animation.speed, frames, show_fps);
-			ImGui::TextColored(col::text_faint, "Output: renders/anim_<timestamp>/frame_0001.png ...");
-			ImGui::TextColored(col::text_faint, "Join: ffmpeg -framerate %d -i frame_%%04d.png -c:v libx264 -pix_fmt yuv420p out.mp4", show_fps);
+			ImGui::TextColored(col::text_faint, "%s", tr("Output: renders/anim_<timestamp>/frame_0001.png ..."));
+			ImGui::TextColored(col::text_faint, tr("Join: ffmpeg -framerate %d -i frame_%%04d.png -c:v libx264 -pix_fmt yuv420p out.mp4"), show_fps);
 			ImGui::PopFont();
 
 			ImGui::Spacing();
 			ImGui::Separator();
 			ImGui::Spacing();
-			if (button(ICON_FA_FILM "  Start Render", Kind::Primary, button_size)) {
+			if (button(tr(ICON_FA_FILM, "Start Render"), Kind::Primary, button_size)) {
 				start_animation_render();
 				m_ShowAnimRenderModal = false;
 				ImGui::CloseCurrentPopup();
 			}
 			ImGui::SameLine();
-			if (button("Cancel", Kind::Secondary, ImVec2(110.0f * s, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+			if (button(tr("Cancel"), Kind::Secondary, ImVec2(110.0f * s, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
 				m_ShowAnimRenderModal = false;
 				ImGui::CloseCurrentPopup();
 			}
@@ -409,9 +410,9 @@ namespace editor {
 		// ==========================================
 		// EXPORTING PROGRESS BAR (The Render Loop)
 		// ==========================================
-		if (m_IsExporting && !m_IsRenderingAnim) ImGui::OpenPopup("Rendering...");
+		if (m_IsExporting && !m_IsRenderingAnim) ImGui::OpenPopup(window_title("Rendering..."));
 
-		if (ImGui::BeginPopupModal("Rendering...", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
+		if (ImGui::BeginPopupModal(window_title("Rendering..."), NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
 
 			// Restores everything the export overrode. resize() back to the
 			// viewport resolution also restarts the viewport accumulation.
@@ -425,7 +426,7 @@ namespace editor {
 
 			ImGui::TextColored(ui::col::accent_text, ICON_FA_IMAGE);
 			ImGui::SameLine();
-			ImGui::Text("Rendering %d x %d", m_Raytracer.export_width, m_Raytracer.export_height);
+			ImGui::Text(tr("Rendering %d x %d"), m_Raytracer.export_width, m_Raytracer.export_height);
 			ImGui::Spacing();
 
 			// Progress reads the raytracer's own accumulation counter, so the
@@ -434,7 +435,7 @@ namespace editor {
 			float progress = (float)done / (float)m_Raytracer.export_samples;
 			if (progress > 1.0f) progress = 1.0f;
 			char overlay[64];
-			snprintf(overlay, sizeof(overlay), "%d / %d samples", done, m_Raytracer.export_samples);
+			snprintf(overlay, sizeof(overlay), tr("%d / %d samples"), done, m_Raytracer.export_samples);
 			ImGui::ProgressBar(progress, ImVec2(340.0f * ui::ui_scale(), 0.0f), overlay);
 
 			// Render a chunk of samples per UI frame, sized so each UI frame does
@@ -449,13 +450,13 @@ namespace editor {
 
 			if (m_Raytracer.get_sample_count() >= m_Raytracer.export_samples) {
 				if (m_Raytracer.export_to_png(m_ExportPath))
-					ui::toast(ui::ToastKind::Success, "Render saved: " + std::filesystem::path(m_ExportPath).filename().string());
+					ui::toast(ui::ToastKind::Success, fmt(tr("Render saved: %s"), std::filesystem::path(m_ExportPath).filename().string().c_str()));
 				finish_export();
 				ImGui::CloseCurrentPopup();
 			}
 
 			ImGui::Spacing();
-			if (ui::button("Cancel", ui::Kind::Secondary, ImVec2(340.0f * ui::ui_scale(), 0.0f))) {
+			if (ui::button(tr("Cancel"), ui::Kind::Secondary, ImVec2(340.0f * ui::ui_scale(), 0.0f))) {
 				finish_export(); // no PNG written
 				ImGui::CloseCurrentPopup();
 			}
@@ -466,8 +467,8 @@ namespace editor {
 		// ==========================================
 		// ANIMATION RENDER PROGRESS (frame-by-frame loop)
 		// ==========================================
-		if (m_IsRenderingAnim) ImGui::OpenPopup("Rendering Animation");
-		if (ImGui::BeginPopupModal("Rendering Animation", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
+		if (m_IsRenderingAnim) ImGui::OpenPopup(window_title("Rendering Animation"));
+		if (ImGui::BeginPopupModal(window_title("Rendering Animation"), NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
 
 			auto finish_anim = [&]() {
 				m_Raytracer.resize(m_PreviewW, m_PreviewH);
@@ -482,12 +483,12 @@ namespace editor {
 			float fps = (float)std::max(1, m_AnimFps);
 			ImGui::TextColored(ui::col::accent_text, ICON_FA_FILM);
 			ImGui::SameLine();
-			ImGui::Text("Rendering %d frames at %d x %d", m_AnimTotalFrames, m_Raytracer.export_width, m_Raytracer.export_height);
+			ImGui::Text(tr("Rendering %d frames at %d x %d"), m_AnimTotalFrames, m_Raytracer.export_width, m_Raytracer.export_height);
 			ImGui::Spacing();
 
 			float frame_prog = m_AnimTotalFrames > 0 ? (float)m_AnimRenderFrame / (float)m_AnimTotalFrames : 0.0f;
 			char frame_overlay[64];
-			snprintf(frame_overlay, sizeof(frame_overlay), "Frame %d / %d  (t = %.2f s)", m_AnimRenderFrame + 1, m_AnimTotalFrames,
+			snprintf(frame_overlay, sizeof(frame_overlay), tr("Frame %d / %d  (t = %.2f s)"), m_AnimRenderFrame + 1, m_AnimTotalFrames,
 				std::min((float)m_AnimRenderFrame / fps * m_Animation.speed, m_Animation.duration()));
 			ImGui::ProgressBar(frame_prog, ImVec2(360.0f * ui::ui_scale(), 0.0f), frame_overlay);
 
@@ -496,7 +497,7 @@ namespace editor {
 			float sample_prog = (float)done_samples / (float)target_samples;
 			if (sample_prog > 1.0f) sample_prog = 1.0f;
 			char sample_overlay[64];
-			snprintf(sample_overlay, sizeof(sample_overlay), "%d / %d samples", done_samples, target_samples);
+			snprintf(sample_overlay, sizeof(sample_overlay), tr("%d / %d samples"), done_samples, target_samples);
 			ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ui::col::alpha(ui::col::accent, 0.55f));
 			ImGui::ProgressBar(sample_prog, ImVec2(360.0f * ui::ui_scale(), 0.0f), sample_overlay);
 			ImGui::PopStyleColor();
@@ -538,8 +539,7 @@ namespace editor {
 					raytrail::logger::info("Animation rendered to: " + m_AnimOutDir);
 					raytrail::logger::info("Join it with: ffmpeg -framerate " + std::to_string(m_AnimFps)
 						+ " -i frame_%04d.png -c:v libx264 -pix_fmt yuv420p out.mp4");
-					ui::toast(ui::ToastKind::Success, "Animation rendered: " + std::to_string(m_AnimTotalFrames)
-						+ " frames in " + m_AnimOutDir);
+					ui::toast(ui::ToastKind::Success, fmt(tr("Animation rendered: %d frames in %s"), m_AnimTotalFrames, m_AnimOutDir.c_str()));
 					finish_anim();
 					ImGui::CloseCurrentPopup();
 				} else {
@@ -549,7 +549,7 @@ namespace editor {
 			}
 
 			ImGui::Spacing();
-			if (ui::button("Cancel", ui::Kind::Secondary, ImVec2(360.0f * ui::ui_scale(), 0.0f))) {
+			if (ui::button(tr("Cancel"), ui::Kind::Secondary, ImVec2(360.0f * ui::ui_scale(), 0.0f))) {
 				raytrail::logger::info("Animation render cancelled. Finished frames kept in: " + m_AnimOutDir);
 				finish_anim();
 				ImGui::CloseCurrentPopup();

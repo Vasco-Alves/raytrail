@@ -1,0 +1,28 @@
+{
+	"parts": [
+		{
+			"title": "Geometría en 2D",
+			"summary": "El plano, sus puntos y vectores, longitudes y ángulos, rectas y circunferencias: las matemáticas de las que está hecho un trazador de rayos, figura a figura, con ejercicios para practicar."
+		},
+		{
+			"title": "El espacio y las transformaciones",
+			"summary": "Un tercer eje, el producto vectorial y matrices que giran, estiran y mueven las cosas: cómo ocupa un objeto su sitio en una escena, y un punto de la escena el suyo en la pantalla."
+		},
+		{
+			"title": "Rayos",
+			"summary": "Una imagen hecha de rayos: uno desde la cámara a través de cada píxel, y lo que encuentra donde cae."
+		},
+		{
+			"title": "Luz",
+			"summary": "De dónde viene la luz de una superficie: directamente de las luces, y tras rebotar por la escena."
+		},
+		{
+			"title": "Menos ruido",
+			"summary": "Por qué una imagen hecha con path tracing empieza granulada, y las maneras de que se aclare antes."
+		},
+		{
+			"title": "Velocidad",
+			"summary": "Cómo encuentra un rayo la única cosa con la que choca sin probar todo lo que hay en la escena."
+		}
+	]
+}

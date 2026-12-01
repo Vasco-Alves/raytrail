@@ -1,0 +1,51 @@
+{
+	"title": "Tres dimensiones",
+	"summary": "El espacio: un tercer eje, tres números para un punto y su distancia, con Pitágoras dos veces.",
+	"steps": [
+		{
+			"title": "Un tercer eje",
+			"text": [
+				"El espacio necesita un número más que el plano. Por el origen pasa un tercer eje, en ángulo recto con los otros dos: la **x** a lo ancho, la **y** hacia arriba y la **z** saliendo hacia ti. Un punto son tres números, $(x, y, z)$.",
+				"Hacia dónde apunta el tercer eje es cuestión de elección, y en gráficos se ha elegido de las dos maneras. Raytrail, como OpenGL y raylib, pone la $y$ hacia arriba y la $z$ hacia ti: es el sistema **de mano derecha**. Pon el pulgar de la mano derecha a lo largo de x, y el índice hacia arriba, a lo largo de y: el dedo corazón te señala z."
+			],
+			"try": [
+				"Arrastra la figura para girar la vista alrededor de los ejes."
+			]
+		},
+		{
+			"title": "Un punto en el espacio",
+			"text": [
+				"Para encontrar $\\mathbf{P} = (x, y, z)$, avanza $x$ a lo largo del eje x y $z$ a lo largo del eje z, los dos por el suelo, y luego sube $y$ en vertical. Las líneas discontinuas son esos tres movimientos: los pies de P en el suelo y en los ejes.",
+				"Cada deslizador fija un número. Como en el plano, un número negativo va hacia el otro lado: a la izquierda, hacia abajo o alejándose de ti."
+			],
+			"try": [
+				"Pon $y$ a 0: P queda en el suelo.",
+				"Gira la vista hasta que z te apunte de frente: de P solo quedan a la vista su x y su y, como en una página plana."
+			]
+		},
+		{
+			"title": "A qué distancia",
+			"text": [
+				"La distancia de P al origen sale aplicando Pitágoras dos veces. En el suelo, su pie está a $\\sqrt{x^2 + z^2}$ del origen; esa distancia y la altura $y$ forman otro triángulo rectángulo, así que $$\\lVert \\mathbf{P} \\rVert = \\sqrt{x^2 + y^2 + z^2}$$",
+				"Todo lo de las lecciones sobre vectores sigue valiendo con una tercera componente: sumar, escalar, la longitud y el producto escalar, $a_x b_x + a_y b_y + a_z b_z$."
+			],
+			"try": [
+				"Pon P en $(2, 2, 1)$: su distancia es un número entero."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Lee los números por orden (x, y, z) y fija cada uno con su deslizador. Gira la vista para comprobar adónde ha ido P."
+			],
+			"task": "Pon **P** en $({x}, {y}, {z})$."
+		},
+		{
+			"title": "En Raytrail",
+			"text": [
+				"Cada objeto de una escena tiene una posición como esta. En Crear, el Inspector la muestra en Transformación: tres números, con la $y$ hacia arriba. Una cámara, una luz, una esfera: cada una es un punto en el espacio, y el resto de ella se mide desde ahí.",
+				"Algunos programas eligen otra cosa: Blender pone la $z$ hacia arriba. La geometría es la misma y solo cambian los nombres de los ejes, así que conviene comprobar con qué eje hacia arriba se hizo un archivo."
+			]
+		}
+	]
+}

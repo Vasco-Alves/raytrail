@@ -1,0 +1,43 @@
+{
+	"title": "Muestreo por importancia múltiple",
+	"summary": "Dos maneras de encontrar una superficie luminosa, cada una buena donde la otra falla, y cómo las pondera un path tracer.",
+	"steps": [
+		{
+			"title": "Dos maneras de encontrar una luz",
+			"text": [
+				"Una superficie luminosa se puede encontrar de dos maneras. Un rayo de sombra puede apuntar a ella, como hace la estimación del siguiente evento; o un rayo de rebote, lanzado en una dirección sacada del lóbulo de la superficie, puede alcanzarla por casualidad. Cualquiera de las dos da la imagen correcta de media, con un ruido distinto.",
+				"Aquí, un suelo de metal pulido refleja dos luces grandes y dos pequeñas, iguales a los dos lados. Para una luz pequeña, el rayo de sombra es la mejor manera: como apunta a la luz, no puede fallar. Para una luz grande vista en un lóbulo estrecho, es mejor el rebote: la mayoría de los puntos a los que podría apuntar un rayo de sombra quedan fuera del lóbulo, donde el suelo no refleja casi nada."
+			]
+		},
+		{
+			"title": "Solo rayos de sombra",
+			"text": [
+				"Con el muestreo por importancia múltiple desactivado, el trazador elige una sola manera para cada luz según la rugosidad del suelo, aquí 0.3, un reflejo no muy nítido: los rayos de sombra. Los reflejos de las luces grandes salen moteados.",
+				"El píxel marcado está en el reflejo de la luz grande de la izquierda. Su camino manda un rayo de sombra a cada luz (en amarillo); el que va a la luz grande cae en un punto elegido al azar en toda su superficie. La mayoría de esos puntos quedan fuera del lóbulo del suelo, donde no refleja casi nada; de vez en cuando, uno cae dentro y trae mucho. Unas pocas muestras que cuentan mucho: eso son las motas."
+			],
+			"try": [
+				"Haz clic en el rayo de sombra que va a la luz grande de la izquierda: el Inspector de caminos muestra lo que trajo."
+			]
+		},
+		{
+			"title": "Las dos, ponderadas",
+			"text": [
+				"El muestreo por importancia múltiple usa las dos maneras y las pondera. Para cada dirección, se pregunta lo probable que era que cada manera mandara un rayo allí, y reparte la luz entre las dos en esa proporción (la heurística de potencia de Veach). Los rayos de sombra se quedan con las luces pequeñas; los rebotes, con los reflejos de las luces grandes; y ninguna luz se cuenta dos veces.",
+				"La vista está dividida: con él a la izquierda, sin él a la derecha. Los reflejos de las luces grandes son lisos a la izquierda y moteados a la derecha; los de las pequeñas se ven iguales en los dos lados."
+			],
+			"try": [
+				"Arrastra la línea de la vista a través de un reflejo."
+			]
+		},
+		{
+			"title": "La parte de cada manera",
+			"text": [
+				"El camino del píxel marcado, reproducido. Donde su rayo de rebote cae en la luz grande, la frase de ese paso dice qué parte del brillo de la luz añade; el rayo de sombra que apuntaba a esa misma luz contó el resto.",
+				"Haz clic en el rayo de sombra que va hacia la luz grande: el Inspector de caminos también da su parte. Para cualquier dirección, las dos partes suman toda la luz."
+			],
+			"try": [
+				"Haz clic en el rayo de rebote donde cae en la luz, y compara su parte con la del rayo de sombra."
+			]
+		}
+	]
+}

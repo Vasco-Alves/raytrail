@@ -1,0 +1,57 @@
+{
+	"title": "Sombras y luz directa",
+	"summary": "Cómo encuentra una superficie la luz que le llega directamente de las luces: un rayo de sombra hacia cada una.",
+	"steps": [
+		{
+			"title": "Directamente de las luces",
+			"text": [
+				"Una superficie se ilumina de dos maneras: por las luces que puede ver, directamente desde ellas, y por la luz que le llega tras rebotar en otras superficies. Esta lección trata de la primera, la luz directa. Los rebotes están desactivados por ahora (Iluminación global, en los Ajustes del trazador), así que la imagen no muestra nada más.",
+				"La escena tiene una luz de cada tipo que conoce el trazador. El sol está tan lejos que su luz llega desde la misma dirección en todas partes. La bombilla, arriba a la izquierda, es un punto: no se puede ver, solo su luz, que se atenúa con la distancia. La bola luminosa es una superficie que da luz propia, un emisor."
+			],
+			"try": [
+				"Selecciona el sol, la bombilla y la bola luminosa (Sun, Bulb y Glow Ball) en la Jerarquía de escena, y cambia su color o su intensidad en el Inspector: la imagen cambia con ellos."
+			]
+		},
+		{
+			"title": "¿Se ve la luz?",
+			"text": [
+				"El píxel marcado ve el suelo justo delante de la bola. Desde ese punto, el trazador lanza un rayo de sombra hacia cada luz. Uno que llega a su luz (amarillo) trae la parte de esa luz; uno que se encuentra con una superficie en medio (rojo) no trae nada: para esa luz, el punto está en sombra.",
+				"Aquí la bola tapa el sol, pero la bombilla y la bola luminosa se ven. Por eso la sombra no es negra: es la sombra del sol, iluminada por las otras dos."
+			],
+			"try": [
+				"Haz clic en un rayo de sombra, en la vista o en la Vista de trayectorias: el Inspector de caminos muestra a qué luz fue y qué trajo."
+			]
+		},
+		{
+			"title": "Cuánta luz: el ángulo y la distancia",
+			"text": [
+				"Aunque se vea, una luz ilumina una superficie en mayor o menor medida. Si la mira de frente, la superficie recibe toda la que puede; inclinada, la misma luz se reparte sobre más superficie y cada punto recibe menos, según el coseno del ángulo (la ley del coseno de Lambert: un producto escalar, como enseña la lección *El producto escalar*). Si le da la espalda, no recibe nada, y el trazador ni siquiera lanza el rayo de sombra: desde este punto de la parte delantera de la bola no sale ninguno hacia el sol.",
+				"La bombilla, además, se atenúa con la distancia, con su cuadrado: el doble de lejos, la cuarta parte de la luz. El sol no: está tan lejos que unos pocos metros no cambian nada."
+			],
+			"try": [
+				"Haz clic en el punto donde cae el rayo de cámara (el 1 de la vista): Luz que llega, en el Inspector de caminos, enumera lo que añade ahí cada luz."
+			]
+		},
+		{
+			"title": "Las luces tienen tamaño",
+			"text": [
+				"Las luces de verdad no son puntos: el sol es un disco en el cielo, y una bombilla, una bola pequeña. Desde el borde de una sombra, parte de la luz queda tapada y parte se ve, así que la sombra se difumina en vez de acabar de golpe. Ese difuminado es la penumbra.",
+				"El trazador la encuentra apuntando el rayo de sombra de cada muestra a un punto aleatorio de la luz. Los rayos tenues son los de 32 muestras: unos llegan al sol y a otros los tapa la bola. Cada uno es todo o nada; su media es la parte del sol que ve este punto. Hacen falta muchas muestras para que se estabilice, y por eso las sombras suaves empiezan granuladas."
+			],
+			"try": [
+				"Desactiva y vuelve a activar las Sombras suaves (Ajustes del trazador, Efectos) y fíjate en los bordes de las sombras."
+			]
+		},
+		{
+			"title": "Apuntar a las luces",
+			"text": [
+				"Lanzar un rayo hacia las luces desde cada punto se llama estimación del siguiente evento (NEE): el trazador va a buscar la luz en vez de esperar a toparse con ella. Con los rebotes otra vez activados, la vista está dividida: el lado izquierdo se renderiza con NEE, y el derecho sin ella, con luz que solo llega de los rayos de rebote que por casualidad dan con algo luminoso.",
+				"Sin NEE, el sol y la bombilla no iluminan nada, porque ningún rayo puede dar con una dirección o con un punto. La bola luminosa y el cielo siguen iluminando la escena, pero solo cuando un rebote los encuentra por casualidad: la misma luz, con mucho más ruido. Por eso cualquier path tracer práctico muestrea sus luces."
+			],
+			"try": [
+				"Arrastra la línea de la vista para mover la división.",
+				"Desactiva la Iluminación global: sin NEE y sin rebotes, al lado derecho no le queda ninguna manera de encontrar la luz."
+			]
+		}
+	]
+}

@@ -1,0 +1,65 @@
+{
+	"title": "Un rayo por píxel",
+	"summary": "Cómo convierte un path tracer una escena en una imagen: un rayo desde la cámara a través de cada píxel, y lo que encuentra ahí.",
+	"steps": [
+		{
+			"title": "Una imagen, píxel a píxel",
+			"text": [
+				"Una imagen es una cuadrícula de píxeles, y un path tracer calcula el color de cada uno por separado. Imagina el ojo de la cámara con la imagen delante, como una ventana: cada píxel es un cristal diminuto de esa ventana.",
+				"Para colorear un píxel, el trazador lanza un rayo desde el ojo a través de él, hacia la escena, y encuentra la primera superficie con la que choca el rayo. Cada píxel de la vista se ha calculado así, y se vuelve a calcular con cada muestra; las muestras se promedian a medida que llegan."
+			],
+			"try": [
+				"Mantén pulsado el botón derecho del ratón sobre la vista y vuela con la cámara usando W, A, S y D: en cada fotograma, el trazador vuelve a lanzar sus rayos desde donde esté el ojo. La flecha circular de la parte de abajo de este panel devuelve la cámara a su sitio."
+			]
+		},
+		{
+			"title": "El rayo de un píxel",
+			"text": [
+				"El Inspector de caminos muestra el píxel marcado sobre la esfera roja. Su rayo sale del ojo, pasa por el píxel y sigue recto hasta caer en la esfera. En la vista es un solo punto: se aleja de ti en línea recta.",
+				"La Vista de trayectorias muestra el mismo rayo desde una cámara propia, a un lado. La pirámide es la cámara de render, con el ojo en la punta y la imagen en la base, y la línea blanca es el rayo del píxel."
+			],
+			"try": [
+				"Arrastra en la Vista de trayectorias para ver el rayo desde todos lados; usa la rueda del ratón para acercarte.",
+				"Pulsa Elegir un píxel, en el Inspector de caminos, y luego haz clic en cualquier punto de la imagen: el rayo de ese píxel ocupa el lugar de este."
+			]
+		},
+		{
+			"title": "Donde cae",
+			"text": [
+				"Donde cae el rayo, el trazador averigua tres cosas: el punto, hacia dónde mira la superficie ahí, y de qué está hecha.",
+				"Hacia dónde mira es la normal de la superficie, la dirección que sale recta de ella. La vista Normales la muestra como un color: su x, su y y su z se vuelven rojo, verde y azul, así que el suelo, que mira hacia arriba, sale verde claro, y cada lado de la esfera toma el color de la dirección hacia la que mira.",
+				"Todo lo que hace el trazador en ese punto, desde la luz que recibe la superficie hasta cómo rebota en ella el siguiente rayo, parte de esta normal."
+			],
+			"try": [
+				"Pasa el ratón por encima de la imagen: un recuadro emergente te dice qué superficie hay bajo el ratón y cuál es su normal."
+			]
+		},
+		{
+			"title": "De qué está hecha",
+			"text": [
+				"La superficie viene con su material. Aquí, su albedo: el color que refleja, antes de que le llegue ninguna luz. La vista Albedo lo muestra plano, sin sombreado y sin sombras.",
+				"El albedo todavía no es el color del píxel. Una superficie roja a oscuras es negra; con luz blanca se ve roja; con una luz azul, casi negra otra vez. El píxel muestra la luz que la superficie devuelve hacia el ojo."
+			]
+		},
+		{
+			"title": "De una superficie a un color",
+			"text": [
+				"Encontrar esa luz es el resto del trabajo del path tracer, y hacen falta más rayos. El Inspector de caminos muestra ahora el camino entero del píxel. Desde donde cae el rayo de cámara salen rayos de sombra hacia las luces, amarillos si llegan a una y rojos si algo los tapa, y un rayo de rebote sale a buscar la luz que llega de todo lo demás.",
+				"Las siguientes lecciones los ven de uno en uno: primero, las luces y sus sombras; después, los rebotes."
+			],
+			"try": [
+				"Pulsa reproducir en el Inspector de caminos para ver el camino dibujado paso a paso, con una frase sobre lo que hace cada paso."
+			]
+		},
+		{
+			"title": "Muchos rayos por píxel",
+			"text": [
+				"Un píxel no es un punto sino un cuadradito, y el borde de la esfera atraviesa este: parte del cuadrado ve la esfera, y parte, el suelo que hay detrás. Un solo rayo por su centro le daría al píxel solo esfera o solo suelo, y los bordes de la imagen saldrían escalonados.",
+				"Por eso cada muestra lanza el rayo del píxel por otro punto de su cuadrado. Los rayos tenues son los 32 primeros: unos caen en la esfera y otros pasan de largo. El color del píxel es la media de lo que traen todos, una mezcla de los dos, y el borde sale suave. Eso es el antialiasing, y un path tracer lo consigue con las muestras que toma de todos modos."
+			],
+			"try": [
+				"Arrastra en la Vista de trayectorias para ver los rayos de lado: la proporción que no toca la esfera es la proporción del suelo en el color del píxel."
+			]
+		}
+	]
+}

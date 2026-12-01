@@ -1,6 +1,7 @@
 #include "editor/panels/console_panel.hpp"
 #include "editor/ui/ui.hpp"
 
+#include "editor/ui/i18n.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -45,7 +46,7 @@ namespace editor {
 	}
 
 	void ConsolePanel::on_imgui_render() {
-		ImGui::Begin("Console");
+		ImGui::Begin(window_title("Console"));
 
 		int infos = 0, warnings = 0, errors = 0;
 		for (const auto& msg : s_Messages) {
@@ -55,21 +56,21 @@ namespace editor {
 		}
 
 		// --- Toolbar: clear, level filters, search, auto-scroll ---
-		if (ui::button(ICON_FA_TRASH_CAN "  Clear", ui::Kind::Ghost)) clear();
+		if (ui::button(tr(ICON_FA_TRASH_CAN, "Clear"), ui::Kind::Ghost)) clear();
 		ImGui::SameLine();
-		level_toggle(ICON_FA_CIRCLE_INFO, infos, ui::col::text_dim, &m_ShowInfo, "Show messages");
+		level_toggle(ICON_FA_CIRCLE_INFO, infos, ui::col::text_dim, &m_ShowInfo, tr("Show messages"));
 		ImGui::SameLine(0.0f, 2.0f);
-		level_toggle(ICON_FA_TRIANGLE_EXCLAMATION, warnings, ui::col::warning, &m_ShowWarnings, "Show warnings");
+		level_toggle(ICON_FA_TRIANGLE_EXCLAMATION, warnings, ui::col::warning, &m_ShowWarnings, tr("Show warnings"));
 		ImGui::SameLine(0.0f, 2.0f);
-		level_toggle(ICON_FA_CIRCLE_XMARK, errors, ui::col::danger, &m_ShowErrors, "Show errors");
+		level_toggle(ICON_FA_CIRCLE_XMARK, errors, ui::col::danger, &m_ShowErrors, tr("Show errors"));
 
 		ImGui::SameLine();
 		const float scroll_w = ImGui::GetFrameHeight();
 		ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - scroll_w - ImGui::GetStyle().ItemSpacing.x));
-		ImGui::InputTextWithHint("##ConsoleFilter", ICON_FA_MAGNIFYING_GLASS "  Filter", m_Filter, sizeof(m_Filter));
+		ImGui::InputTextWithHint("##ConsoleFilter", tr(ICON_FA_MAGNIFYING_GLASS, "Filter"), m_Filter, sizeof(m_Filter));
 		ImGui::SameLine();
 		if (ui::icon_button(ICON_FA_ARROW_DOWN, m_AutoScroll)) m_AutoScroll = !m_AutoScroll;
-		ui::tooltip(m_AutoScroll ? "Auto-scroll: on" : "Auto-scroll: off");
+		ui::tooltip(m_AutoScroll ? tr("Auto-scroll: on") : tr("Auto-scroll: off"));
 
 		// --- Log ---
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, ui::col::chrome);
@@ -89,7 +90,7 @@ namespace editor {
 		}
 
 		if (s_Messages.empty()) {
-			ImGui::TextColored(ui::col::text_faint, "No messages yet. Engine and Lua output appears here.");
+			ImGui::TextColored(ui::col::text_faint, "%s", tr("No messages yet. Engine and Lua output appears here."));
 		}
 
 		ImGuiListClipper clipper;

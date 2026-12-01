@@ -1,0 +1,32 @@
+{
+	"title": "Ruleta rusa",
+	"summary": "Cortar caminos al azar sin cambiar la imagen: menos rebotes para el mismo resultado.",
+	"steps": [
+		{
+			"title": "¿Cómo de largo es un camino?",
+			"text": [
+				"Un camino podría rebotar sin parar; Rebotes máx. lo detiene, aquí en 8. La vista Rebotes muestra cuántas veces rebotan de media los caminos de cada píxel antes de terminar. Con la ruleta desactivada, un camino solo termina cuando escapa por el frente abierto de la habitación, o al llegar al límite: en las esquinas, donde escapa poco, la mayoría llegan hasta 8.",
+				"Pero un camino que ya ha rebotado cinco o seis veces lleva poca luz: cada superficie que encontró se quedó con una parte. Esos últimos rebotes cuestan tanto como los primeros y no añaden casi nada."
+			],
+			"try": [
+				"Pasa el ratón sobre la imagen: el recuadro emergente da la media de rebotes del píxel que hay bajo el ratón."
+			]
+		},
+		{
+			"title": "Cortar al azar",
+			"text": [
+				"La ruleta rusa corta al azar los caminos débiles. A partir del cuarto impacto, un camino sigue con una probabilidad tan grande como la luz que todavía lleva, y si no, se corta; el que sigue lleva su luz dividida entre esa probabilidad. De media trae exactamente lo mismo que sin la ruleta: la imagen no cambia, solo lo que tarda.",
+				"En la vista, los caminos ahora son más cortos: la mayoría terminan mucho antes de 8."
+			]
+		},
+		{
+			"title": "La misma imagen, antes",
+			"text": [
+				"La vista está dividida, y vuelve a mostrar la imagen: con la ruleta a la izquierda, sin ella a la derecha. Los dos lados convergen a la misma imagen. Con las mismas muestras, el lado derecho tiene algo menos de ruido, porque cada camino llega hasta el final; pero cada una de sus muestras tarda más, y con el mismo tiempo gana la ruleta."
+			],
+			"try": [
+				"Pon Comparar en Desactivado; luego desactiva y vuelve a activar la ruleta (Ajustes del trazador, Técnicas) y fíjate en lo rápido que llegan las muestras."
+			]
+		}
+	]
+}

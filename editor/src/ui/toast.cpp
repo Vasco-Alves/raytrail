@@ -1,4 +1,5 @@
 #include "editor/ui/toast.hpp"
+#include "editor/ui/i18n.hpp"
 #include "editor/ui/ui.hpp"
 
 #include <imgui.h>
@@ -84,7 +85,7 @@ namespace editor::ui {
 			ImVec4 color;
 			style(t.kind, icon, color);
 
-			const std::string more = t.count > 1 ? "+" + std::to_string(t.count - 1) + " more in the Console" : "";
+			const std::string more = t.count > 1 ? fmt(tr("+%d more in the Console"), t.count - 1) : "";
 			const ImVec2 icon_sz = ImGui::CalcTextSize(icon);
 			const ImVec2 text_sz = ImGui::CalcTextSize(t.text.c_str(), nullptr, false, max_text_w);
 			const ImVec2 more_sz = more.empty() ? ImVec2(0.0f, 0.0f) : ImGui::CalcTextSize(more.c_str());

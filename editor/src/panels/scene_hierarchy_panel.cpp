@@ -4,6 +4,7 @@
 #include "editor/ui/entity_icon.hpp"
 #include "editor/ui/ui.hpp"
 
+#include "editor/ui/i18n.hpp"
 #include <imgui.h>
 #include <algorithm>
 #include <cctype>
@@ -24,7 +25,7 @@ namespace editor {
 		std::string entity_name(raytrail::Registry& reg, raytrail::entity::entity_id e) {
 			auto* tag = reg.try_get_component<raytrail::components::TagComponent>(e);
 			if (tag && !tag->name.empty()) return tag->name;
-			return "Entity " + std::to_string(e);
+			return fmt(tr("Entity %u"), static_cast<unsigned>(e));
 		}
 
 		std::string to_lower(std::string s) {
@@ -208,7 +209,7 @@ namespace editor {
 		m_RenameFocusPending = true;
 
 		auto* tag = m_Context->try_get_component<raytrail::components::TagComponent>(entity);
-		std::string current = (tag && !tag->name.empty()) ? tag->name : ("Entity " + std::to_string(entity));
+		std::string current = (tag && !tag->name.empty()) ? tag->name : fmt(tr("Entity %u"), static_cast<unsigned>(entity));
 		snprintf(m_RenameBuffer, sizeof(m_RenameBuffer), "%s", current.c_str());
 	}
 
@@ -217,7 +218,7 @@ namespace editor {
 		prune_selection();
 		m_RowOrderBuilding.clear();
 
-		ImGui::Begin("Scene Hierarchy");
+		ImGui::Begin(window_title("Scene Hierarchy"));
 
 		// ------------------------------------------------------------------
 		// Header: search field + create button. Creating used to hide behind a
@@ -225,11 +226,11 @@ namespace editor {
 		// ------------------------------------------------------------------
 		const float add_w = ImGui::GetFrameHeight();
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - add_w - ImGui::GetStyle().ItemSpacing.x);
-		ImGui::InputTextWithHint("##HierarchySearch", ICON_FA_MAGNIFYING_GLASS "  Search", m_Filter, sizeof(m_Filter));
+		ImGui::InputTextWithHint("##HierarchySearch", tr(ICON_FA_MAGNIFYING_GLASS, "Search"), m_Filter, sizeof(m_Filter));
 		ImGui::SameLine();
 		if (ui::button(ICON_FA_PLUS "##AddEntity", ui::Kind::Primary, ImVec2(add_w, add_w)))
 			ImGui::OpenPopup("##CreateEntityPopup");
-		ui::tooltip("Create an entity");
+		ui::tooltip(tr("Create an entity"));
 		if (ImGui::BeginPopup("##CreateEntityPopup")) {
 			draw_create_menu(command_history, raytrail::entity::null);
 			ImGui::EndPopup();
@@ -258,7 +259,7 @@ namespace editor {
 		ImGui::PopStyleVar(2);
 
 		if (!any_entity)
-			ui::empty_state(ICON_FA_CUBES, "This scene is empty", "Create an entity with the + button, or right-click here.");
+			ui::empty_state(ICON_FA_CUBES, tr("This scene is empty"), tr("Create an entity with the + button, or right-click here."));
 
 		// A plain click inside a multi-selection becomes a single selection on
 		// release, unless it started a drag of the whole set.
@@ -321,32 +322,32 @@ namespace editor {
 			set_selected_entity(raw->created_id()); // auto-select the new entity
 		};
 
-		if (ImGui::MenuItem(ICON_FA_CIRCLE_DOT "  Empty Entity")) create("New Entity", std::nullopt, ground);
+		if (ImGui::MenuItem(tr(ICON_FA_CIRCLE_DOT, "Empty Entity"))) create("New Entity", std::nullopt, ground);
 
 		// Common primitives one click away, instead of empty entity + Add
 		// Component + picking the shape type. Cubes and spheres (2 units across)
 		// rest on the ground; a plane sits just above it to avoid z-fighting.
-		ImGui::SeparatorText("3D Primitives");
+		ImGui::SeparatorText(tr("3D Primitives"));
 		const Vector3 resting = Vector3Add(ground, { 0.0f, 1.0f, 0.0f });
-		if (ImGui::MenuItem(ICON_FA_CUBE "  Cube"))    create("Cube", Shape3DComponent::Cube, resting);
-		if (ImGui::MenuItem(ICON_FA_GLOBE "  Sphere")) create("Sphere", Shape3DComponent::Sphere, resting);
-		if (ImGui::MenuItem(ICON_FA_SQUARE "  Plane")) create("Plane", Shape3DComponent::Plane, Vector3Add(ground, { 0.0f, 0.01f, 0.0f }));
+		if (ImGui::MenuItem(tr(ICON_FA_CUBE, "Cube")))    create("Cube", Shape3DComponent::Cube, resting);
+		if (ImGui::MenuItem(tr(ICON_FA_GLOBE, "Sphere"))) create("Sphere", Shape3DComponent::Sphere, resting);
+		if (ImGui::MenuItem(tr(ICON_FA_SQUARE, "Plane"))) create("Plane", Shape3DComponent::Plane, Vector3Add(ground, { 0.0f, 0.01f, 0.0f }));
 
-		ImGui::SeparatorText("Lights & Camera");
-		if (ImGui::MenuItem(ICON_FA_LIGHTBULB "  Point Light")) {
+		ImGui::SeparatorText(tr("Lights & Camera"));
+		if (ImGui::MenuItem(tr(ICON_FA_LIGHTBULB, "Point Light"))) {
 			// Intensity 10 from 3 units up lights the ground about as brightly as
 			// the default sun (10 / 3^2 = 1.1).
 			create("Point Light", std::nullopt, Vector3Add(ground, { 0.0f, 3.0f, 0.0f }),
 				[](raytrail::Entity e) { e.add_component(LightComponent{ raytrail::Color::white, 10.0f, 0.1f }); });
 		}
-		if (ImGui::MenuItem(ICON_FA_SUN "  Directional Light")) {
+		if (ImGui::MenuItem(tr(ICON_FA_SUN, "Directional Light"))) {
 			// Same sun as a new scene's: pitched down, lighting the default view
 			// from the front-left. Its position doesn't matter, only its rotation.
 			create("Directional Light", std::nullopt, { 0.0f, 20.0f, 0.0f },
 				[](raytrail::Entity e) { e.add_component(DirectionalLightComponent{ raytrail::Color::white, 1.0f }); },
 				{ 35.0f, 135.0f, 0.0f });
 		}
-		if (ImGui::MenuItem(ICON_FA_VIDEO "  Camera")) {
+		if (ImGui::MenuItem(tr(ICON_FA_VIDEO, "Camera"))) {
 			// Takes the current editor view, so Play shows what you see now. It is
 			// the active (Play) camera only if the scene has none yet.
 			bool has_active = false;
@@ -375,7 +376,7 @@ namespace editor {
 		}
 		if (shown == 0) {
 			ImGui::Spacing();
-			ImGui::TextColored(ui::col::text_faint, "No entity matches \"%s\".", m_Filter);
+			ImGui::TextColored(ui::col::text_faint, tr("No entity matches \"%s\"."), m_Filter);
 		}
 	}
 
@@ -474,8 +475,8 @@ namespace editor {
 			m_DragStarted = true;
 			ImGui::SetDragDropPayload("HIERARCHY_ENTITY", &entity, sizeof(raytrail::entity::entity_id));
 			const size_t movers = drag_movers(entity).size();
-			if (movers > 1) ImGui::Text(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT "  Move %d entities", (int)movers);
-			else ImGui::Text(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT "  Move %s", display_name.c_str());
+			if (movers > 1) ImGui::Text(tr(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT, "Move %d entities"), (int)movers);
+			else ImGui::Text(tr(ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT, "Move %s"), display_name.c_str());
 			ImGui::EndDragDropSource();
 		}
 
@@ -507,20 +508,20 @@ namespace editor {
 			// Duplicate, Unparent and Delete act on the whole selection, which
 			// includes this row (right-clicking selects it otherwise).
 			const size_t count = m_Selection.size();
-			const std::string several = count > 1 ? " " + std::to_string(count) + " Entities" : "";
 
-			if (ImGui::MenuItem(ICON_FA_CIRCLE_DOT "  Create Empty Child")) {
+			if (ImGui::MenuItem(tr(ICON_FA_CIRCLE_DOT, "Create Empty Child"))) {
 				auto cmd = std::make_unique<editor::CreateEntityCommand>(*m_Context, "New Child Entity", entity);
 				auto* raw = cmd.get();
 				command_history.AddCommand(std::move(cmd));
 				set_selected_entity(raw->created_id());
 			}
 
-			if (ImGui::MenuItem(ICON_FA_PEN "  Rename", "F2")) {
+			if (ImGui::MenuItem(tr(ICON_FA_PEN, "Rename"), "F2")) {
 				begin_rename(entity);
 			}
 
-			if (ImGui::MenuItem((ICON_FA_CLONE "  Duplicate" + several).c_str(), "Ctrl+D")) duplicate_selection(command_history);
+			if (ImGui::MenuItem(count > 1 ? (std::string(ICON_FA_CLONE "  ") + fmt(tr("Duplicate %d Entities"), static_cast<int>(count))).c_str()
+				: tr(ICON_FA_CLONE, "Duplicate"), "Ctrl+D")) duplicate_selection(command_history);
 
 			// Unparent (undoable), when something selected has a parent.
 			bool any_parented = false;
@@ -528,14 +529,15 @@ namespace editor {
 				auto* t = m_Context->try_get_component<raytrail::components::TransformComponent>(e);
 				if (t && t->parent != raytrail::entity::null) { any_parented = true; break; }
 			}
-			if (any_parented && ImGui::MenuItem(ICON_FA_ARROW_TURN_UP "  Unparent (Move to Root)")) {
+			if (any_parented && ImGui::MenuItem(tr(ICON_FA_ARROW_TURN_UP, "Unparent (Move to Root)"))) {
 				unparent_selection(command_history);
 			}
 
 			ImGui::Separator();
 
 			ImGui::PushStyleColor(ImGuiCol_Text, ui::col::danger);
-			if (ImGui::MenuItem((ICON_FA_TRASH_CAN "  Delete" + several).c_str(), "Del")) delete_selection(command_history);
+			if (ImGui::MenuItem(count > 1 ? (std::string(ICON_FA_TRASH_CAN "  ") + fmt(tr("Delete %d Entities"), static_cast<int>(count))).c_str()
+				: tr(ICON_FA_TRASH_CAN, "Delete"), "Del")) delete_selection(command_history);
 			ImGui::PopStyleColor();
 			ImGui::EndPopup();
 		}

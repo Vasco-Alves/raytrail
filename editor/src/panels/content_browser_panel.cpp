@@ -1,6 +1,7 @@
 #include "editor/panels/content_browser_panel.hpp"
 #include "editor/ui/ui.hpp"
 #include "editor/utils/file_dialogs.hpp"
+#include "editor/ui/i18n.hpp"
 #include <raytrail/scene/scene_manager.hpp>
 #include <raytrail/core/engine.hpp>
 #include <raytrail/ecs/components.hpp>
@@ -41,21 +42,21 @@ namespace editor {
 		// glance instead of "[DIR]" / "[SCN]" text tags.
 		FileKind classify(const std::filesystem::path& path, bool is_dir) {
 			namespace col = ui::col;
-			if (is_dir) return { ICON_FA_FOLDER, ImVec4(0.93f, 0.74f, 0.33f, 1.0f), "Folder", "Double-click to open" };
+			if (is_dir) return { ICON_FA_FOLDER, ImVec4(0.93f, 0.74f, 0.33f, 1.0f), tr("Folder"), tr("Double-click to open") };
 			const std::string name = to_lower(path.filename().string());
 			const std::string ext = to_lower(path.extension().string());
-			if (ends_with(name, ".anim.json")) return { ICON_FA_FILM, col::info, "Animation tracks", "Loaded with its scene" };
-			if (ext == ".json") return { ICON_FA_MOUNTAIN_SUN, col::accent_text, "Scene", "Double-click to open" };
-			if (ext == ".lua") return { ICON_FA_FILE_CODE, col::success, "Lua script", "Drag onto an object in the viewport or the Inspector" };
+			if (ends_with(name, ".anim.json")) return { ICON_FA_FILM, col::info, tr("Animation tracks"), tr("Loaded with its scene") };
+			if (ext == ".json") return { ICON_FA_MOUNTAIN_SUN, col::accent_text, tr("Scene"), tr("Double-click to open") };
+			if (ext == ".lua") return { ICON_FA_FILE_CODE, col::success, tr("Lua script"), tr("Drag onto an object in the viewport or the Inspector") };
 			const ImVec4 model_col(0.96f, 0.58f, 0.36f, 1.0f);
 			if (ext == ".glb" || ext == ".obj")
-				return { ICON_FA_CUBES, model_col, "3D model", "Drag into the viewport, or double-click, to add it" };
-			if (ext == ".gltf") return { ICON_FA_CUBES, model_col, "3D model", "The editor takes .glb and .obj: export it as .glb" };
+				return { ICON_FA_CUBES, model_col, tr("3D model"), tr("Drag into the viewport, or double-click, to add it") };
+			if (ext == ".gltf") return { ICON_FA_CUBES, model_col, tr("3D model"), tr("The editor takes .glb and .obj: export it as .glb") };
 			if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".hdr")
-				return { ICON_FA_FILE_IMAGE, ImVec4(0.92f, 0.47f, 0.72f, 1.0f), "Image", "" };
+				return { ICON_FA_FILE_IMAGE, ImVec4(0.92f, 0.47f, 0.72f, 1.0f), tr("Image"), "" };
 			if (ext == ".wav" || ext == ".ogg" || ext == ".mp3")
-				return { ICON_FA_FILE_AUDIO, ImVec4(0.36f, 0.78f, 0.76f, 1.0f), "Sound", "Double-click to preview; drag onto an Audio Source" };
-			return { ICON_FA_FILE, col::text_dim, "File", "" };
+				return { ICON_FA_FILE_AUDIO, ImVec4(0.36f, 0.78f, 0.76f, 1.0f), tr("Sound"), tr("Double-click to preview; drag onto an Audio Source") };
+			return { ICON_FA_FILE, col::text_dim, tr("File"), "" };
 		}
 
 	} // namespace
@@ -85,7 +86,7 @@ namespace editor {
 	}
 
 	void ContentBrowserPanel::on_imgui_render() {
-		ImGui::Begin("Content Browser");
+		ImGui::Begin(window_title("Content Browser"));
 
 		// The folder may have been removed outside the editor.
 		std::error_code ec;
@@ -107,14 +108,14 @@ namespace editor {
 		if (ImGui::BeginPopupContextWindow("ContentBrowserBackground", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
 			draw_new_menu_items();
 			ImGui::Separator();
-			if (ImGui::MenuItem(ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE "  Show in Explorer")) {
+			if (ImGui::MenuItem(tr(ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE, "Show in Explorer"))) {
 				editor::utils::open_folder_dialog(std::filesystem::absolute(m_CurrentDirectory).string());
 			}
 			ImGui::EndPopup();
 		}
 
 		if (entries.empty()) {
-			ui::empty_state(ICON_FA_FOLDER_OPEN, "This folder is empty", "Use + or right-click to add a folder or a Lua script.");
+			ui::empty_state(ICON_FA_FOLDER_OPEN, tr("This folder is empty"), tr("Use + or right-click to add a folder or a Lua script."));
 		}
 
 		// --- Tile grid ---
@@ -158,10 +159,10 @@ namespace editor {
 
 			// --- Right click on an item ---
 			if (ImGui::BeginPopupContextItem("##ItemMenu")) {
-				if (ImGui::MenuItem(ICON_FA_FOLDER_OPEN "  Open")) open_item(entry.path, entry.is_dir);
+				if (ImGui::MenuItem(tr(ICON_FA_FOLDER_OPEN, "Open"))) open_item(entry.path, entry.is_dir);
 				ImGui::Separator();
 				ImGui::PushStyleColor(ImGuiCol_Text, ui::col::danger);
-				if (ImGui::MenuItem(ICON_FA_TRASH_CAN "  Delete...")) m_PendingDelete = entry.path;
+				if (ImGui::MenuItem(tr(ICON_FA_TRASH_CAN, "Delete..."))) m_PendingDelete = entry.path;
 				ImGui::PopStyleColor();
 				ImGui::EndPopup();
 			}
@@ -224,7 +225,7 @@ namespace editor {
 			m_Selected.clear();
 		}
 		if (at_root) ImGui::EndDisabled();
-		ui::tooltip("Up one folder");
+		ui::tooltip(tr("Up one folder"));
 
 		// Clickable path: each folder jumps back to it.
 		std::error_code ec;
@@ -255,12 +256,12 @@ namespace editor {
 		const float right_x = ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - bw * 2.0f - 2.0f;
 		ImGui::SameLine(std::max(right_x, ImGui::GetCursorPosX() + 8.0f));
 		if (ui::icon_button(ICON_FA_PLUS)) ImGui::OpenPopup("##NewAssetPopup");
-		ui::tooltip("New folder or Lua script");
+		ui::tooltip(tr("New folder or Lua script"));
 		ImGui::SameLine(0.0f, 2.0f);
 		if (ui::icon_button(ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE)) {
 			editor::utils::open_folder_dialog(std::filesystem::absolute(m_CurrentDirectory).string());
 		}
-		ui::tooltip("Show in Explorer");
+		ui::tooltip(tr("Show in Explorer"));
 		if (ImGui::BeginPopup("##NewAssetPopup")) {
 			draw_new_menu_items();
 			ImGui::EndPopup();
@@ -270,11 +271,11 @@ namespace editor {
 	}
 
 	void ContentBrowserPanel::draw_new_menu_items() {
-		if (ImGui::MenuItem(ICON_FA_FOLDER_PLUS "  New Folder")) {
+		if (ImGui::MenuItem(tr(ICON_FA_FOLDER_PLUS, "New Folder"))) {
 			m_ShowNewFolderModal = true;
 			snprintf(m_NewItemName, sizeof(m_NewItemName), "%s", "NewFolder");
 		}
-		if (ImGui::MenuItem(ICON_FA_FILE_CODE "  New Lua Script")) {
+		if (ImGui::MenuItem(tr(ICON_FA_FILE_CODE, "New Lua Script"))) {
 			m_ShowNewScriptModal = true;
 			snprintf(m_NewItemName, sizeof(m_NewItemName), "%s", "new_script");
 		}
@@ -326,10 +327,10 @@ namespace editor {
 				ImGui::Spacing();
 				const bool valid = m_NewItemName[0] != '\0';
 				if (!valid) ImGui::BeginDisabled();
-				const bool create = ui::button("Create", ui::Kind::Primary, button_size) || (entered && valid);
+				const bool create = ui::button(tr("Create"), ui::Kind::Primary, button_size) || (entered && valid);
 				if (!valid) ImGui::EndDisabled();
 				ImGui::SameLine();
-				const bool cancel = ui::button("Cancel", ui::Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+				const bool cancel = ui::button(tr("Cancel"), ui::Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape);
 				if (create) on_create();
 				if (create || cancel) {
 					*show = false;
@@ -339,12 +340,12 @@ namespace editor {
 			}
 		};
 
-		name_prompt("New Folder", &m_ShowNewFolderModal, "Folder name", [&]() {
+		name_prompt(window_title("New Folder"), &m_ShowNewFolderModal, tr("Folder name"), [&]() {
 			raytrail::fs::create_directory((m_CurrentDirectory / m_NewItemName).string());
 			refresh();
 		});
 
-		name_prompt("New Lua Script", &m_ShowNewScriptModal, "Script name", [&]() {
+		name_prompt(window_title("New Lua Script"), &m_ShowNewScriptModal, tr("Script name"), [&]() {
 			std::string filename = m_NewItemName;
 			if (filename.find(".lua") == std::string::npos) filename += ".lua";
 
@@ -359,20 +360,20 @@ namespace editor {
 		});
 
 		// --- Delete confirmation: it removes the files from disk ---
-		if (!m_PendingDelete.empty()) ImGui::OpenPopup("Delete Asset");
+		if (!m_PendingDelete.empty()) ImGui::OpenPopup(window_title("Delete Asset"));
 		ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 		bool keep_open = true;
-		if (ImGui::BeginPopupModal("Delete Asset", &keep_open, ImGuiWindowFlags_AlwaysAutoResize)) {
+		if (ImGui::BeginPopupModal(window_title("Delete Asset"), &keep_open, ImGuiWindowFlags_AlwaysAutoResize)) {
 			ImGui::TextColored(ui::col::warning, ICON_FA_TRIANGLE_EXCLAMATION);
 			ImGui::SameLine();
-			ImGui::Text("Delete \"%s\"?", m_PendingDelete.filename().string().c_str());
-			ImGui::TextColored(ui::col::text_dim, std::filesystem::is_directory(m_PendingDelete)
-				? "The folder and everything in it are deleted from disk. This can't be undone."
-				: "The file is deleted from disk. This can't be undone.");
+			ImGui::Text(tr("Delete \"%s\"?"), m_PendingDelete.filename().string().c_str());
+			ImGui::TextColored(ui::col::text_dim, "%s", std::filesystem::is_directory(m_PendingDelete)
+				? tr("The folder and everything in it are deleted from disk. This can't be undone.")
+				: tr("The file is deleted from disk. This can't be undone."));
 			ImGui::Spacing();
-			const bool confirm = ui::button(ICON_FA_TRASH_CAN "  Delete", ui::Kind::Danger, button_size);
+			const bool confirm = ui::button(tr(ICON_FA_TRASH_CAN, "Delete"), ui::Kind::Danger, button_size);
 			ImGui::SameLine();
-			const bool cancel = ui::button("Cancel", ui::Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+			const bool cancel = ui::button(tr("Cancel"), ui::Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape);
 			if (confirm) {
 				raytrail::fs::remove_all(m_PendingDelete.string());
 				if (m_Selected == m_PendingDelete) m_Selected.clear();

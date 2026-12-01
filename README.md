@@ -17,6 +17,8 @@ The hub asks how you want in, and the menu bar switches between the two at any t
 
 Learn keeps a layout of its own, and when you go back to Create its scene, settings and camera come back. **File > New Project, Open Project, Open Recent and Close Project** move between projects and back to the hub, asking first about unsaved changes. Lessons are JSON files in `editor/assets/lessons`, ordered by `course.json`: the format is in `editor/include/editor/learn/lessons.hpp`, and the `lessons` test checks every lesson shipped. Where the course goes next: [docs/LEARNING.md](docs/LEARNING.md).
 
+**In English and in Spanish.** The editor and the course come in English and in Spanish (castellano): the first time in the system's language, if it's one of them, and then the one you pick with the button beside the version on the hub, or **View > Language**. A language is a file of the editor's words, `editor/assets/lang/<code>.json` (the English words, and its own for them), and a folder of the lessons' words beside them, `editor/assets/lessons/<code>` (one file per lesson, its words only: the scenes, figures and setups stay the lesson's own). The `i18n` test reads the editor's sources for every word they show and checks each has a translation that keeps its `%d`s and `%s`s in order; the `lessons` test checks every lesson is translated whole, with its formulas, links and exercise targets as they were. Another language is a file and a folder more.
+
 ## The lab
 
 Render mode is where the path tracer works in the open:
@@ -90,6 +92,7 @@ One scene description, many consumers: the ECS is the single source of truth, an
 - **Camera Preview** — select a camera and see what it sees, in a floating window you can dock: the scene as the game draws it, at the game's aspect ratio. Pin a camera to keep it there whatever is selected; docked, it shows the camera Play looks through, and says when a camera is inactive or another one comes first.
 - **Undo/redo for everything** — field edits, add/remove component, create/delete/ duplicate entity.
 - Scene management with unsaved-changes guard, Open/Save As, and a dirty marker in the title bar.
+- **English and Spanish** — every word of the editor and of the course, switched from the hub or **View > Language** while it runs; layouts keep their windows' places in either.
 
 ## Repository layout
 
@@ -146,7 +149,7 @@ Presets use the Ninja generator. The editor builds as **`Raytrail`** (plus the `
 
 ### Tests
 
-Seven headless tests — scene serialization round-trip, animation evaluation, the gameplay Lua API, physics events, the path tracer's GGX BRDF, the path inspector's recorded paths and their playback, and the debug views — are registered with CTest. After building a preset, run them with the matching test preset:
+Ten headless tests — scene serialization round-trip, animation evaluation, the gameplay Lua API, physics events, the path tracer's GGX BRDF, the path inspector's recorded paths and their playback, the debug views, the BVH walk, the lessons and their translations, and the editor's languages — are registered with CTest. After building a preset, run them with the matching test preset:
 
 ```bash
 ctest --preset x64-debug

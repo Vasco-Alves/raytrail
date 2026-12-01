@@ -5,6 +5,7 @@
 // labels, angles. Internal to learn/figures*.cpp.
 
 #include "editor/learn/figures.hpp"
+#include "editor/ui/i18n.hpp"
 #include "editor/ui/rich_text.hpp"
 #include "editor/ui/ui.hpp"
 
@@ -60,6 +61,9 @@ namespace editor {
 			const float c = std::cos(a), s = std::sin(a);
 			return { p.x * c - p.y * s, p.x * s + p.y * c };
 		}
+
+		// Words in a formula, in the language being shown: \text{...}.
+		inline std::string tex_words(const char* english) { return std::string("\\text{") + tr(english) + "}"; }
 
 		// A number as the figures write it: whole, or to two places at most.
 		inline std::string num(float v) {
@@ -242,15 +246,15 @@ namespace editor {
 		// The matrices a random "matrix" goal picks from, each with what it does.
 		inline const std::vector<std::pair<std::string, std::vector<float>>>& named_matrices() {
 			static const std::vector<std::pair<std::string, std::vector<float>>> list = {
-				{ "turns the plane a quarter turn anticlockwise", { 0.0f, -1.0f, 1.0f, 0.0f } },
-				{ "turns the plane a quarter turn clockwise", { 0.0f, 1.0f, -1.0f, 0.0f } },
-				{ "turns the plane half a turn", { -1.0f, 0.0f, 0.0f, -1.0f } },
-				{ "mirrors the plane in the y axis", { -1.0f, 0.0f, 0.0f, 1.0f } },
-				{ "mirrors the plane in the x axis", { 1.0f, 0.0f, 0.0f, -1.0f } },
-				{ "makes everything twice as wide", { 2.0f, 0.0f, 0.0f, 1.0f } },
-				{ "makes everything half as tall", { 1.0f, 0.0f, 0.0f, 0.5f } },
-				{ "makes everything twice as big", { 2.0f, 0.0f, 0.0f, 2.0f } },
-				{ "shears the plane to the right, more the higher up", { 1.0f, 1.0f, 0.0f, 1.0f } },
+				{ N_("turns the plane a quarter turn anticlockwise"), { 0.0f, -1.0f, 1.0f, 0.0f } },
+				{ N_("turns the plane a quarter turn clockwise"), { 0.0f, 1.0f, -1.0f, 0.0f } },
+				{ N_("turns the plane half a turn"), { -1.0f, 0.0f, 0.0f, -1.0f } },
+				{ N_("mirrors the plane in the y axis"), { -1.0f, 0.0f, 0.0f, 1.0f } },
+				{ N_("mirrors the plane in the x axis"), { 1.0f, 0.0f, 0.0f, -1.0f } },
+				{ N_("makes everything twice as wide"), { 2.0f, 0.0f, 0.0f, 1.0f } },
+				{ N_("makes everything half as tall"), { 1.0f, 0.0f, 0.0f, 0.5f } },
+				{ N_("makes everything twice as big"), { 2.0f, 0.0f, 0.0f, 2.0f } },
+				{ N_("shears the plane to the right, more the higher up"), { 1.0f, 1.0f, 0.0f, 1.0f } },
 			};
 			return list;
 		}

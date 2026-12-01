@@ -6,6 +6,7 @@
 #include "editor/ui/ui.hpp"
 #include "editor/utils/file_dialogs.hpp"
 
+#include "editor/ui/i18n.hpp"
 #include <imgui.h>
 #include <imgui_internal.h> // BeginViewportSideBar (toolbar + status bar)
 #include <rlImGui.h>
@@ -145,13 +146,20 @@ namespace editor {
 		// The hub's Learn side: the course's map, a click from a lesson.
 		m_HubPanel.draw_learn = [this]() { m_LearnPanel.draw_course(); };
 		m_HubPanel.on_tab_changed = [this]() { save_engine_config(); };
+		// Between frames: what tr() gave this frame stays good until it ends.
+		m_HubPanel.on_language = [this](const std::string& code) {
+			next_frame([this, code] {
+				i18n::set_language(code);
+				save_engine_config();
+			});
+		};
 
 		// Content Browser double-click on a model: add it where the editor view
 		// looks (dragging it into the viewport places it under the mouse).
 		m_BrowserPanel.on_spawn_model = [this](const std::string& vfs_path) {
 			if (m_SceneState == SceneState::Play) {
 				// Play runs on a copy of the scene that Stop throws away.
-				ui::toast(ui::ToastKind::Info, "Stop playing to add models to the scene.");
+				ui::toast(ui::ToastKind::Info, tr("Stop playing to add models to the scene."));
 				return;
 			}
 			const auto id = spawn_model(raytrail::get_registry(), m_CommandHistory, vfs_path,
@@ -213,7 +221,7 @@ namespace editor {
 			std::string line = e->message.substr(0, e->message.find('\n'));
 			if (line.size() != e->message.size()) {
 				while (!line.empty() && (line.back() == ':' || line.back() == ' ')) line.pop_back();
-				line += " (details in the Console)";
+				line += std::string(" ") + tr("(details in the Console)");
 			}
 			if (line.size() > 180) {
 				size_t cut = 177; // don't split a UTF-8 character
@@ -520,7 +528,7 @@ namespace editor {
 			std::string path = raytrail::vfs::resolve(m_PendingLayoutSave);
 			ImGui::SaveIniSettingsToDisk(path.c_str());
 			raytrail::logger::info("Saved layout to: " + path);
-			ui::toast(ui::ToastKind::Success, "Layout saved");
+			ui::toast(ui::ToastKind::Success, tr("Layout saved"));
 			m_PendingLayoutSave.clear();
 		}
 
@@ -560,12 +568,13 @@ namespace editor {
 		// The Trail View's first time on screen (no layout has it yet): beside the
 		// Scene View, taking part of its place, so neither covers the other or the
 		// panels around them, as a floating window would.
-		if (trail_view_shown() && !learn_page && !ImGui::FindWindowByName("Trail View") &&
-			!ImGui::FindWindowSettingsByID(ImHashStr("Trail View"))) {
-			if (ImGuiWindow* scene_view = ImGui::FindWindowByName("Scene View"); scene_view && scene_view->DockId) {
+		// (Windows are found by their IDs, "###" and their English names: see window_title.)
+		if (trail_view_shown() && !learn_page && !ImGui::FindWindowByName("###Trail View") &&
+			!ImGui::FindWindowSettingsByID(ImHashStr("###Trail View"))) {
+			if (ImGuiWindow* scene_view = ImGui::FindWindowByName("###Scene View"); scene_view && scene_view->DockId) {
 				ImGuiID trail_node = 0, scene_node = 0;
 				ImGui::DockBuilderSplitNode(scene_view->DockId, ImGuiDir_Right, 0.42f, &trail_node, &scene_node);
-				ImGui::DockBuilderDockWindow("Trail View", trail_node);
+				ImGui::DockBuilderDockWindow("###Trail View", trail_node);
 				ImGui::DockBuilderFinish(dockspace);
 			}
 		}
@@ -1149,7 +1158,7 @@ namespace editor {
 		// Play runs the game on the scene, which Stop puts back as it was: saving now
 		// would write the game's state over the scene being edited.
 		if (m_SceneState == SceneState::Play) {
-			ui::toast(ui::ToastKind::Info, "Stop playing to save the scene.");
+			ui::toast(ui::ToastKind::Info, tr("Stop playing to save the scene."));
 			return false;
 		}
 		// An untitled scene (e.g. a fresh project with no scenes) has no path yet —
@@ -1159,14 +1168,14 @@ namespace editor {
 		if (!raytrail::scene_manager::save(m_CurrentScenePath)) return false;
 		save_animation_sidecar();
 		m_SceneDirty = false;
-		ui::toast(ui::ToastKind::Success, "Saved " + m_CurrentScenePath.substr(m_CurrentScenePath.find_last_of('/') + 1));
+		ui::toast(ui::ToastKind::Success, fmt(tr("Saved %s"), m_CurrentScenePath.substr(m_CurrentScenePath.find_last_of('/') + 1).c_str()));
 		return true;
 	}
 
 
 	void EditorApp::open_save_as_modal() {
 		if (m_SceneState == SceneState::Play) {
-			ui::toast(ui::ToastKind::Info, "Stop playing to save the scene.");
+			ui::toast(ui::ToastKind::Info, tr("Stop playing to save the scene."));
 			return;
 		}
 		m_ShowSaveAsModal = true;
@@ -1244,11 +1253,11 @@ namespace editor {
 		// hides while it is closed).
 		ImGui::DockBuilderSplitNode(views, ImGuiDir_Right, 0.42f, &trail, &view);
 		ImGui::DockBuilderDockWindow("Learn", page);
-		ImGui::DockBuilderDockWindow("Scene View", view);
-		ImGui::DockBuilderDockWindow("Trail View", trail);
+		ImGui::DockBuilderDockWindow("###Scene View", view);
+		ImGui::DockBuilderDockWindow("###Trail View", trail);
 		// The panels Learn hides, where they'd come back if opened.
-		for (const char* window : { "Path Inspector", "Raytracer Settings", "Scene Hierarchy", "Inspector",
-			"Content Browser", "Console", "Animation" })
+		for (const char* window : { "###Path Inspector", "###Raytracer Settings", "###Scene Hierarchy", "###Inspector",
+			"###Content Browser", "###Console", "###Animation" })
 			ImGui::DockBuilderDockWindow(window, below);
 		ImGui::DockBuilderFinish(dockspace);
 	}
@@ -1275,7 +1284,7 @@ namespace editor {
 		std::filesystem::create_directories(dir, ec);
 
 		const LayoutFamily family = layout_family();
-		const char* name = family == LayoutFamily::Learn ? "Learn" : family == LayoutFamily::Render ? "Render" : "Edit";
+		const char* name = family == LayoutFamily::Learn ? tr("Learn") : family == LayoutFamily::Render ? tr("Render") : tr("Edit");
 		std::filesystem::path file = dir / layout_file(family);
 		ImGui::SaveIniSettingsToDisk(file.string().c_str());
 
@@ -1298,7 +1307,7 @@ namespace editor {
 
 		raytrail::logger::info("Saved shipped default (" + std::string(name) + ") to: " + file.string());
 		raytrail::logger::info("To ship it with the app, copy assets/layouts/ into editor/assets/ in the repo.");
-		ui::toast(ui::ToastKind::Success, std::string("Saved as the default ") + name + " layout");
+		ui::toast(ui::ToastKind::Success, fmt(tr("Saved as the default %s layout"), name));
 	}
 
 	void EditorApp::apply_frame_pacing() {
@@ -1416,18 +1425,18 @@ namespace editor {
 		std::string title = "Raytrail";
 		if (m_IsProjectLoaded && m_Workspace == Workspace::Learn && m_LearnPanel.page()) {
 			// Learn as a page: the lesson, or the course.
-			title = (m_LearnPanel.taking() ? m_LearnPanel.lessons()[m_LearnPanel.lesson()].title : std::string("The course")) +
-				"  -  Raytrail  [Learn]";
+			title = (m_LearnPanel.taking() ? m_LearnPanel.lessons()[m_LearnPanel.lesson()].title : std::string(tr("The course"))) +
+				"  -  Raytrail  [" + tr("Learn") + "]";
 		} else if (m_IsProjectLoaded) {
 			std::string scene = !m_CurrentScenePath.empty() ? m_CurrentScenePath
-				: m_LearnPanel.taking() ? "Lesson: " + m_LearnPanel.lessons()[m_LearnPanel.lesson()].title : "Untitled";
+				: m_LearnPanel.taking() ? fmt(tr("Lesson: %s"), m_LearnPanel.lessons()[m_LearnPanel.lesson()].title.c_str()) : tr("Untitled");
 			if (auto pos = scene.find_last_of('/'); pos != std::string::npos) scene = scene.substr(pos + 1);
 			if (m_SceneDirty) scene += " *";
-			const std::string project = m_ProjectPath == learn_workspace_path() ? "Learn workspace" : m_ProjectPath.filename().string();
+			const std::string project = m_ProjectPath == learn_workspace_path() ? tr("Learn workspace") : m_ProjectPath.filename().string();
 			title = scene + "  -  " + project + "  -  Raytrail";
-			if (m_Workspace == Workspace::Learn)         title += "  [Learn]";
-			if (m_SceneState == SceneState::Play)        title += "  [Playing]";
-			else if (m_SceneState == SceneState::Render) title += "  [Rendering]";
+			if (m_Workspace == Workspace::Learn)         title += std::string("  [") + tr("Learn") + "]";
+			if (m_SceneState == SceneState::Play)        title += std::string("  [") + tr("Playing") + "]";
+			else if (m_SceneState == SceneState::Render) title += std::string("  [") + tr("Rendering") + "]";
 		}
 		if (title != m_LastWindowTitle) {
 			SetWindowTitle(title.c_str());
@@ -1457,7 +1466,7 @@ namespace editor {
 		m_IsFlying = true;
 		m_FlyingTrailView = trail_view;
 		m_FlyCursor = GetMousePosition();
-		m_FocusWindow = trail_view ? "Trail View" : "Scene View";
+		m_FocusWindow = trail_view ? "###Trail View" : "###Scene View";
 		raytrail::input::lock_cursor();
 		ImGui::GetIO().ConfigFlags |= kFlyingImGuiFlags;
 	}
@@ -1663,7 +1672,7 @@ namespace editor {
 		}
 
 		raytrail::logger::info("Game exported to: " + out.string());
-		ui::toast(ui::ToastKind::Success, "Exported " + name + " to " + out.string());
+		ui::toast(ui::ToastKind::Success, fmt(tr("Exported %s to %s"), name.c_str(), out.string().c_str()));
 		editor::utils::open_folder_dialog(out.string());
 	}
 
@@ -1723,6 +1732,10 @@ namespace editor {
 			}
 		}
 
+		// The language the system is in, if the editor has it, until one is picked
+		// (then kept in the config, and read below).
+		i18n::set_language(i18n::system_language());
+
 		std::ifstream ifs("engine_config.json");
 		if (ifs.is_open()) {
 			nlohmann::json j;
@@ -1737,6 +1750,7 @@ namespace editor {
 						m_LastScenes[project] = scene.get<std::string>();
 				}
 				if (j.contains("ui_scale")) ui::set_ui_scale(j["ui_scale"].get<float>());
+				if (j.contains("language") && j["language"].is_string()) i18n::set_language(j["language"].get<std::string>());
 				if (j.contains("last_project_location")) m_LastProjectLocation = j["last_project_location"].get<std::string>();
 				if (j.contains("auto_mode_layouts")) m_AutoModeLayouts = j["auto_mode_layouts"].get<bool>();
 
@@ -1788,6 +1802,7 @@ namespace editor {
 		j["recent_projects"] = m_RecentProjects;
 		j["last_scenes"] = m_LastScenes;
 		j["ui_scale"] = ui::ui_scale();
+		j["language"] = i18n::language();
 		if (!m_LastProjectLocation.empty()) j["last_project_location"] = m_LastProjectLocation;
 		j["auto_mode_layouts"] = m_AutoModeLayouts;
 
@@ -1838,11 +1853,11 @@ namespace editor {
 		if (ImGui::BeginMainMenuBar()) {
 
 			// --- File Menu ---
-			if (ImGui::BeginMenu("File")) {
-				if (ImGui::MenuItemEx("New Scene", ICON_FA_FILE, "Ctrl+N")) request_new_scene();
+			if (ImGui::BeginMenu(tr("File"))) {
+				if (ImGui::MenuItemEx(tr("New Scene"), ICON_FA_FILE, "Ctrl+N")) request_new_scene();
 
 				// Open Scene: every .json in the project's scenes folder.
-				if (ImGui::BeginMenuEx("Open Scene", ICON_FA_FOLDER_OPEN)) {
+				if (ImGui::BeginMenuEx(tr("Open Scene"), ICON_FA_FOLDER_OPEN)) {
 					bool any = false;
 					std::filesystem::path scenes_dir = m_ProjectPath / "assets" / "scenes";
 					if (std::filesystem::exists(scenes_dir)) {
@@ -1858,30 +1873,30 @@ namespace editor {
 							}
 						}
 					}
-					if (!any) ImGui::TextDisabled("(no scenes found)");
+					if (!any) ImGui::TextDisabled("%s", tr("(no scenes found)"));
 					ImGui::EndMenu();
 				}
 
 				const bool can_save = m_SceneState != SceneState::Play; // see save_scene
-				if (ImGui::MenuItemEx("Save Scene", ICON_FA_FLOPPY_DISK, "Ctrl+S", false, can_save)) save_scene();
-				if (ImGui::MenuItemEx("Save Scene As...", ICON_FA_FILE_PEN, "Ctrl+Shift+S", false, can_save)) open_save_as_modal();
+				if (ImGui::MenuItemEx(tr("Save Scene"), ICON_FA_FLOPPY_DISK, "Ctrl+S", false, can_save)) save_scene();
+				if (ImGui::MenuItemEx(tr("Save Scene As..."), ICON_FA_FILE_PEN, "Ctrl+Shift+S", false, can_save)) open_save_as_modal();
 
 				// Projects: another one, or back to the hub.
 				ImGui::Separator();
-				if (ImGui::MenuItemEx("New Project...", ICON_FA_FOLDER_PLUS)) request_new_project();
-				if (ImGui::MenuItemEx("Open Project...", ICON_FA_FOLDER_OPEN)) {
+				if (ImGui::MenuItemEx(tr("New Project..."), ICON_FA_FOLDER_PLUS)) request_new_project();
+				if (ImGui::MenuItemEx(tr("Open Project..."), ICON_FA_FOLDER_OPEN)) {
 					const std::string from = m_ProjectPath.parent_path().generic_string();
-					std::string dir = editor::utils::select_folder_dialog("Open a project folder", from.c_str());
+					std::string dir = editor::utils::select_folder_dialog(tr("Open a project folder"), from.c_str());
 					std::replace(dir.begin(), dir.end(), '\\', '/');
 					if (dir.empty()) {
 						// Cancelled.
 					} else if (!std::filesystem::exists(std::filesystem::path(dir) / "assets")) {
-						ui::toast(ui::ToastKind::Warning, "That folder doesn't look like a project (no assets/ inside).");
+						ui::toast(ui::ToastKind::Warning, tr("That folder doesn't look like a project (no assets/ inside)."));
 					} else {
 						request_open_project(dir);
 					}
 				}
-				if (ImGui::BeginMenuEx("Open Recent", ICON_FA_CLOCK_ROTATE_LEFT)) {
+				if (ImGui::BeginMenuEx(tr("Open Recent"), ICON_FA_CLOCK_ROTATE_LEFT)) {
 					bool any = false;
 					for (const std::string& recent : m_RecentProjects) {
 						if (std::filesystem::path(recent) == m_ProjectPath) continue;
@@ -1891,15 +1906,15 @@ namespace editor {
 						const std::string name = std::filesystem::path(recent).filename().string();
 						if (ImGui::MenuItemEx(name.c_str(), missing ? ICON_FA_TRIANGLE_EXCLAMATION : ICON_FA_CUBE, nullptr, false, !missing))
 							request_open_project(recent);
-						ui::tooltip(missing ? (recent + " (not found)").c_str() : recent.c_str());
+						ui::tooltip(missing ? fmt(tr("%s (not found)"), recent.c_str()).c_str() : recent.c_str());
 					}
-					if (!any) ImGui::TextDisabled("(no other projects)");
+					if (!any) ImGui::TextDisabled("%s", tr("(no other projects)"));
 					ImGui::EndMenu();
 				}
-				if (ImGui::MenuItemEx("Close Project", ICON_FA_HOUSE)) request_close_project();
+				if (ImGui::MenuItemEx(tr("Close Project"), ICON_FA_HOUSE)) request_close_project();
 
 				ImGui::Separator();
-				if (ImGui::MenuItemEx("Export Game...", ICON_FA_FILE_EXPORT)) {
+				if (ImGui::MenuItemEx(tr("Export Game..."), ICON_FA_FILE_EXPORT)) {
 					m_ShowExportGameModal = true;
 					snprintf(m_ExportGameName, sizeof(m_ExportGameName), "%s", m_ProjectPath.filename().string().c_str());
 					snprintf(m_ExportGameDir, sizeof(m_ExportGameDir), "%s", (m_ProjectPath / "export").string().c_str());
@@ -1909,40 +1924,40 @@ namespace editor {
 				}
 
 				ImGui::Separator();
-				if (ImGui::MenuItemEx("Exit", ICON_FA_RIGHT_FROM_BRACKET)) request_exit();
+				if (ImGui::MenuItemEx(tr("Exit"), ICON_FA_RIGHT_FROM_BRACKET)) request_exit();
 				ImGui::EndMenu();
 			}
 
 			// --- Edit Menu ---
-			if (ImGui::BeginMenu("Edit")) {
-				if (ImGui::MenuItemEx("Undo", ICON_FA_ROTATE_LEFT, "Ctrl+Z", false, m_CommandHistory.CanUndo())) m_CommandHistory.Undo();
-				if (ImGui::MenuItemEx("Redo", ICON_FA_ROTATE_RIGHT, "Ctrl+Y", false, m_CommandHistory.CanRedo())) m_CommandHistory.Redo();
+			if (ImGui::BeginMenu(tr("Edit"))) {
+				if (ImGui::MenuItemEx(tr("Undo"), ICON_FA_ROTATE_LEFT, "Ctrl+Z", false, m_CommandHistory.CanUndo())) m_CommandHistory.Undo();
+				if (ImGui::MenuItemEx(tr("Redo"), ICON_FA_ROTATE_RIGHT, "Ctrl+Y", false, m_CommandHistory.CanRedo())) m_CommandHistory.Redo();
 				ImGui::Separator();
 				bool has_selection = m_HierarchyPanel.get_selected_entity().is_valid();
-				if (ImGui::MenuItemEx("Select All", ICON_FA_OBJECT_GROUP, "Ctrl+A")) m_HierarchyPanel.select_all();
-				if (ImGui::MenuItemEx("Duplicate", ICON_FA_CLONE, "Ctrl+D", false, has_selection)) duplicate_selected_entity();
-				if (ImGui::MenuItemEx("Delete", ICON_FA_TRASH_CAN, "Del", false, has_selection)) delete_selected_entity();
+				if (ImGui::MenuItemEx(tr("Select All"), ICON_FA_OBJECT_GROUP, "Ctrl+A")) m_HierarchyPanel.select_all();
+				if (ImGui::MenuItemEx(tr("Duplicate"), ICON_FA_CLONE, "Ctrl+D", false, has_selection)) duplicate_selected_entity();
+				if (ImGui::MenuItemEx(tr("Delete"), ICON_FA_TRASH_CAN, "Del", false, has_selection)) delete_selected_entity();
 				ImGui::EndMenu();
 			}
 
 			// --- Layout Menu ---
-			if (ImGui::BeginMenu("Layout")) {
+			if (ImGui::BeginMenu(tr("Layout"))) {
 
 				// Explicit-save model: arrange freely, then save. The saved
 				// layout is what comes back on the next start; unsaved changes
 				// last only for this session.
 				bool render_mode = (m_SceneState == SceneState::Render);
-				if (ImGui::MenuItemEx(render_mode ? "Save Layout (Render)" : "Save Layout (Edit)", ICON_FA_FLOPPY_DISK)) {
+				if (ImGui::MenuItemEx(render_mode ? tr("Save Layout (Render)") : tr("Save Layout (Edit)"), ICON_FA_FLOPPY_DISK)) {
 					save_current_layout();
 				}
-				if (ImGui::MenuItemEx("Reset Layout to Default", ICON_FA_ROTATE_LEFT)) {
+				if (ImGui::MenuItemEx(tr("Reset Layout to Default"), ICON_FA_ROTATE_LEFT)) {
 					reset_layout_to_default();
 				}
 
 				ImGui::Separator();
 				// Edit and Render each remember their own panel arrangement and
 				// swap automatically when switching modes (Play shares Edit's).
-				if (ImGui::MenuItemEx("Per-Mode Layouts (Auto)", ICON_FA_TABLE_COLUMNS, nullptr, m_AutoModeLayouts)) {
+				if (ImGui::MenuItemEx(tr("Per-Mode Layouts (Auto)"), ICON_FA_TABLE_COLUMNS, nullptr, m_AutoModeLayouts)) {
 					m_AutoModeLayouts = !m_AutoModeLayouts;
 					save_engine_config();
 				}
@@ -1950,17 +1965,17 @@ namespace editor {
 				ImGui::Separator();
 				// Exports the current arrangement (+ panel visibility) as the
 				// default a fresh install starts with.
-				if (ImGui::MenuItem("Save As Shipped Default")) {
+				if (ImGui::MenuItem(tr("Save As Shipped Default"))) {
 					save_layout_as_default();
 				}
 
 				ImGui::Separator();
-				ImGui::TextDisabled("UI Scale");
+				ImGui::TextDisabled("%s", tr("UI Scale"));
 				ImGui::Separator();
 
 				float current_scale = ui::ui_scale();
 				float scales[] = { 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
-				const char* scale_labels[] = { "75%", "100% (Default)", "125%", "150%", "200%" };
+				const char* scale_labels[] = { "75%", tr("100% (Default)"), "125%", "150%", "200%" };
 
 				for (int i = 0; i < 5; ++i) {
 					if (ImGui::MenuItem(scale_labels[i], "", current_scale == scales[i])) {
@@ -1973,34 +1988,50 @@ namespace editor {
 			}
 
 			// --- View Menu ---
-			if (ImGui::BeginMenu("View")) {
+			if (ImGui::BeginMenu(tr("View"))) {
 
 				// Lighting Toggle Checkbox
 				bool lighting = raytrail::render::is_lighting_enabled();
-				if (ImGui::MenuItemEx("Lit Mode (Lighting)", ICON_FA_LIGHTBULB, nullptr, lighting)) {
+				if (ImGui::MenuItemEx(tr("Lit Mode (Lighting)"), ICON_FA_LIGHTBULB, nullptr, lighting)) {
 					raytrail::render::set_lighting_enabled(!lighting);
 				}
 
-				if (ImGui::MenuItemEx("Stats Overlay", ICON_FA_CHART_SIMPLE, nullptr, m_ShowStats)) m_ShowStats = !m_ShowStats;
-				if (ImGui::MenuItemEx("Controls", ICON_FA_KEYBOARD, nullptr, m_ShowControlsWindow)) m_ShowControlsWindow = !m_ShowControlsWindow;
+				if (ImGui::MenuItemEx(tr("Stats Overlay"), ICON_FA_CHART_SIMPLE, nullptr, m_ShowStats)) m_ShowStats = !m_ShowStats;
+				if (ImGui::MenuItemEx(tr("Controls"), ICON_FA_KEYBOARD, nullptr, m_ShowControlsWindow)) m_ShowControlsWindow = !m_ShowControlsWindow;
+
+				// The editor's language, each in its own name ("Language" in English too,
+				// for whoever can't read the one shown), switched between frames.
+				const std::string language_menu = i18n::language() == "en" ? std::string("Language")
+					: fmt("%s (Language)", tr("Language"));
+				if (ImGui::BeginMenuEx(language_menu.c_str(), ICON_FA_LANGUAGE)) {
+					for (const i18n::Language& l : i18n::languages()) {
+						if (ImGui::MenuItem(l.name.c_str(), nullptr, l.code == i18n::language())) {
+							next_frame([this, code = l.code] {
+								i18n::set_language(code);
+								save_engine_config();
+							});
+						}
+					}
+					ImGui::EndMenu();
+				}
 
 				// Per-mode panel visibility — each mode remembers its own set, so
 				// Edit can stay a scene-building workspace and Render a film one.
 				ImGui::Separator();
-				ImGui::TextDisabled(m_Workspace == Workspace::Learn ? "Panels (Learn)"
-					: m_SceneState == SceneState::Render ? "Panels (Render mode)" : "Panels (Edit mode)");
+				ImGui::TextDisabled("%s", m_Workspace == Workspace::Learn ? tr("Panels (Learn)")
+					: m_SceneState == SceneState::Render ? tr("Panels (Render mode)") : tr("Panels (Edit mode)"));
 				PanelSet& p = active_panels();
 				bool changed = false;
-				changed |= ImGui::MenuItem("Scene Hierarchy", nullptr, &p.hierarchy);
-				changed |= ImGui::MenuItem("Inspector", nullptr, &p.inspector);
-				changed |= ImGui::MenuItem("Content Browser", nullptr, &p.browser);
-				changed |= ImGui::MenuItem("Console", nullptr, &p.console);
-				changed |= ImGui::MenuItem("Animation", nullptr, &p.animation);
-				changed |= ImGui::MenuItem("Camera Preview", nullptr, &p.camera_preview);
+				changed |= ImGui::MenuItem(tr("Scene Hierarchy"), nullptr, &p.hierarchy);
+				changed |= ImGui::MenuItem(tr("Inspector"), nullptr, &p.inspector);
+				changed |= ImGui::MenuItem(tr("Content Browser"), nullptr, &p.browser);
+				changed |= ImGui::MenuItem(tr("Console"), nullptr, &p.console);
+				changed |= ImGui::MenuItem(tr("Animation"), nullptr, &p.animation);
+				changed |= ImGui::MenuItem(tr("Camera Preview"), nullptr, &p.camera_preview);
 				if (m_SceneState == SceneState::Render) {
-					changed |= ImGui::MenuItem("Raytracer Settings", nullptr, &p.raytracer_settings);
-					changed |= ImGui::MenuItem("Path Inspector", nullptr, &p.path_inspector);
-					changed |= ImGui::MenuItem("Trail View", nullptr, &p.trail_view);
+					changed |= ImGui::MenuItem(tr("Raytracer Settings"), nullptr, &p.raytracer_settings);
+					changed |= ImGui::MenuItem(tr("Path Inspector"), nullptr, &p.path_inspector);
+					changed |= ImGui::MenuItem(tr("Trail View"), nullptr, &p.trail_view);
 				}
 				if (changed) save_engine_config();
 
@@ -2008,12 +2039,12 @@ namespace editor {
 			}
 
 			// --- Help Menu ---
-			if (ImGui::BeginMenu("Help")) {
-				if (ImGui::MenuItemEx("Lessons", ICON_FA_GRADUATION_CAP, nullptr, m_Workspace == Workspace::Learn))
+			if (ImGui::BeginMenu(tr("Help"))) {
+				if (ImGui::MenuItemEx(tr("Lessons"), ICON_FA_GRADUATION_CAP, nullptr, m_Workspace == Workspace::Learn))
 					next_frame([this] { enter_learn(); });
-				if (ImGui::MenuItemEx("Controls", ICON_FA_KEYBOARD, nullptr, m_ShowControlsWindow)) m_ShowControlsWindow = !m_ShowControlsWindow;
+				if (ImGui::MenuItemEx(tr("Controls"), ICON_FA_KEYBOARD, nullptr, m_ShowControlsWindow)) m_ShowControlsWindow = !m_ShowControlsWindow;
 				ImGui::Separator();
-				if (ImGui::MenuItemEx("About Raytrail", ICON_FA_CIRCLE_INFO)) m_ShowAboutModal = true;
+				if (ImGui::MenuItemEx(tr("About Raytrail"), ICON_FA_CIRCLE_INFO)) m_ShowAboutModal = true;
 				ImGui::EndMenu();
 			}
 
@@ -2022,8 +2053,8 @@ namespace editor {
 				using namespace ui;
 				const ImGuiStyle& style = ImGui::GetStyle();
 				const struct { const char* label; Workspace workspace; const char* tip; } segments[] = {
-					{ ICON_FA_GRADUATION_CAP "  Learn", Workspace::Learn, "The course: lessons with figures that move, beside the scene" },
-					{ ICON_FA_CUBE "  Create", Workspace::Create, "The editor: build, light, render and animate scenes of your own" },
+					{ tr(ICON_FA_GRADUATION_CAP, "Learn"), Workspace::Learn, tr("The course: lessons with figures that move, beside the scene") },
+					{ tr(ICON_FA_CUBE, "Create"), Workspace::Create, tr("The editor: build, light, render and animate scenes of your own") },
 				};
 				float widths[2];
 				float total = 0.0f;
@@ -2133,24 +2164,24 @@ namespace editor {
 			// --- Transform tools (left) ---
 			struct Tool { int type; const char* icon; const char* name; const char* key; };
 			static const Tool tools[] = {
-				{ -1,                  ICON_FA_ARROW_POINTER,                      "Select",  "Q" },
-				{ ImGuizmo::TRANSLATE, ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT,          "Move",    "W" },
-				{ ImGuizmo::ROTATE,    ICON_FA_ROTATE,                             "Rotate",  "R" },
-				{ ImGuizmo::SCALE,     ICON_FA_UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER, "Scale",   "S" },
+				{ -1,                  ICON_FA_ARROW_POINTER,                      N_("Select"),  "Q" },
+				{ ImGuizmo::TRANSLATE, ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT,          N_("Move"),    "W" },
+				{ ImGuizmo::ROTATE,    ICON_FA_ROTATE,                             N_("Rotate"),  "R" },
+				{ ImGuizmo::SCALE,     ICON_FA_UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER, N_("Scale"),   "S" },
 			};
 			const bool can_edit = (m_SceneState == SceneState::Edit);
 			if (!can_edit) ImGui::BeginDisabled();
 			for (int i = 0; i < IM_ARRAYSIZE(tools); ++i) {
 				if (i > 0) ImGui::SameLine(0.0f, 2.0f);
 				if (icon_button(tools[i].icon, m_GizmoType == tools[i].type)) m_GizmoType = tools[i].type;
-				tooltip(tools[i].name, tools[i].key);
+				tooltip(tr(tools[i].name), tools[i].key);
 			}
 			if (!can_edit) ImGui::EndDisabled();
 
 			// --- Mode controls (center) ---
 			if (m_SceneState == SceneState::Edit) {
-				const char* play_label = m_RaytracePlayMode ? ICON_FA_PLAY "  Play  (path traced)" : ICON_FA_PLAY "  Play";
-				const char* render_label = ICON_FA_CAMERA "  Render";
+				const char* play_label = m_RaytracePlayMode ? tr(ICON_FA_PLAY, "Play  (path traced)") : tr(ICON_FA_PLAY, "Play");
+				const char* render_label = tr(ICON_FA_CAMERA, "Render");
 				const float caret_w = frame_h * 0.85f;
 				center_group(width_of(play_label) + 1.0f + caret_w + 10.0f + width_of(render_label));
 
@@ -2158,38 +2189,38 @@ namespace editor {
 					on_play();
 					raytrail::set_paused(false);
 				}
-				tooltip(m_RaytracePlayMode ? "Play the scene through the path tracer" : "Play the scene", "Ctrl+P");
+				tooltip(m_RaytracePlayMode ? tr("Play the scene through the path tracer") : tr("Play the scene"), tr("Ctrl+P"));
 
 				// Play options: which renderer Play uses.
 				ImGui::SameLine(0.0f, 1.0f);
 				if (arrow_button("##PlayOptions", ImGuiDir_Down, Kind::Success, ImVec2(caret_w, frame_h)))
 					ImGui::OpenPopup("##PlayOptionsPopup");
-				tooltip("Play options");
+				tooltip(tr("Play options"));
 				if (ImGui::BeginPopup("##PlayOptionsPopup")) {
-					ImGui::TextDisabled("Play renders with");
-					if (ImGui::RadioButton("Rasterizer (real-time)", !m_RaytracePlayMode)) m_RaytracePlayMode = false;
-					if (ImGui::RadioButton("Path tracer (low resolution)", m_RaytracePlayMode)) m_RaytracePlayMode = true;
+					ImGui::TextDisabled("%s", tr("Play renders with"));
+					if (ImGui::RadioButton(tr("Rasterizer (real-time)"), !m_RaytracePlayMode)) m_RaytracePlayMode = false;
+					if (ImGui::RadioButton(tr("Path tracer (low resolution)"), m_RaytracePlayMode)) m_RaytracePlayMode = true;
 					ImGui::Spacing();
 					ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 260.0f);
-					ImGui::TextDisabled("The path tracer uses the Raytracer Settings' resolution scale; "
-						"tune samples per frame there while playing.");
+					ImGui::TextDisabled("%s", tr("The path tracer uses the Raytracer Settings' resolution scale; "
+						"tune samples per frame there while playing."));
 					ImGui::PopTextWrapPos();
 					ImGui::EndPopup();
 				}
 
 				ImGui::SameLine(0.0f, 10.0f);
 				if (button(render_label, Kind::Primary)) enter_render_mode();
-				tooltip("Path-trace the scene in the viewport, then export images or animations");
+				tooltip(tr("Path-trace the scene in the viewport, then export images or animations"));
 
 			} else if (m_SceneState == SceneState::Play) {
 				const bool is_paused = raytrail::is_paused();
-				const char* stop_label = ICON_FA_STOP "  Stop";
-				const char* pause_label = is_paused ? ICON_FA_PLAY "  Resume" : ICON_FA_PAUSE "  Pause";
+				const char* stop_label = tr(ICON_FA_STOP, "Stop");
+				const char* pause_label = is_paused ? tr(ICON_FA_PLAY, "Resume") : tr(ICON_FA_PAUSE, "Pause");
 				const float step_w = frame_h + 6.0f;
 				center_group(width_of(stop_label) + 6.0f + width_of(pause_label) + 6.0f + step_w);
 
 				if (button(stop_label, Kind::Danger)) on_stop();
-				tooltip("Stop and restore the scene", "Ctrl+P");
+				tooltip(tr("Stop and restore the scene"), tr("Ctrl+P"));
 
 				ImGui::SameLine(0.0f, 6.0f);
 				if (button(pause_label, is_paused ? Kind::Success : Kind::Warning)) {
@@ -2201,45 +2232,45 @@ namespace editor {
 				if (!is_paused) ImGui::BeginDisabled();
 				if (button(ICON_FA_FORWARD_STEP "##Step", Kind::Secondary, ImVec2(step_w, 0.0f))) raytrail::step(1);
 				if (!is_paused) ImGui::EndDisabled();
-				tooltip("Advance one frame (while paused)");
+				tooltip(tr("Advance one frame (while paused)"));
 
 			} else if (m_SceneState == SceneState::Render) {
-				const char* stop_label = ICON_FA_STOP "  Stop Render";
-				const char* export_label = ICON_FA_IMAGE "  Export Image...";
+				const char* stop_label = tr(ICON_FA_STOP, "Stop Render");
+				const char* export_label = tr(ICON_FA_IMAGE, "Export Image...");
 				const float progress_w = 190.0f * ui_scale();
 				center_group(width_of(stop_label) + 8.0f + progress_w + 8.0f + width_of(export_label));
 
 				if (button(stop_label, Kind::Danger)) exit_render_mode();
-				tooltip("Back to editing");
+				tooltip(tr("Back to editing"));
 
 				// Accumulation progress: noise falls as samples add up.
 				ImGui::SameLine(0.0f, 8.0f);
 				const int done = m_Raytracer.get_sample_count();
 				const int target = std::max(1, m_Raytracer.preview_samples);
 				char overlay[64];
-				if (m_Raytracer.accumulate) snprintf(overlay, sizeof(overlay), "%d / %d samples", done, target);
-				else snprintf(overlay, sizeof(overlay), "Live (accumulation off)");
+				if (m_Raytracer.accumulate) snprintf(overlay, sizeof(overlay), tr("%d / %d samples"), done, target);
+				else snprintf(overlay, sizeof(overlay), "%s", tr("Live (accumulation off)"));
 				const float fraction = m_Raytracer.accumulate ? std::min(1.0f, (float)done / (float)target) : 0.0f;
 				ImGui::PushStyleColor(ImGuiCol_FrameBg, col::field);
 				ImGui::ProgressBar(fraction, ImVec2(progress_w, frame_h), overlay);
 				ImGui::PopStyleColor();
-				tooltip("Samples accumulated for the preview: it keeps refining while the view is still");
+				tooltip(tr("Samples accumulated for the preview: it keeps refining while the view is still"));
 
 				ImGui::SameLine(0.0f, 8.0f);
 				if (button(export_label, Kind::Primary)) m_ShowExportModal = true;
-				tooltip("Render the current view at high resolution and save it as a PNG");
+				tooltip(tr("Render the current view at high resolution and save it as a PNG"));
 			}
 
 			// --- Mode badge (right) ---
-			const char* mode_label = "EDIT";
+			const char* mode_label = tr("EDIT");
 			ImVec4 mode_col = col::text_dim;
 			const char* hint = nullptr;
 			if (m_SceneState == SceneState::Play) {
-				mode_label = "PLAYING";
+				mode_label = tr("PLAYING");
 				mode_col = col::success;
-				hint = m_PlaytestFocused ? "Esc gives the mouse back to the editor" : "Click the viewport to control the game";
+				hint = m_PlaytestFocused ? tr("Esc gives the mouse back to the editor") : tr("Click the viewport to control the game");
 			} else if (m_SceneState == SceneState::Render) {
-				mode_label = "RENDERING";
+				mode_label = tr("RENDERING");
 				mode_col = col::accent_text;
 			}
 
@@ -2293,21 +2324,21 @@ namespace editor {
 			ImGui::GetWindowDrawList()->AddLine(wpos, ImVec2(wpos.x + ImGui::GetWindowWidth(), wpos.y), ImGui::GetColorU32(col::border));
 
 			// Scene file + unsaved marker.
-			std::string scene = m_CurrentScenePath.empty() ? "Untitled scene" : m_CurrentScenePath;
+			std::string scene = m_CurrentScenePath.empty() ? tr("Untitled scene") : m_CurrentScenePath;
 			if (auto pos = scene.find_last_of('/'); pos != std::string::npos) scene = scene.substr(pos + 1);
 			ImGui::TextColored(col::text_faint, ICON_FA_FILE);
 			ImGui::SameLine(0.0f, 6.0f);
 			ImGui::TextColored(col::text_dim, "%s", scene.c_str());
 			if (m_SceneDirty) {
 				ImGui::SameLine(0.0f, 10.0f);
-				ImGui::TextColored(col::warning, ICON_FA_CIRCLE_DOT "  Unsaved changes");
-				tooltip("Save with Ctrl+S");
+				ImGui::TextColored(col::warning, "%s", tr(ICON_FA_CIRCLE_DOT, "Unsaved changes"));
+				tooltip(tr("Save with Ctrl+S"));
 			}
 
 			// Selection: the active entity, and how many more are selected.
 			raytrail::Entity selected = m_HierarchyPanel.get_selected_entity();
 			if (selected.is_valid()) {
-				std::string name = "Entity";
+				std::string name = tr("Entity");
 				if (auto* tag = selected.try_get_component<raytrail::components::TagComponent>())
 					if (!tag->name.empty()) name = tag->name;
 				int others = -1;
@@ -2319,7 +2350,7 @@ namespace editor {
 				ImGui::TextColored(col::text_dim, "%s", name.c_str());
 				if (others > 0) {
 					ImGui::SameLine(0.0f, 6.0f);
-					ImGui::TextColored(col::text_faint, "+%d more", others);
+					ImGui::TextColored(col::text_faint, tr("+%d more"), others);
 				}
 			}
 
@@ -2328,11 +2359,11 @@ namespace editor {
 			for (auto e : raytrail::get_registry().view<raytrail::components::TransformComponent>()) { (void)e; ++entity_count; }
 			char right[160];
 			if (m_SceneState == SceneState::Render) {
-				snprintf(right, sizeof(right), "%s  %dx%d     %d entities     %d FPS",
+				snprintf(right, sizeof(right), tr("%s  %dx%d     %d entities     %d FPS"),
 					m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU",
 					m_Raytracer.get_width(), m_Raytracer.get_height(), entity_count, GetFPS());
 			} else {
-				snprintf(right, sizeof(right), "%d entities     %d FPS  (%.1f ms)", entity_count, GetFPS(), GetFrameTime() * 1000.0f);
+				snprintf(right, sizeof(right), tr("%d entities     %d FPS  (%.1f ms)"), entity_count, GetFPS(), GetFrameTime() * 1000.0f);
 			}
 			const float right_w = ImGui::CalcTextSize(right).x;
 			ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - right_w);
@@ -2355,9 +2386,9 @@ namespace editor {
 		if (whole_tracer && m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU && m_Raytracer.gpu_ready() &&
 			!m_Raytracer.gpu_builds_ready(view, techniques, compare)) {
 			ui::toast(ui::ToastKind::Info,
-				view == DebugView::Noise ? "Compiling the GPU shader for the Noise view: the first time can take a few seconds."
-				: view == DebugView::Bounces ? "Compiling the GPU shader for the Bounces view: the first time can take a few seconds."
-				: "Compiling the GPU shader without the BVH: the first time can take a few seconds.");
+				view == DebugView::Noise ? tr("Compiling the GPU shader for the Noise view: the first time can take a few seconds.")
+				: view == DebugView::Bounces ? tr("Compiling the GPU shader for the Bounces view: the first time can take a few seconds.")
+				: tr("Compiling the GPU shader without the BVH: the first time can take a few seconds."));
 			m_PendingView = view;
 			m_PendingTechniques = techniques;
 			m_PendingCompare = compare;
@@ -2374,16 +2405,16 @@ namespace editor {
 
 	void EditorApp::draw_raytracer_settings() {
 		using namespace ui;
-		ImGui::Begin("Raytracer Settings");
+		ImGui::Begin(window_title("Raytracer Settings"));
 		const bool rt_play_active = (m_SceneState == SceneState::Play && m_RaytracePlayMode);
 
 		// --- Path-traced Play (real-time) ---
 		if (rt_play_active) {
-			if (section_header("##RtPlay", ICON_FA_GAMEPAD, "Path-Traced Play")) {
+			if (section_header("##RtPlay", ICON_FA_GAMEPAD, tr("Path-Traced Play"))) {
 				if (begin_properties("##RtPlayProps")) {
-					property("Samples / Frame", "Paths traced per pixel each frame. Noise falls with the square root;\nlower the Resolution Scale to afford more.");
+					property(tr("Samples / Frame"), tr("Paths traced per pixel each frame. Noise falls with the square root;\nlower the Resolution Scale to afford more."));
 					ImGui::SliderInt("##SamplesPerFrame", &m_Raytracer.play_samples_per_frame, 1, 64);
-					property("Lock Noise", "Reuse the same sample seeds every frame: residual noise becomes a\nstable dither pattern instead of animated static.");
+					property(tr("Lock Noise"), tr("Reuse the same sample seeds every frame: residual noise becomes a\nstable dither pattern instead of animated static."));
 					ImGui::Checkbox("##LockNoise", &m_Raytracer.lock_noise_pattern);
 					end_properties();
 				}
@@ -2392,54 +2423,54 @@ namespace editor {
 		}
 
 		// --- What the view shows: the image or a debug view (Render mode) ---
-		if (!rt_play_active && section_header("##View", ICON_FA_EYE, "View")) {
+		if (!rt_play_active && section_header("##View", ICON_FA_EYE, tr("View"))) {
 			using raytrail::systems::DebugView;
 			struct ViewOption { const char* name; const char* about; };
 			static const ViewOption views[] = {
-				{ "Image", "The path-traced image." },
-				{ "Normals", "Which way each surface faces, as a colour: the normal's x, y and z become "
+				{ N_("Image"), N_("The path-traced image.") },
+				{ N_("Normals"), N_("Which way each surface faces, as a colour: the normal's x, y and z become "
 					"red, green and blue, 0.5 being zero, so a floor facing up is light green. "
-					"The tracer lights every point with this normal." },
-				{ "Albedo", "The base colour of each surface, without any light: what the material is "
-					"before the tracer works out how it is lit. Glass shows its tint." },
-				{ "BVH Cost", "How much work each camera ray does to find what it hits: the BVH nodes it "
+					"The tracer lights every point with this normal.") },
+				{ N_("Albedo"), N_("The base colour of each surface, without any light: what the material is "
+					"before the tracer works out how it is lit. Glass shows its tint.") },
+				{ N_("BVH Cost"), N_("How much work each camera ray does to find what it hits: the BVH nodes it "
 					"enters plus the shapes and triangles it tests. Rays that pass near many objects or "
-					"into a detailed model cost the most; the BVH lets the rest skip most of the scene." },
-				{ "Bounces", "How many times the paths of each pixel bounce before they end, on average: "
+					"into a detailed model cost the most; the BVH lets the rest skip most of the scene.") },
+				{ N_("Bounces"), N_("How many times the paths of each pixel bounce before they end, on average: "
 					"at the sky, at a light, by the Russian roulette or at Max Bounces. Glass and "
-					"corners keep the light bouncing; open floors let it escape." },
-				{ "Light by bounce", "The image made of the light some bounces bring back. Bounce 0 is what the "
+					"corners keep the light bouncing; open floors let it escape.") },
+				{ N_("Light by bounce"), N_("The image made of the light some bounces bring back. Bounce 0 is what the "
 					"camera ray finds: the lights' direct light on the surface it lands on, or the sky or a light "
 					"it sees. Bounce 1 is what the first bounce ray brings back from where it lands, and so on up "
 					"to Max Bounces: the image is all of them added up. Up to a bounce, the image builds up as "
 					"each one is added; a bounce alone shows what it adds: reflections, light in the shadows, "
 					"colour bleeding off the walls. Only bounce rays find the sky, so its light on the surfaces "
 					"comes with bounce 1. Each bounce adds less than the one before, as every surface absorbs part "
-					"of the light." },
-				{ "Noise", "How uncertain each pixel still is, as the image accumulates: its standard error (how far "
+					"of the light.") },
+				{ N_("Noise"), N_("How uncertain each pixel still is, as the image accumulates: its standard error (how far "
 					"one sample strays, over the square root of the samples) over its mean. Bright pixels need more "
 					"samples, dark ones have converged; the error halves each time the samples quadruple. Glass, "
 					"glossy reflections of lights and corners lit by bounces stay bright longest. With Compare, each "
-					"side shows the noise of its technique." },
+					"side shows the noise of its technique.") },
 			};
 			int current = (int)m_Raytracer.debug_view;
 			if (begin_properties("##ViewProps")) {
-				property("Show", "The image, or a debug view of what the tracer works with\nand how hard it works.");
+				property(tr("Show"), tr("The image, or a debug view of what the tracer works with\nand how hard it works."));
 				const char* names[IM_ARRAYSIZE(views)];
-				for (int i = 0; i < IM_ARRAYSIZE(views); ++i) names[i] = views[i].name;
+				for (int i = 0; i < IM_ARRAYSIZE(views); ++i) names[i] = tr(views[i].name);
 				if (ImGui::Combo("##DebugView", &current, names, IM_ARRAYSIZE(names))) {
 					set_tracer((DebugView)current, m_Raytracer.techniques, m_Raytracer.compare);
 					current = (int)m_Raytracer.debug_view; // a view waiting for its compile isn't on yet
 				}
 				if (m_Raytracer.debug_view == DebugView::BvhCost) {
-					property("Scale", "The cost shown brightest; costlier rays look the same.");
-					if (ImGui::SliderInt("##CostScale", &m_Raytracer.bvh_cost_max, 10, 1000, "%d tests", ImGuiSliderFlags_Logarithmic)) {
+					property(tr("Scale"), tr("The cost shown brightest; costlier rays look the same."));
+					if (ImGui::SliderInt("##CostScale", &m_Raytracer.bvh_cost_max, 10, 1000, tr("%d tests"), ImGuiSliderFlags_Logarithmic)) {
 						m_Raytracer.bvh_cost_max = std::clamp(m_Raytracer.bvh_cost_max, 1, 100000);
 						m_Raytracer.reset_accumulation();
 					}
 				}
 				if (m_Raytracer.debug_view == DebugView::Noise) {
-					property("Scale", "The relative error shown brightest; noisier pixels look the same.");
+					property(tr("Scale"), tr("The relative error shown brightest; noisier pixels look the same."));
 					float percent = m_Raytracer.noise_max * 100.0f;
 					if (ImGui::SliderFloat("##NoiseScale", &percent, 1.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_Logarithmic)) {
 						m_Raytracer.noise_max = std::clamp(percent, 0.1f, 1000.0f) / 100.0f;
@@ -2452,51 +2483,51 @@ namespace editor {
 					// Whole bounces by hand; the animation's Light by Bounce track
 					// can leave it between two, the next one fading in.
 					const bool whole = bounce == std::round(bounce);
-					property("Bounce", "0: the light the camera ray finds. 1: what the first bounce ray brings back. "
-						"And so on, up to Max Bounces (Sampling).");
+					property(tr("Bounce"), tr("0: the light the camera ray finds. 1: what the first bounce ray brings back. "
+						"And so on, up to Max Bounces (Sampling)."));
 					if (ImGui::SliderFloat("##LightBounce", &bounce, 0.0f, top,
-						!whole ? "bounce %.2f" : bounce == 0.0f ? "%.0f: direct light" : "bounce %.0f")) {
+						!whole ? tr("bounce %.2f") : bounce == 0.0f ? tr("%.0f: direct light") : tr("bounce %.0f"))) {
 						m_Raytracer.light_bounce = std::round(bounce);
 						m_Raytracer.reset_accumulation();
 					}
-					property("This one only", "Off: every bounce up to this one, the image as it builds up.\n"
-						"On: this bounce alone, the light it adds.");
+					property(tr("This one only"), tr("Off: every bounce up to this one, the image as it builds up.\n"
+						"On: this bounce alone, the light it adds."));
 					if (ImGui::Checkbox("##LightBounceOnly", &m_Raytracer.light_bounce_only)) m_Raytracer.reset_accumulation();
 				}
 				end_properties();
 			}
 			if (current > 0 && current < IM_ARRAYSIZE(views)) {
 				ImGui::PushTextWrapPos(0.0f);
-				ImGui::TextColored(col::text_dim, "%s", views[current].about);
+				ImGui::TextColored(col::text_dim, "%s", tr(views[current].about));
 				ImGui::PopTextWrapPos();
 			}
 			ImGui::Spacing();
 		}
 
 		// --- Sampling ---
-		if (section_header("##Sampling", ICON_FA_SLIDERS, "Sampling")) {
+		if (section_header("##Sampling", ICON_FA_SLIDERS, tr("Sampling"))) {
 			if (begin_properties("##SamplingProps")) {
-				property("Backend");
-				const char* backend_names[] = { "CPU path tracer", "GPU compute shader" };
+				property(tr("Backend"));
+				const char* backend_names[] = { tr("CPU path tracer"), tr("GPU compute shader") };
 				int current_backend = (int)m_Raytracer.current_backend;
 				if (ImGui::Combo("##Backend", &current_backend, backend_names, IM_ARRAYSIZE(backend_names))) {
 					m_Raytracer.current_backend = (raytrail::systems::RenderBackend)current_backend;
 					m_Raytracer.reset_accumulation(&raytrail::get_registry());
 				}
 
-				property("Progress");
+				property(tr("Progress"));
 				const int done = m_Raytracer.get_sample_count();
 				const int target = std::max(1, m_Raytracer.preview_samples);
 				char overlay[48];
 				snprintf(overlay, sizeof(overlay), "%d / %d", done, target);
 				ImGui::ProgressBar(std::min(1.0f, (float)done / (float)target), ImVec2(-FLT_MIN, 0.0f), overlay);
 
-				property("Accumulate", "Average samples over frames while the view is still.\nOff: every frame is a fresh, noisy sample.");
+				property(tr("Accumulate"), tr("Average samples over frames while the view is still.\nOff: every frame is a fresh, noisy sample."));
 				if (ImGui::Checkbox("##Accumulate", &m_Raytracer.accumulate)) {
 					if (m_Raytracer.accumulate) m_Raytracer.reset_accumulation(&raytrail::get_registry());
 				}
 
-				property("Preview Samples", "How many samples the preview accumulates before it stops refining.");
+				property(tr("Preview Samples"), tr("How many samples the preview accumulates before it stops refining."));
 				if (ImGui::SliderInt("##PreviewSamples", &m_Raytracer.preview_samples, 1, 500)) {
 					// Lowering the target below what's accumulated restarts it.
 					if (m_Raytracer.get_sample_count() > m_Raytracer.preview_samples) {
@@ -2504,14 +2535,14 @@ namespace editor {
 					}
 				}
 
-				property("Resolution Scale", "Renders below the viewport resolution: faster, blockier.");
+				property(tr("Resolution Scale"), tr("Renders below the viewport resolution: faster, blockier."));
 				if (ImGui::SliderFloat("##ResolutionScale", &m_Raytracer.resolution_scale, 0.1f, 1.0f, "%.2f")) {
 					int new_w = std::max(1, (int)(m_ViewportPanel.get_bounds().x * m_Raytracer.resolution_scale));
 					int new_h = std::max(1, (int)(m_ViewportPanel.get_bounds().y * m_Raytracer.resolution_scale));
 					m_Raytracer.resize(new_w, new_h);
 				}
 
-				property("Max Bounces", "Light bounces per path. More = brighter interiors and deeper glass, slower.");
+				property(tr("Max Bounces"), tr("Light bounces per path. More = brighter interiors and deeper glass, slower."));
 				if (ImGui::SliderInt("##MaxBounces", &m_Raytracer.max_bounces, 1, 16)) {
 					m_Raytracer.reset_accumulation();
 				}
@@ -2521,39 +2552,40 @@ namespace editor {
 		}
 
 		// --- Render features (toggles + presets), CPU and GPU ---
-		if (section_header("##Features", ICON_FA_WAND_MAGIC_SPARKLES, "Features")) {
+		if (section_header("##Features", ICON_FA_WAND_MAGIC_SPARKLES, tr("Features"))) {
 			// Presets are shortcuts for the four toggles below. Noise comes from
 			// random sampling, so the lighter presets are both sharper and faster.
 			using Preset = raytrail::systems::RenderQualityPreset;
 			struct PresetButton { const char* label; Preset preset; const char* tip; };
 			static const PresetButton presets[] = {
-				{ "Full", Preset::Full, "Everything on: GI, soft shadows, reflections, glass.\nReference quality - needs accumulation to converge." },
-				{ "Lite", Preset::Lite, "No GI, hard shadows; keeps reflections and glass.\nOpaque surfaces are noise-free at 1 sample; glass stays a little grainy." },
-				{ "Flat", Preset::Flat, "Direct light and hard shadows only. Fastest, flattest, zero noise.\nBest for a simple game that just wants crisp lit shapes." },
+				{ N_("Full"), Preset::Full, N_("Everything on: GI, soft shadows, reflections, glass.\nReference quality - needs accumulation to converge.") },
+				{ N_("Lite"), Preset::Lite, N_("No GI, hard shadows; keeps reflections and glass.\nOpaque surfaces are noise-free at 1 sample; glass stays a little grainy.") },
+				{ N_("Flat"), Preset::Flat, N_("Direct light and hard shadows only. Fastest, flattest, zero noise.\nBest for a simple game that just wants crisp lit shapes.") },
 			};
-			const float label_w = 70.0f;
+			// As wide as its word, in whichever language, and never narrower than it was.
+			const float label_w = std::max(70.0f, ImGui::CalcTextSize(tr("Preset")).x + ImGui::GetStyle().ItemSpacing.x * 2.0f);
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextColored(col::text_dim, "Preset");
+			ImGui::TextColored(col::text_dim, "%s", tr("Preset"));
 			const float preset_w = (ImGui::GetContentRegionAvail().x - label_w - ImGui::GetStyle().ItemSpacing.x * 2.0f) / 3.0f;
 			for (int i = 0; i < IM_ARRAYSIZE(presets); ++i) {
 				if (i == 0) ImGui::SameLine(label_w);
 				else ImGui::SameLine();
-				if (button(presets[i].label, Kind::Secondary, ImVec2(std::max(40.0f, preset_w), 0.0f))) {
+				if (button(tr(presets[i].label), Kind::Secondary, ImVec2(std::max(40.0f, preset_w), 0.0f))) {
 					m_Raytracer.apply_quality_preset(presets[i].preset);
 					m_Raytracer.reset_accumulation();
 				}
-				tooltip(presets[i].tip);
+				tooltip(tr(presets[i].tip));
 			}
 
 			if (begin_properties("##FeatureProps")) {
 				bool changed = false;
-				property("Global Illumination", "Bounced light. The biggest source of both realism and noise:\nturning it off gives a sharp image at 1 sample.");
+				property(tr("Global Illumination"), tr("Bounced light. The biggest source of both realism and noise:\nturning it off gives a sharp image at 1 sample."));
 				changed |= ImGui::Checkbox("##GI", &m_Raytracer.enable_indirect);
-				property("Soft Shadows", "Penumbras from the light's size. Off = hard, crisp, noise-free shadows.");
+				property(tr("Soft Shadows"), tr("Penumbras from the light's size. Off = hard, crisp, noise-free shadows."));
 				changed |= ImGui::Checkbox("##SoftShadows", &m_Raytracer.enable_soft_shadows);
-				property("Reflections", "Specular bounces on opaque surfaces (mirrors).\nMirror reflections are deterministic: sharp, no noise.");
+				property(tr("Reflections"), tr("Specular bounces on opaque surfaces (mirrors).\nMirror reflections are deterministic: sharp, no noise."));
 				changed |= ImGui::Checkbox("##Reflections", &m_Raytracer.enable_reflections);
-				property("Refraction", "See-through glass. Off = glass renders as a solid matte object.");
+				property(tr("Refraction"), tr("See-through glass. Off = glass renders as a solid matte object."));
 				changed |= ImGui::Checkbox("##Refraction", &m_Raytracer.enable_refraction);
 				if (changed) m_Raytracer.reset_accumulation();
 				end_properties();
@@ -2561,53 +2593,53 @@ namespace editor {
 
 			// Whether the current combination converges at once.
 			const bool noise_free = !m_Raytracer.enable_indirect && !m_Raytracer.enable_soft_shadows && m_Raytracer.aperture <= 0.0f;
-			if (noise_free) ImGui::TextColored(col::success, ICON_FA_CIRCLE_CHECK "  Noise-free: sharp at 1 sample");
-			else ImGui::TextColored(col::text_faint, ICON_FA_CIRCLE_INFO "  Needs accumulation to clean up");
+			if (noise_free) ImGui::TextColored(col::success, "%s", tr(ICON_FA_CIRCLE_CHECK, "Noise-free: sharp at 1 sample"));
+			else ImGui::TextColored(col::text_faint, "%s", tr(ICON_FA_CIRCLE_INFO, "Needs accumulation to clean up"));
 			ImGui::Spacing();
 		}
 
 		// --- Techniques: how the image is estimated (the lab's toggles), and the split screen ---
-		if (section_header("##Techniques", ICON_FA_FLASK, "Techniques")) {
+		if (section_header("##Techniques", ICON_FA_FLASK, tr("Techniques"))) {
 			using Compare = raytrail::systems::RaytracerSystem::Compare;
 			auto& t = m_Raytracer.techniques;
 			const auto techniques_before = t;
 			const Compare compare_before = m_Raytracer.compare;
 			if (begin_properties("##TechniqueProps")) {
 				bool changed = false;
-				property("Next Event Estimation", "At each surface, a shadow ray toward every light: its direct light at once.\n"
+				property(tr("Next Event Estimation"), tr("At each surface, a shadow ray toward every light: its direct light at once.\n"
 					"Off: the light comes only from what the bounce rays happen to hit, the emitters and the sky;\n"
-					"point and directional lights, which no ray can hit, light nothing.");
+					"point and directional lights, which no ray can hit, light nothing."));
 				changed |= ImGui::Checkbox("##NEE", &t.nee);
-				property("Diffuse Bounces", "How a diffuse bounce picks its direction. By the cosine: more rays where the\n"
-					"surface takes more light (importance sampling). Uniform: every direction alike,\nthe same image, noisier.");
+				property(tr("Diffuse Bounces"), tr("How a diffuse bounce picks its direction. By the cosine: more rays where the\n"
+					"surface takes more light (importance sampling). Uniform: every direction alike,\nthe same image, noisier."));
 				int sampling = t.cosine ? 0 : 1;
-				const char* samplings[] = { "By the cosine", "Uniform" };
+				const char* samplings[] = { tr("By the cosine"), tr("Uniform") };
 				if (ImGui::Combo("##DiffuseSampling", &sampling, samplings, IM_ARRAYSIZE(samplings))) {
 					t.cosine = sampling == 0;
 					changed = true;
 				}
-				property("Russian Roulette", "From the fourth hit on, stops weak paths at random and weighs the survivors up:\n"
-					"the same image, faster. Off: every path runs to Max Bounces. Only with Global Illumination on.");
+				property(tr("Russian Roulette"), tr("From the fourth hit on, stops weak paths at random and weighs the survivors up:\n"
+					"the same image, faster. Off: every path runs to Max Bounces. Only with Global Illumination on."));
 				changed |= ImGui::Checkbox("##Roulette", &t.roulette);
-				property("MIS", "Multiple importance sampling. An emitter's light can be found two ways: by the shadow ray aimed at it,\nand by a "
+				property(tr("MIS"), tr("Multiple importance sampling. An emitter's light can be found two ways: by the shadow ray aimed at it,\nand by a "
 					"bounce that happens to hit it. Each counts a share of it, by how likely its way was to find that\n"
 					"direction (Veach's power heuristic): the shadow ray takes small emitters and matte surfaces, the\n"
 					"bounce sharp reflections. Off: a lobe sharper than roughness 0.2 leaves emitters to the bounce, any\n"
 					"other to the shadow ray, so glossy reflections of large emitters are noisier.\n"
-					"With Next Event Estimation, Soft Shadows and Global Illumination on.");
+					"With Next Event Estimation, Soft Shadows and Global Illumination on."));
 				ImGui::BeginDisabled(!t.nee);
 				changed |= ImGui::Checkbox("##MIS", &t.mis);
 				ImGui::EndDisabled();
-				property("BVH", "The bounding volume hierarchy: boxes inside boxes around the shapes, so a ray tests\n"
+				property(tr("BVH"), tr("The bounding volume hierarchy: boxes inside boxes around the shapes, so a ray tests\n"
 					"only the shapes in the boxes it crosses (Walk the BVH, in the Path Inspector, shows how).\n"
 					"Off: every ray tests every shape, the same image, as slow as the shapes are many.\n"
-					"A model keeps its own BVH of triangles: without it, the GPU would take seconds a frame.");
+					"A model keeps its own BVH of triangles: without it, the GPU would take seconds a frame."));
 				changed |= ImGui::Checkbox("##BVH", &t.bvh);
-				property("Compare", "Splits the view: from the line on (drag it in the view), the image renders\n"
-					"with this technique the other way. The Path Inspector traces with its pixel's side.");
+				property(tr("Compare"), tr("Splits the view: from the line on (drag it in the view), the image renders\n"
+					"with this technique the other way. The Path Inspector traces with its pixel's side."));
 				int compare = static_cast<int>(m_Raytracer.compare);
-				const char* compares[] = { "Off", "Next event estimation", "Diffuse bounces", "Russian roulette",
-					"Multiple importance sampling", "BVH" };
+				const char* compares[] = { tr("Off"), tr("Next event estimation"), tr("Diffuse bounces"), tr("Russian roulette"),
+					tr("Multiple importance sampling"), "BVH" };
 				if (ImGui::Combo("##Compare", &compare, compares, IM_ARRAYSIZE(compares))) {
 					m_Raytracer.compare = static_cast<Compare>(compare);
 					changed = true;
@@ -2624,32 +2656,32 @@ namespace editor {
 				end_properties();
 			}
 			// What to look for.
-			const char* about = "How the image is estimated, not what it shows: each way converges to the same image, with "
-				"another noise or speed. Compare splits the view to see a technique both ways at once.";
+			const char* about = tr("How the image is estimated, not what it shows: each way converges to the same image, with "
+				"another noise or speed. Compare splits the view to see a technique both ways at once.");
 			switch (m_Raytracer.compare) {
 			case Compare::Nee:
-				about = "Without next event estimation, the point and directional lights light nothing: no ray can hit them. "
+				about = tr("Without next event estimation, the point and directional lights light nothing: no ray can hit them. "
 					"The emitters and the sky still light the scene, but only when a bounce happens to find them: the same "
-					"light, far noisier.";
+					"light, far noisier.");
 				break;
 			case Compare::Cosine:
-				about = "Uniform bounces send as many rays to grazing angles, where a surface takes little light, as toward "
-					"its normal: the same image, noisier, most on matte surfaces.";
+				about = tr("Uniform bounces send as many rays to grazing angles, where a surface takes little light, as toward "
+					"its normal: the same image, noisier, most on matte surfaces.");
 				break;
 			case Compare::Roulette:
-				about = "Without the roulette every path runs to Max Bounces: the same image, a little less noisy per sample, "
-					"but slower. View > Bounces shows how long the paths are on each side.";
+				about = tr("Without the roulette every path runs to Max Bounces: the same image, a little less noisy per sample, "
+					"but slower. View > Bounces shows how long the paths are on each side.");
 				break;
 			case Compare::Mis:
-				about = "Without multiple importance sampling, a glossy surface reflects an emitter through shadow rays aimed "
+				about = tr("Without multiple importance sampling, a glossy surface reflects an emitter through shadow rays aimed "
 					"all over it, few of which fall in its narrow lobe: the same image, with bright specks in those reflections, "
-					"the more the larger the emitter. With it, the bounces take those reflections, and the shadow rays the rest.";
+					"the more the larger the emitter. With it, the bounces take those reflections, and the shadow rays the rest.");
 				break;
 			case Compare::Bvh:
-				about = "Without the BVH every ray tests every shape, and both sides show the very same image: the BVH changes "
+				about = tr("Without the BVH every ray tests every shape, and both sides show the very same image: the BVH changes "
 					"what a ray costs, never what it finds. View > BVH Cost shows the work, the same count everywhere on the side "
 					"without it. With a dozen shapes testing them all can even be faster than walking the tree; with hundreds, "
-					"the BVH is many times faster.";
+					"the BVH is many times faster.");
 				break;
 			default:
 				break;
@@ -2661,23 +2693,23 @@ namespace editor {
 		}
 
 		// --- Environment (sky + ambient) ---
-		if (section_header("##Environment", ICON_FA_CLOUD_SUN, "Environment")) {
+		if (section_header("##Environment", ICON_FA_CLOUD_SUN, tr("Environment"))) {
 			if (begin_properties("##EnvironmentProps")) {
 				// Ambient fill: the occlusion-free brightness floor. 0 = true black
 				// where no direct or indirect light reaches.
-				property("Ambient Fill", "Brightness floor where no light reaches. 0 = true black.");
+				property(tr("Ambient Fill"), tr("Brightness floor where no light reaches. 0 = true black."));
 				if (ImGui::SliderFloat("##AmbientFill", &m_Raytracer.ambient_strength, 0.0f, 1.0f, "%.3f")) m_Raytracer.reset_accumulation();
 				// Sky gradient: also the background for rays that escape the scene.
-				property("Sky Horizon");
+				property(tr("Sky Horizon"));
 				if (ImGui::ColorEdit3("##SkyHorizon", &m_Raytracer.sky_horizon_color.x)) m_Raytracer.reset_accumulation();
-				property("Sky Zenith");
+				property(tr("Sky Zenith"));
 				if (ImGui::ColorEdit3("##SkyZenith", &m_Raytracer.sky_zenith_color.x)) m_Raytracer.reset_accumulation();
-				property("Sky Intensity", "Sky brightness; it also lights the scene. 0 = black background.");
+				property(tr("Sky Intensity"), tr("Sky brightness; it also lights the scene. 0 = black background."));
 				if (ImGui::SliderFloat("##SkyIntensity", &m_Raytracer.sky_intensity, 0.0f, 2.0f, "%.2f")) m_Raytracer.reset_accumulation();
 				end_properties();
 			}
 			// One-click escape hatch from a black-screen / over-tweaked state.
-			if (button(ICON_FA_ROTATE_LEFT "  Reset Environment", Kind::Ghost)) {
+			if (button(tr(ICON_FA_ROTATE_LEFT, "Reset Environment"), Kind::Ghost)) {
 				m_Raytracer.reset_environment();
 				m_Raytracer.reset_accumulation();
 			}
@@ -2685,17 +2717,17 @@ namespace editor {
 		}
 
 		// --- Camera & lens ---
-		if (section_header("##CameraLens", ICON_FA_CAMERA, "Camera & Lens")) {
+		if (section_header("##CameraLens", ICON_FA_CAMERA, tr("Camera & Lens"))) {
 			if (begin_properties("##CameraLensProps")) {
-				property("Exposure", "Overall brightness before the tone curve.");
+				property(tr("Exposure"), tr("Overall brightness before the tone curve."));
 				if (ImGui::SliderFloat("##Exposure", &m_Raytracer.exposure, 0.0f, 3.0f, "%.2f")) m_Raytracer.reset_accumulation();
-				property("Aperture", "Depth of field: 0 = pinhole (all sharp); larger = more blur.\nClick an object in the viewport to focus on it.");
+				property(tr("Aperture"), tr("Depth of field: 0 = pinhole (all sharp); larger = more blur.\nClick an object in the viewport to focus on it."));
 				if (ImGui::SliderFloat("##Aperture", &m_Raytracer.aperture, 0.0f, 0.5f, "%.3f")) m_Raytracer.reset_accumulation();
-				property("Focus Distance");
+				property(tr("Focus Distance"));
 				if (ImGui::SliderFloat("##FocusDistance", &m_Raytracer.focus_distance, 0.1f, 100.0f, "%.2f")) m_Raytracer.reset_accumulation();
 				// Firefly clamp: lower to suppress bright specks; raise above the
 				// brightest emitter so it doesn't dim the lights. 0 turns it off.
-				property("Firefly Clamp", "Caps very bright samples (fireflies). Keep it above your brightest\nemitter so lights aren't dimmed; 0 turns it off.");
+				property(tr("Firefly Clamp"), tr("Caps very bright samples (fireflies). Keep it above your brightest\nemitter so lights aren't dimmed; 0 turns it off."));
 				if (ImGui::SliderFloat("##FireflyClamp", &m_Raytracer.firefly_clamp, 0.0f, 50.0f, "%.1f")) m_Raytracer.reset_accumulation();
 				end_properties();
 			}
@@ -2703,7 +2735,7 @@ namespace editor {
 		}
 
 		ImGui::Spacing();
-		if (button(ICON_FA_IMAGE "  Export Image...", Kind::Primary, ImVec2(-FLT_MIN, ImGui::GetFrameHeight() + 6.0f))) {
+		if (button(tr(ICON_FA_IMAGE, "Export Image..."), Kind::Primary, ImVec2(-FLT_MIN, ImGui::GetFrameHeight() + 6.0f))) {
 			m_ShowExportModal = true;
 		}
 
@@ -2724,7 +2756,7 @@ namespace editor {
 			ImGui::SetNextWindowPos({ vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + 48.0f }, ImGuiCond_Always, { 0.5f, 0.0f });
 			ImGui::SetNextWindowBgAlpha(0.65f);
 			if (ImGui::Begin("##FlySpeedToast", nullptr, overlay_flags)) {
-				ImGui::Text("Fly Speed: %.1f", m_EditorCamera.move_speed);
+				ImGui::Text(tr("Fly Speed: %.1f"), m_EditorCamera.move_speed);
 			}
 			ImGui::End();
 		}
@@ -2734,16 +2766,16 @@ namespace editor {
 			ImGui::SetNextWindowPos({ vp->WorkPos.x + vp->WorkSize.x - 12.0f, vp->WorkPos.y + 48.0f }, ImGuiCond_Always, { 1.0f, 0.0f });
 			ImGui::SetNextWindowBgAlpha(0.55f);
 			if (ImGui::Begin("##StatsOverlay", nullptr, overlay_flags)) {
-				ImGui::Text("FPS: %d (%.2f ms)", GetFPS(), GetFrameTime() * 1000.0f);
+				ImGui::Text(tr("FPS: %d (%.2f ms)"), GetFPS(), GetFrameTime() * 1000.0f);
 				int entity_count = 0;
 				for (auto e : raytrail::get_registry().view<raytrail::components::TransformComponent>()) { (void)e; ++entity_count; }
-				ImGui::Text("Entities: %d", entity_count);
+				ImGui::Text(tr("Entities: %d"), entity_count);
 				if (m_SceneState == SceneState::Render) {
 					ImGui::Separator();
-					ImGui::Text("Raytracer: %dx%d (%s)",
+					ImGui::Text(tr("Raytracer: %dx%d (%s)"),
 						m_Raytracer.get_width(), m_Raytracer.get_height(),
 						m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU");
-					ImGui::Text("Samples: %d / %d", m_Raytracer.get_sample_count(), m_Raytracer.preview_samples);
+					ImGui::Text(tr("Samples: %d / %d"), m_Raytracer.get_sample_count(), m_Raytracer.preview_samples);
 				}
 			}
 			ImGui::End();
@@ -2761,12 +2793,12 @@ namespace editor {
 		// Scene-name prompt shared by New Scene and Save As: the field has focus
 		// when the dialog opens, Enter confirms and Escape cancels.
 		auto scene_name_field = [&](const char* id) {
-			dim_text("Scene name");
+			dim_text(tr("Scene name"));
 			if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
 			ImGui::SetNextItemWidth(300.0f * s);
 			const bool entered = ImGui::InputText(id, m_NewSceneInput, sizeof(m_NewSceneInput), ImGuiInputTextFlags_EnterReturnsTrue);
 			ImGui::PushFont(nullptr, kFontSizeSmall);
-			ImGui::TextColored(col::text_faint, "Saved in assets/scenes/");
+			ImGui::TextColored(col::text_faint, "%s", tr("Saved in assets/scenes/"));
 			ImGui::PopFont();
 			ImGui::Spacing();
 			return entered && m_NewSceneInput[0] != '\0';
@@ -2775,10 +2807,10 @@ namespace editor {
 		// ==========================================
 		// CREATE NEW SCENE MODAL
 		// ==========================================
-		if (m_ShowNewSceneModal) ImGui::OpenPopup("New Scene");
-		if (ImGui::BeginPopupModal("New Scene", &m_ShowNewSceneModal, ImGuiWindowFlags_AlwaysAutoResize)) {
+		if (m_ShowNewSceneModal) ImGui::OpenPopup(window_title("New Scene"));
+		if (ImGui::BeginPopupModal(window_title("New Scene"), &m_ShowNewSceneModal, ImGuiWindowFlags_AlwaysAutoResize)) {
 			const bool entered = scene_name_field("##SceneName");
-			if (button("Create", Kind::Primary, button_size) || entered) {
+			if (button(tr("Create"), Kind::Primary, button_size) || entered) {
 				std::string filename = std::string(m_NewSceneInput);
 				if (filename.find(".json") == std::string::npos) filename += ".json";
 				m_CurrentScenePath = "game://scenes/" + filename;
@@ -2788,7 +2820,7 @@ namespace editor {
 				ImGui::CloseCurrentPopup();
 			}
 			ImGui::SameLine();
-			if (button("Cancel", Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+			if (button(tr("Cancel"), Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
 				m_ShowNewSceneModal = false;
 				ImGui::CloseCurrentPopup();
 			}
@@ -2798,10 +2830,10 @@ namespace editor {
 		// ==========================================
 		// SAVE SCENE AS MODAL
 		// ==========================================
-		if (m_ShowSaveAsModal) ImGui::OpenPopup("Save Scene As");
-		if (ImGui::BeginPopupModal("Save Scene As", &m_ShowSaveAsModal, ImGuiWindowFlags_AlwaysAutoResize)) {
+		if (m_ShowSaveAsModal) ImGui::OpenPopup(window_title("Save Scene As"));
+		if (ImGui::BeginPopupModal(window_title("Save Scene As"), &m_ShowSaveAsModal, ImGuiWindowFlags_AlwaysAutoResize)) {
 			const bool entered = scene_name_field("##SaveAsName");
-			if (button(ICON_FA_FLOPPY_DISK "  Save", Kind::Primary, button_size) || entered) {
+			if (button(tr(ICON_FA_FLOPPY_DISK, "Save"), Kind::Primary, button_size) || entered) {
 				std::string filename = std::string(m_NewSceneInput);
 				if (filename.find(".json") == std::string::npos) filename += ".json";
 				const std::string previous_path = m_CurrentScenePath;
@@ -2822,7 +2854,7 @@ namespace editor {
 				else m_PendingAction = PendingAction::None;
 			}
 			ImGui::SameLine();
-			if (button("Cancel", Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+			if (button(tr("Cancel"), Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
 				// Cancelling Save As also cancels any action that was waiting on it.
 				m_PendingAction = PendingAction::None;
 				m_ShowSaveAsModal = false;
@@ -2834,33 +2866,33 @@ namespace editor {
 		// ==========================================
 		// EXPORT GAME MODAL
 		// ==========================================
-		if (m_ShowExportGameModal) ImGui::OpenPopup("Export Game");
+		if (m_ShowExportGameModal) ImGui::OpenPopup(window_title("Export Game"));
 		// Fixed width (the property grid needs one), height fits the content.
 		ImGui::SetNextWindowSize(ImVec2(500.0f * s, 0.0f));
-		if (ImGui::BeginPopupModal("Export Game", &m_ShowExportGameModal, ImGuiWindowFlags_NoResize)) {
+		if (ImGui::BeginPopupModal(window_title("Export Game"), &m_ShowExportGameModal, ImGuiWindowFlags_NoResize)) {
 			ImGui::PushTextWrapPos(0.0f);
-			dim_text("Packages the prebuilt game runtime together with this project's assets "
-				"into a standalone folder. No compilation involved.");
+			dim_text(tr("Packages the prebuilt game runtime together with this project's assets "
+				"into a standalone folder. No compilation involved."));
 			ImGui::PopTextWrapPos();
 			ImGui::Spacing();
 
 			if (begin_properties("##ExportGameProps")) {
-				property("Game Name");
+				property(tr("Game Name"));
 				ImGui::InputText("##GameName", m_ExportGameName, sizeof(m_ExportGameName));
 
-				property("Output Folder");
+				property(tr("Output Folder"));
 				const float browse_w = ImGui::GetFrameHeight();
 				ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - browse_w - ImGui::GetStyle().ItemSpacing.x);
 				ImGui::InputText("##OutputFolder", m_ExportGameDir, sizeof(m_ExportGameDir));
 				ImGui::SameLine();
 				if (button(ICON_FA_FOLDER_OPEN "##BrowseExport", Kind::Secondary, ImVec2(browse_w, browse_w))) {
-					std::string picked = editor::utils::select_folder_dialog("Choose the export folder", m_ExportGameDir);
+					std::string picked = editor::utils::select_folder_dialog(tr("Choose the export folder"), m_ExportGameDir);
 					if (!picked.empty()) snprintf(m_ExportGameDir, sizeof(m_ExportGameDir), "%s", picked.c_str());
 				}
-				tooltip("Browse...");
+				tooltip(tr("Browse..."));
 
 				// Which scene the game boots into.
-				property("Main Scene", "The scene the game opens with.");
+				property(tr("Main Scene"), tr("The scene the game opens with."));
 				if (ImGui::BeginCombo("##MainScene", m_ExportGameScene.c_str())) {
 					std::filesystem::path scenes_dir = m_ProjectPath / "assets" / "scenes";
 					if (std::filesystem::exists(scenes_dir)) {
@@ -2876,7 +2908,7 @@ namespace editor {
 					ImGui::EndCombo();
 				}
 
-				property("Window Size");
+				property(tr("Window Size"));
 				const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 				ImGui::SetNextItemWidth(half);
 				ImGui::InputInt("##WindowWidth", &m_ExportGameW, 0);
@@ -2884,19 +2916,19 @@ namespace editor {
 				ImGui::SetNextItemWidth(half);
 				ImGui::InputInt("##WindowHeight", &m_ExportGameH, 0);
 
-				property("VSync");
+				property(tr("VSync"));
 				ImGui::Checkbox("##VSync", &m_ExportGameVsync);
 
-				property("Path-Traced", "The game renders through the real-time path tracer instead of the\n"
+				property(tr("Path-Traced"), tr("The game renders through the real-time path tracer instead of the\n"
 					"rasterizer: meant for retro, pixelated games (the low internal resolution\n"
 					"buys the samples). Needs a GPU with compute shaders (OpenGL 4.3);\n"
 					"falls back to the (slow) CPU tracer without one.\n\n"
 					"Resolution scale, samples/frame, bounces, sky and exposure are\n"
-					"captured from the current Raytracer Settings at export time.");
+					"captured from the current Raytracer Settings at export time."));
 				ImGui::Checkbox("##Raytraced", &m_ExportGameRaytraced);
 				if (m_ExportGameRaytraced) {
 					ImGui::SameLine();
-					ImGui::TextColored(col::text_faint, "%d x %d internal, %d samples/frame, %d bounces",
+					ImGui::TextColored(col::text_faint, tr("%d x %d internal, %d samples/frame, %d bounces"),
 						std::max(1, (int)(m_ExportGameW * m_Raytracer.resolution_scale)),
 						std::max(1, (int)(m_ExportGameH * m_Raytracer.resolution_scale)),
 						m_Raytracer.play_samples_per_frame, m_Raytracer.max_bounces);
@@ -2907,13 +2939,13 @@ namespace editor {
 			ImGui::Spacing();
 			ImGui::Separator();
 			ImGui::Spacing();
-			if (button(ICON_FA_FILE_EXPORT "  Export", Kind::Primary, button_size)) {
+			if (button(tr(ICON_FA_FILE_EXPORT, "Export"), Kind::Primary, button_size)) {
 				export_game();
 				m_ShowExportGameModal = false;
 				ImGui::CloseCurrentPopup();
 			}
 			ImGui::SameLine();
-			if (button("Cancel", Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+			if (button(tr("Cancel"), Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
 				m_ShowExportGameModal = false;
 				ImGui::CloseCurrentPopup();
 			}
@@ -2923,11 +2955,11 @@ namespace editor {
 		// ==========================================
 		// ABOUT MODAL + CONTROLS WINDOW (Help menu)
 		// ==========================================
-		if (m_ShowAboutModal) ImGui::OpenPopup("About Raytrail");
-		if (ImGui::BeginPopupModal("About Raytrail", &m_ShowAboutModal, ImGuiWindowFlags_AlwaysAutoResize)) {
+		if (m_ShowAboutModal) ImGui::OpenPopup(window_title("About Raytrail"));
+		if (ImGui::BeginPopupModal(window_title("About Raytrail"), &m_ShowAboutModal, ImGuiWindowFlags_AlwaysAutoResize)) {
 			ui::about_contents();
 			ImGui::Spacing();
-			if (button("Close", Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+			if (button(tr("Close"), Kind::Secondary, button_size) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
 				m_ShowAboutModal = false;
 				ImGui::CloseCurrentPopup();
 			}
@@ -2936,32 +2968,32 @@ namespace editor {
 
 		if (m_ShowControlsWindow) {
 			ImGui::SetNextWindowSize(ImVec2(460, 0), ImGuiCond_FirstUseEver);
-			if (ImGui::Begin("Controls", &m_ShowControlsWindow, ImGuiWindowFlags_AlwaysAutoResize)) {
+			if (ImGui::Begin(window_title("Controls"), &m_ShowControlsWindow, ImGuiWindowFlags_AlwaysAutoResize)) {
 				if (ImGui::BeginTable("##controls", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
 					auto row = [](const char* action, const char* input) {
 						ImGui::TableNextRow();
 						ImGui::TableNextColumn(); ImGui::TextUnformatted(action);
 						ImGui::TableNextColumn(); ImGui::TextDisabled("%s", input);
 						};
-					row("Fly camera", "Hold RMB + WASD, Q/E up/down");
-					row("Camera sprint / precision", "Shift / Ctrl while flying");
-					row("Tune fly speed", "Scroll while flying");
-					row("Orbit camera", "RMB + Alt");
-					row("Focus selected", "F");
-					row("Trail View camera", "The same, over the Trail View; F frames it");
-					row("Gizmo: none/move/rotate/scale", "Q / W / R / S  (Ctrl = snap)");
-					row("Select object", "Left-click in viewport");
-					row("Add to / remove from selection", "Ctrl+click (viewport or hierarchy)");
-					row("Select a range / everything", "Shift+click in hierarchy / Ctrl+A");
-					row("Rename entity", "F2 or double-click in hierarchy");
-					row("Duplicate / delete", "Ctrl+D / Del (all selected)");
-					row("Copy / paste a component", "Its ... button, or right-click its header");
-					row("Undo / redo", "Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z");
-					row("Save / Save As / new scene", "Ctrl+S / Ctrl+Shift+S / Ctrl+N");
-					row("Play / stop", "Ctrl+P or the toolbar");
-					row("Fine-tune drag fields", "Hold Alt (10x finer), Ctrl+click to type");
-					row("Timeline zoom", "Ctrl+scroll over the timeline");
-					row("DoF focus (Render mode)", "Click an object in the viewport");
+					row(tr("Fly camera"), tr("Hold RMB + WASD, Q/E up/down"));
+					row(tr("Camera sprint / precision"), tr("Shift / Ctrl while flying"));
+					row(tr("Tune fly speed"), tr("Scroll while flying"));
+					row(tr("Orbit camera"), tr("RMB + Alt"));
+					row(tr("Focus selected"), tr("F"));
+					row(tr("Trail View camera"), tr("The same, over the Trail View; F frames it"));
+					row(tr("Gizmo: none/move/rotate/scale"), tr("Q / W / R / S  (Ctrl = snap)"));
+					row(tr("Select object"), tr("Left-click in viewport"));
+					row(tr("Add to / remove from selection"), tr("Ctrl+click (viewport or hierarchy)"));
+					row(tr("Select a range / everything"), tr("Shift+click in hierarchy / Ctrl+A"));
+					row(tr("Rename entity"), tr("F2 or double-click in hierarchy"));
+					row(tr("Duplicate / delete"), tr("Ctrl+D / Del (all selected)"));
+					row(tr("Copy / paste a component"), tr("Its ... button, or right-click its header"));
+					row(tr("Undo / redo"), tr("Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z"));
+					row(tr("Save / Save As / new scene"), tr("Ctrl+S / Ctrl+Shift+S / Ctrl+N"));
+					row(tr("Play / stop"), tr("Ctrl+P or the toolbar"));
+					row(tr("Fine-tune drag fields"), tr("Hold Alt (10x finer), Ctrl+click to type"));
+					row(tr("Timeline zoom"), tr("Ctrl+scroll over the timeline"));
+					row(tr("DoF focus (Render mode)"), tr("Click an object in the viewport"));
 					ImGui::EndTable();
 				}
 			}
@@ -2971,18 +3003,18 @@ namespace editor {
 		// ==========================================
 		// UNSAVED CHANGES GUARD (Exit / New Scene / Open Scene)
 		// ==========================================
-		if (m_ShowUnsavedModal) ImGui::OpenPopup("Unsaved Changes");
-		if (ImGui::BeginPopupModal("Unsaved Changes", &m_ShowUnsavedModal, ImGuiWindowFlags_AlwaysAutoResize)) {
-			std::string scene = m_CurrentScenePath.empty() ? "the scene" : m_CurrentScenePath;
+		if (m_ShowUnsavedModal) ImGui::OpenPopup(window_title("Unsaved Changes"));
+		if (ImGui::BeginPopupModal(window_title("Unsaved Changes"), &m_ShowUnsavedModal, ImGuiWindowFlags_AlwaysAutoResize)) {
+			std::string scene = m_CurrentScenePath.empty() ? tr("the scene") : m_CurrentScenePath;
 			if (auto pos = scene.find_last_of('/'); pos != std::string::npos) scene = scene.substr(pos + 1);
 			ImGui::TextColored(col::warning, ICON_FA_TRIANGLE_EXCLAMATION);
 			ImGui::SameLine();
-			ImGui::Text("Save the changes to %s?", scene.c_str());
-			dim_text("If you don't, they're lost.");
+			ImGui::Text(tr("Save the changes to %s?"), scene.c_str());
+			dim_text(tr("If you don't, they're lost."));
 			ImGui::Spacing();
 
 			const ImVec2 bsize(110.0f * s, 0.0f);
-			if (button(ICON_FA_FLOPPY_DISK "  Save", Kind::Primary, bsize)) {
+			if (button(tr(ICON_FA_FLOPPY_DISK, "Save"), Kind::Primary, bsize)) {
 				bool saved = save_scene();
 				m_ShowUnsavedModal = false;
 				ImGui::CloseCurrentPopup();
@@ -2993,13 +3025,13 @@ namespace editor {
 				else if (!m_ShowSaveAsModal) m_PendingAction = PendingAction::None;
 			}
 			ImGui::SameLine();
-			if (button("Don't Save", Kind::Secondary, bsize)) {
+			if (button(tr("Don't Save"), Kind::Secondary, bsize)) {
 				m_ShowUnsavedModal = false;
 				ImGui::CloseCurrentPopup();
 				perform_pending_action();
 			}
 			ImGui::SameLine();
-			if (button("Cancel", Kind::Secondary, bsize) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+			if (button(tr("Cancel"), Kind::Secondary, bsize) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
 				m_PendingAction = PendingAction::None;
 				m_ShowUnsavedModal = false;
 				ImGui::CloseCurrentPopup();

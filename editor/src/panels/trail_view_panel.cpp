@@ -2,6 +2,7 @@
 #include "editor/panels/path_inspector_panel.hpp"
 #include "editor/ui/ui.hpp"
 
+#include "editor/ui/i18n.hpp"
 #include <raytrail/core/engine.hpp>
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/ecs/ecs.hpp>
@@ -308,7 +309,10 @@ namespace editor {
 
 		if (overlay_2d) {
 			if (!m_FontLoaded) {
-				m_Font = FileExists(kFontPath) ? LoadFontEx(kFontPath, 48, nullptr, 0) : GetFontDefault();
+				// ASCII and Latin-1 (accents, ñ, ¿, ¡): the labels in every language the editor has.
+				int codepoints[224];
+				for (int i = 0; i < 224; ++i) codepoints[i] = 32 + i;
+				m_Font = FileExists(kFontPath) ? LoadFontEx(kFontPath, 48, codepoints, 224) : GetFontDefault();
 				m_FontLoaded = true;
 			}
 			const Vector3 eye = cam_transform.world_position();
@@ -356,7 +360,7 @@ namespace editor {
 		ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x * 0.42f, vp->WorkSize.y * 0.5f), ImGuiCond_FirstUseEver);
 		ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.1f), ImGuiCond_FirstUseEver);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-		const bool visible = ImGui::Begin("Trail View", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+		const bool visible = ImGui::Begin(window_title("Trail View"), &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 		ImGui::PopStyleVar();
 		// For the editor: the right button pressed over the window flies this
 		// camera, and F frames it when it's under the mouse or selected.
@@ -437,14 +441,14 @@ namespace editor {
 			}
 		}
 		if (overlay.empty()) {
-			const char* hint = "Pick a pixel or a point in the Path Inspector to see its paths here.";
+			const char* hint = tr("Pick a pixel or a point in the Path Inspector to see its paths here.");
 			const ImVec2 ts = ImGui::CalcTextSize(hint);
 			dl->AddText(ImVec2(p0.x + (avail.x - ts.x) * 0.5f, p0.y + avail.y * 0.5f), ImGui::GetColorU32(ui::col::text_dim), hint);
 		}
 		const bool keyed = has_keys && m_OnKeys;
-		const char* help = keyed ? "On its keys (the timeline's Trail View track): move it to take the camera"
-			: m_Follow ? "Following the ray the playback is on: move it to take the camera back"
-			: "Drag: orbit   Right button + WASD, Q/E: fly   Middle-drag: pan   Wheel: zoom";
+		const char* help = keyed ? tr("On its keys (the timeline's Trail View track): move it to take the camera")
+			: m_Follow ? tr("Following the ray the playback is on: move it to take the camera back")
+			: tr("Drag: orbit   Right button + WASD, Q/E: fly   Middle-drag: pan   Wheel: zoom");
 		const ImVec2 help_size = ImGui::CalcTextSize(help);
 		const ImVec2 help_at(p0.x + 8.0f * s, p1.y - help_size.y - 8.0f * s);
 		dl->AddRectFilled(ImVec2(help_at.x - 4.0f * s, help_at.y - 2.0f * s), ImVec2(help_at.x + help_size.x + 4.0f * s, help_at.y + help_size.y + 2.0f * s),
@@ -461,25 +465,25 @@ namespace editor {
 			ImGui::GetColorU32(ui::col::alpha(ui::col::chrome, 0.8f)), 4.0f * s);
 		ImGui::SetCursorScreenPos(t0);
 		if (ui::icon_button(ICON_FA_EXPAND, false, b)) request_frame();
-		ui::tooltip("Frame the paths and the render camera, and frame new picks again (F)");
+		ui::tooltip(tr("Frame the paths and the render camera, and frame new picks again (F)"));
 		ImGui::SameLine(0.0f, gap);
 		if (ui::icon_button(ICON_FA_LOCATION_ARROW, m_Follow, b)) set_following(!m_Follow);
-		ui::tooltip(m_Follow ? "Stop following the ray"
-			: "Follow the ray: while a path plays back, the camera goes along with the ray on screen, bounce after bounce; "
-			"while a BVH walk plays, it closes in on the box the walk is in");
+		ui::tooltip(m_Follow ? tr("Stop following the ray")
+			: tr("Follow the ray: while a path plays back, the camera goes along with the ray on screen, bounce after bounce; "
+			"while a BVH walk plays, it closes in on the box the walk is in"));
 		ImGui::SameLine(0.0f, gap);
 		ImGui::BeginDisabled(!has_keys);
 		if (ui::icon_button(ICON_FA_KEY, keyed, b)) set_on_keys(!m_OnKeys);
 		ImGui::EndDisabled();
-		ui::tooltip(!has_keys ? "Its keys: key the Trail View track on the timeline to move this camera with the animation"
-			: keyed ? "On its keys: the timeline's Trail View track moves the camera (moving it by hand takes it off them)"
-			: "Put the camera back on its keys (the timeline's Trail View track)");
+		ui::tooltip(!has_keys ? tr("Its keys: key the Trail View track on the timeline to move this camera with the animation")
+			: keyed ? tr("On its keys: the timeline's Trail View track moves the camera (moving it by hand takes it off them)")
+			: tr("Put the camera back on its keys (the timeline's Trail View track)"));
 		ImGui::SameLine(0.0f, gap);
 		if (ui::icon_button(ICON_FA_GHOST, m_XRay, b)) m_XRay = !m_XRay;
-		ui::tooltip("X-ray: the paths faintly through the scene, where it hides them");
+		ui::tooltip(tr("X-ray: the paths faintly through the scene, where it hides them"));
 		ImGui::SameLine(0.0f, gap);
 		if (ui::icon_button(ICON_FA_CAMERA, m_ShowCamera, b)) m_ShowCamera = !m_ShowCamera;
-		ui::tooltip("The render camera: its eye, its pyramid and its image");
+		ui::tooltip(tr("The render camera: its eye, its pyramid and its image"));
 
 		ImGui::End();
 	}

@@ -1,0 +1,59 @@
+{
+	"title": "Vectores",
+	"summary": "Un desplazamiento de un punto a otro: cuánto en horizontal y cuánto hacia arriba, empiece donde empiece.",
+	"steps": [
+		{
+			"title": "De un punto a otro",
+			"text": [
+				"Un **vector** es un desplazamiento: tanto en horizontal y tanto hacia arriba. El desplazamiento que lleva el punto **A** hasta el punto **B** es el vector de A a B, y se dibuja como una flecha que va de uno a otro.",
+				"Sus números son lo que cambia cada coordenada al ir de uno a otro, las coordenadas de B menos las de A: $$\\mathbf{v} = \\mathbf{B} - \\mathbf{A} = (b_x - a_x,\\; b_y - a_y)$$",
+				"Los vectores se escriben en negrita, $\\mathbf{v}$, para distinguirlos de los números a secas, como $x$."
+			],
+			"try": [
+				"Arrastra **A** y **B**, y calcula $\\mathbf{v}$ antes de leerlo."
+			]
+		},
+		{
+			"title": "Sus componentes",
+			"text": [
+				"Los dos números de un vector son sus **componentes**: el cambio en $x$, que se escribe $\\Delta x$ (*delta x*), y el cambio en $y$, $\\Delta y$. Ir de A a B es lo mismo que avanzar $\\Delta x$ en horizontal y luego $\\Delta y$ hacia arriba: los dos tramos de la figura.",
+				"Una componente puede ser negativa, si el desplazamiento va hacia la izquierda o hacia abajo. También puede ser $0$: entonces el desplazamiento es solo vertical, o solo horizontal."
+			],
+			"try": [
+				"Haz que $\\Delta y$ sea cero: la flecha se queda tumbada.",
+				"Intercambia A y B: las dos componentes cambian de signo y la flecha se da la vuelta."
+			]
+		},
+		{
+			"title": "Un vector no está en ningún sitio",
+			"text": [
+				"Un vector dice cómo moverse, no desde dónde. Mueve A y B a la vez, lo mismo los dos, y el vector no cambia. Las flechas tenues son ese mismo vector otra vez, saliendo de otros puntos.",
+				"Esa es la diferencia entre un punto y un vector. Un punto es un lugar; un vector es un paso que se puede dar desde cualquier sitio."
+			],
+			"try": [
+				"Arrastra A una unidad a la derecha, y luego B una unidad a la derecha: $\\mathbf{v}$ sigue como estaba."
+			]
+		},
+		{
+			"title": "Puntos y vectores",
+			"text": [
+				"Haz que el vector empiece en el origen, y su punta caerá en el punto que tiene sus mismos números. Así que las coordenadas de un punto se pueden leer como el vector que va del origen hasta él: su **vector de posición**.",
+				"De aquí salen dos reglas que vale la pena recordar. Un punto más un vector es un punto, el lugar al que lo lleva el desplazamiento: $\\mathbf{A} + \\mathbf{v} = \\mathbf{B}$. Y un punto menos un punto es un vector, el desplazamiento entre ellos: $\\mathbf{B} - \\mathbf{A} = \\mathbf{v}$."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Piénsalo como un desplazamiento: cuánto en horizontal y luego cuánto hacia arriba. Vale cualquier A, siempre que B quede justo a ese desplazamiento de él."
+			],
+			"task": "Mueve **A** y **B** para que $\\mathbf{B} - \\mathbf{A} = ({x}, {y})$."
+		},
+		{
+			"title": "En tres dimensiones",
+			"text": [
+				"En 3D un vector tiene una tercera componente, el cambio en $z$, y todo lo demás sigue igual: B menos A sigue siendo el desplazamiento de A a B, y sigue sin estar en ningún sitio.",
+				"Un path tracer está lleno de ellos. La dirección de un rayo, hacia dónde mira una superficie, hacia dónde queda una luz: cada uno es un vector de tres números, y todas las reglas de esta lección valen para ellos."
+			]
+		}
+	]
+}

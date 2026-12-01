@@ -3,6 +3,7 @@
 #include "editor/ui/ui.hpp"
 #include "editor/utils/file_dialogs.hpp"
 
+#include "editor/ui/i18n.hpp"
 #include <imgui.h>
 #include <imgui_internal.h> // RenderTextEllipsis (long project paths)
 #include <rlImGui.h>
@@ -102,15 +103,31 @@ namespace editor {
 		ImGui::SameLine(0.0f, 14.0f);
 		ImGui::BeginGroup();
 		ui::heading("Raytrail", ui::kFontSizeTitle);
-		ui::dim_text("A lab for learning how a path tracer makes an image.");
+		ui::dim_text(tr("A lab for learning how a path tracer makes an image."));
 		ImGui::EndGroup();
 
 		{
 			char version[32];
 			snprintf(version, sizeof(version), "v%s", RAYTRAIL_VERSION_STRING);
 			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+			const float right = ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x;
 			const float vw = ImGui::CalcTextSize(version).x;
-			ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - vw);
+			// The language, beside the version: where a first start begins. Each one in
+			// its own name, and "Language" in English too, for whoever can't read the one shown.
+			std::string current = "English";
+			for (const i18n::Language& l : i18n::languages())
+				if (l.code == i18n::language()) current = l.name;
+			const std::string label = std::string(ICON_FA_LANGUAGE "  ") + current + "##Language";
+			const float lw = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+			ImGui::SameLine(right - vw - lw - 10.0f * s);
+			if (ui::button(label.c_str(), ui::Kind::Ghost)) ImGui::OpenPopup("##LanguagePopup");
+			ui::tooltip(i18n::language() == "en" ? "Language" : fmt("%s (Language)", tr("Language")).c_str());
+			if (ImGui::BeginPopup("##LanguagePopup")) {
+				for (const i18n::Language& l : i18n::languages())
+					if (ImGui::MenuItem(l.name.c_str(), nullptr, l.code == i18n::language()) && on_language) on_language(l.code);
+				ImGui::EndPopup();
+			}
+			ImGui::SameLine(right - vw);
 			ImGui::TextColored(ui::col::text_faint, "%s", version);
 			ImGui::PopFont();
 		}
@@ -165,8 +182,8 @@ namespace editor {
 		const float line = ImGui::GetTextLineHeight();
 		const float h = pad + title_h + 4.0f * s + line + pad;
 		const struct { const char* icon; const char* title; const char* text; bool learn; } tabs[] = {
-			{ ICON_FA_GRADUATION_CAP, "Learn", "A course: how a path tracer makes an image, a step at a time.", true },
-			{ ICON_FA_CUBE, "Create", "Your own scenes: build them, light them, render and animate them.", false },
+			{ ICON_FA_GRADUATION_CAP, tr("Learn"), tr("A course: how a path tracer makes an image, a step at a time."), true },
+			{ ICON_FA_CUBE, tr("Create"), tr("Your own scenes: build them, light them, render and animate them."), false },
 		};
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		for (int i = 0; i < 2; ++i) {
@@ -209,55 +226,55 @@ namespace editor {
 		const ImGuiStyle& style = ImGui::GetStyle();
 		const float frame_h = ImGui::GetFrameHeight();
 		ImGui::AlignTextToFramePadding(); // same header height as the recents column
-		group_label("NEW PROJECT");
+		group_label(tr("NEW PROJECT"));
 
-		ui::dim_text("Name");
+		ui::dim_text(tr("Name"));
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		if (m_FocusName) ImGui::SetKeyboardFocusHere();
 		m_FocusName = false;
-		const bool entered = ImGui::InputTextWithHint("##Name", "MyGame", m_ProjectName, sizeof(m_ProjectName),
+		const bool entered = ImGui::InputTextWithHint("##Name", tr("MyGame"), m_ProjectName, sizeof(m_ProjectName),
 			ImGuiInputTextFlags_EnterReturnsTrue);
 
 		// Location: the full target path, with a link to change the folder.
 		ImGui::Spacing();
-		ui::dim_text("Location");
+		ui::dim_text(tr("Location"));
 		const std::string name = m_ProjectName;
 		const bool has_location = m_ProjectLocation[0] != '\0';
-		const char* change_label = has_location ? "Change..." : "Choose...";
+		const char* change_label = has_location ? tr("Change...") : tr("Choose...");
 		const float change_w = ImGui::CalcTextSize(change_label).x + style.FramePadding.x * 2.0f;
 		const float row_x = ImGui::GetCursorScreenPos().x;
 		const float row_w = ImGui::GetContentRegionAvail().x;
 		ImGui::AlignTextToFramePadding();
 		if (!has_location) {
-			ImGui::TextColored(ui::col::text_faint, "No folder chosen yet");
+			ImGui::TextColored(ui::col::text_faint, "%s", tr("No folder chosen yet"));
 		} else {
 			const std::string target = name.empty()
 				? std::string(m_ProjectLocation) : std::string(m_ProjectLocation) + "/" + name;
 			const std::string shown = elide_left(target, row_w - change_w - style.ItemSpacing.x);
 			ImGui::TextColored(ui::col::text_dim, "%s", shown.c_str());
-			ui::tooltip(("Creates " + target).c_str());
+			ui::tooltip(fmt(tr("Creates %s"), target.c_str()).c_str());
 		}
 		ImGui::SameLine();
 		ImGui::SetCursorScreenPos(ImVec2(row_x + row_w - change_w, ImGui::GetCursorScreenPos().y));
 		ImGui::PushStyleColor(ImGuiCol_Text, ui::col::accent_text);
 		if (ui::button(change_label, ui::Kind::Ghost)) pick_location();
 		ImGui::PopStyleColor();
-		ui::tooltip("The folder new projects are created in");
+		ui::tooltip(tr("The folder new projects are created in"));
 
 		ImGui::Dummy(ImVec2(0.0f, 10.0f));
-		const bool create = ui::button(ICON_FA_PLUS "  Create Project", ui::Kind::Primary, ImVec2(-FLT_MIN, frame_h + 12.0f));
+		const bool create = ui::button(tr(ICON_FA_PLUS, "Create Project"), ui::Kind::Primary, ImVec2(-FLT_MIN, frame_h + 12.0f));
 		if (create || entered) {
 			m_Error.clear();
 			if (name.empty()) {
-				m_Error = "Enter a project name.";
+				m_Error = tr("Enter a project name.");
 			} else if (name.find('/') != std::string::npos || name.find('\\') != std::string::npos) {
-				m_Error = "The project name can't contain slashes.";
+				m_Error = tr("The project name can't contain slashes.");
 			} else if (has_location || !pick_location().empty()) {
 				const std::string full_path = std::string(m_ProjectLocation) + "/" + name;
 				std::error_code ec;
 				std::filesystem::create_directories(full_path, ec);
 				if (ec || !std::filesystem::exists(full_path)) {
-					m_Error = "Could not create the project folder - check the path and permissions.";
+					m_Error = tr("Could not create the project folder - check the path and permissions.");
 				} else if (raytrail::fs::exists((std::filesystem::path(full_path) / "assets").string())) {
 					// A project already lives there: just open it.
 					if (on_project_open) on_project_open(full_path);
@@ -270,7 +287,7 @@ namespace editor {
 		ImGui::Spacing();
 		ImGui::PushFont(nullptr, ui::kFontSizeSmall);
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ui::col::text_faint, "New projects include a demo scene to play and render.");
+		ImGui::TextColored(ui::col::text_faint, "%s", tr("New projects include a demo scene to play and render."));
 		ImGui::PopTextWrapPos();
 		ImGui::PopFont();
 
@@ -285,7 +302,7 @@ namespace editor {
 	}
 
 	std::string ProjectHubPanel::pick_location() {
-		std::string dir = editor::utils::select_folder_dialog("Choose where to create the project", m_ProjectLocation);
+		std::string dir = editor::utils::select_folder_dialog(tr("Choose where to create the project"), m_ProjectLocation);
 		if (!dir.empty()) set_project_location(dir);
 		return dir;
 	}
@@ -299,13 +316,13 @@ namespace editor {
 
 	void ProjectHubPanel::open_existing_project() {
 		m_Error.clear();
-		std::string dir = editor::utils::select_folder_dialog("Open a project folder", m_ProjectLocation);
+		std::string dir = editor::utils::select_folder_dialog(tr("Open a project folder"), m_ProjectLocation);
 		if (dir.empty()) return;
 		std::replace(dir.begin(), dir.end(), '\\', '/');
 		if (raytrail::fs::exists((std::filesystem::path(dir) / "assets").string())) {
 			if (on_project_open) on_project_open(dir);
 		} else {
-			m_Error = "That folder doesn't look like a project (no assets/ inside).";
+			m_Error = tr("That folder doesn't look like a project (no assets/ inside).");
 		}
 	}
 
@@ -319,13 +336,13 @@ namespace editor {
 		const float row_x = ImGui::GetCursorScreenPos().x;
 		const float row_w = ImGui::GetContentRegionAvail().x;
 		ImGui::AlignTextToFramePadding();
-		group_label("RECENT PROJECTS");
-		const char* open_label = ICON_FA_FOLDER_OPEN "  Open...";
+		group_label(tr("RECENT PROJECTS"));
+		const char* open_label = tr(ICON_FA_FOLDER_OPEN, "Open...");
 		const float open_w = ImGui::CalcTextSize(open_label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
 		ImGui::SameLine();
 		ImGui::SetCursorScreenPos(ImVec2(row_x + row_w - open_w, ImGui::GetCursorScreenPos().y));
 		if (ui::button(open_label, ui::Kind::Secondary)) open_existing_project();
-		ui::tooltip("Open a project folder that isn't in the list");
+		ui::tooltip(tr("Open a project folder that isn't in the list"));
 		ImGui::Spacing();
 
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, ui::col::chrome);
@@ -335,7 +352,7 @@ namespace editor {
 		ImGui::PopStyleVar(2);
 
 		if (m_RecentProjects.empty()) {
-			ui::empty_state(ICON_FA_CLOCK, "No recent projects", "Projects you create or open show up here.");
+			ui::empty_state(ICON_FA_CLOCK, tr("No recent projects"), tr("Projects you create or open show up here."));
 		}
 
 		// Deferred until after the loop: both callbacks rewrite this list.
@@ -361,11 +378,11 @@ namespace editor {
 			const bool row_hovered = ImGui::IsItemHovered();
 
 			if (ImGui::BeginPopupContextItem("##RowMenu")) {
-				if (!missing && ImGui::MenuItem(ICON_FA_FOLDER_OPEN "  Open")) open_path = proj_path;
-				if (!missing && ImGui::MenuItem(ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE "  Show in Explorer")) {
+				if (!missing && ImGui::MenuItem(tr(ICON_FA_FOLDER_OPEN, "Open"))) open_path = proj_path;
+				if (!missing && ImGui::MenuItem(tr(ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE, "Show in Explorer"))) {
 					editor::utils::open_folder_dialog(proj_path);
 				}
-				if (ImGui::MenuItem(ICON_FA_XMARK "  Remove from List")) remove_path = proj_path;
+				if (ImGui::MenuItem(tr(ICON_FA_XMARK, "Remove from List"))) remove_path = proj_path;
 				ImGui::EndPopup();
 			}
 
@@ -381,7 +398,7 @@ namespace editor {
 				const ImVec2 xs = ImGui::CalcTextSize(ICON_FA_XMARK);
 				dl->AddText(ImVec2(bpos.x + (bsize - xs.x) * 0.5f, bpos.y + (bsize - xs.y) * 0.5f),
 					ImGui::GetColorU32(bh ? ui::col::text : ui::col::text_faint), ICON_FA_XMARK);
-				ui::tooltip("Remove from list (the folder stays on disk)");
+				ui::tooltip(tr("Remove from list (the folder stays on disk)"));
 				ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + row_h));
 				ImGui::Dummy(ImVec2(0.0f, 0.0f));
 			}
@@ -390,7 +407,7 @@ namespace editor {
 			if (clicked && !remove_clicked) {
 				if (missing) {
 					// Don't crash into a folder that's gone — report and forget it.
-					m_Error = "Project not found: " + proj_path + " (removed from the list)";
+					m_Error = fmt(tr("Project not found: %s (removed from the list)"), proj_path.c_str());
 					remove_path = proj_path;
 				} else {
 					open_path = proj_path;
@@ -413,10 +430,11 @@ namespace editor {
 			if (missing) {
 				const float nx = tx + ImGui::CalcTextSize(proj_name.c_str()).x + 8.0f;
 				ImGui::PushFont(nullptr, ui::kFontSizeSmall);
-				const ImVec2 ms = ImGui::CalcTextSize("Missing");
+				const char* missing_text = tr("Missing");
+				const ImVec2 ms = ImGui::CalcTextSize(missing_text);
 				const ImVec2 pm(nx, ty + (line - ms.y) * 0.5f - 1.0f);
 				dl->AddRectFilled(pm, ImVec2(pm.x + ms.x + 10.0f, pm.y + ms.y + 2.0f), ImGui::GetColorU32(ui::col::alpha(ui::col::warning, 0.18f)), 4.0f);
-				dl->AddText(ImVec2(pm.x + 5.0f, pm.y + 1.0f), ImGui::GetColorU32(ui::col::warning), "Missing");
+				dl->AddText(ImVec2(pm.x + 5.0f, pm.y + 1.0f), ImGui::GetColorU32(ui::col::warning), missing_text);
 				ImGui::PopFont();
 			}
 

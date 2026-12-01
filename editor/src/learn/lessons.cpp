@@ -370,6 +370,36 @@ namespace editor::lessons {
 			return step;
 		}
 
+		// A step's words in another language, over its own: only what has words, and
+		// only what the step has.
+		void translate_step(Step& step, const json& j) {
+			if (!j.is_object()) fail("it is not an object");
+			for (const auto& [key, value] : j.items()) {
+				if (key == "title") step.title = get_string(value, key);
+				else if (key == "text") step.text = get_paragraphs(value, key);
+				else if (key == "try") step.try_this = get_paragraphs(value, key);
+				else if (key == "task") {
+					if (step.task.empty()) fail("it has a \"task\", but the step has none to translate");
+					step.task = get_string(value, key);
+				}
+				else if (key == "image") {
+					if (!step.image) fail("it has an \"image\", but the step has none");
+					if (!value.is_object()) fail("\"image\" is not an object");
+					for (const auto& [k, v] : value.items()) {
+						if (k != "caption") fail("\"image\" has " + in_quotes(k) + ": only its \"caption\" has words");
+						step.image->caption = get_string(v, k);
+					}
+				}
+				else fail("unknown key " + in_quotes(key) + " (only words: \"title\", \"text\", \"try\", \"task\" and \"image\"'s \"caption\")");
+			}
+			if (step.title.empty()) fail("its \"title\" is empty");
+			if (step.text.empty()) fail("its \"text\" is empty");
+			for (const std::string& p : step.text) check_links(p);
+			for (const std::string& t : step.try_this) check_links(t);
+			check_links(step.task);
+			if (step.image) check_links(step.image->caption);
+		}
+
 	} // namespace
 
 	std::optional<Lesson> parse(const nlohmann::json& j, std::string& error) {
@@ -423,6 +453,70 @@ namespace editor::lessons {
 
 	bool Figure::shows(const char* part) const {
 		return std::find(show.begin(), show.end(), part) != show.end();
+	}
+
+	bool translate(Lesson& lesson, const nlohmann::json& j, std::string& error) {
+		Lesson out = lesson; // all of it, or none
+		try {
+			if (!j.is_object()) fail("the translation is not an object");
+			for (const auto& [key, value] : j.items()) {
+				if (key == "title") out.title = get_string(value, key);
+				else if (key == "summary") out.summary = get_string(value, key);
+				else if (key == "steps") {
+					if (!value.is_array()) fail("\"steps\" is not a list");
+					if (value.size() != out.steps.size())
+						fail("it has " + std::to_string(value.size()) + " steps, and the lesson " + std::to_string(out.steps.size()));
+					for (size_t i = 0; i < value.size(); ++i) {
+						try {
+							translate_step(out.steps[i], value[i]);
+						} catch (const ParseError& e) {
+							fail("step " + std::to_string(i + 1) + ", " + e.message);
+						}
+					}
+				}
+				else fail("unknown key " + in_quotes(key) + " (only words: \"title\", \"summary\" and the \"steps\"')");
+			}
+			if (out.title.empty()) fail("its \"title\" is empty");
+		} catch (const ParseError& e) {
+			error = e.message;
+			return false;
+		} catch (const nlohmann::json::exception& e) {
+			error = e.what();
+			return false;
+		}
+		lesson = std::move(out);
+		return true;
+	}
+
+	bool translate(Course& course, const nlohmann::json& j, std::string& error) {
+		std::vector<Part> parts = course.parts;
+		try {
+			if (!j.is_object()) fail("the translation is not an object");
+			for (const auto& [key, value] : j.items()) {
+				if (key != "parts") fail("unknown key " + in_quotes(key) + " (only the \"parts\"' words)");
+				if (!value.is_array()) fail("\"parts\" is not a list");
+				if (value.size() != parts.size())
+					fail("it has " + std::to_string(value.size()) + " parts, and the course " + std::to_string(parts.size()));
+				for (size_t i = 0; i < value.size(); ++i) {
+					try {
+						if (!value[i].is_object()) fail("it is not an object");
+						for (const auto& [k, v] : value[i].items()) {
+							if (k == "title") parts[i].title = get_string(v, k);
+							else if (k == "summary") parts[i].summary = get_string(v, k);
+							else fail("unknown key " + in_quotes(k) + " (only words: \"title\" and \"summary\")");
+						}
+						if (parts[i].title.empty()) fail("its \"title\" is empty");
+					} catch (const ParseError& e) {
+						fail("part " + std::to_string(i + 1) + ", " + e.message);
+					}
+				}
+			}
+		} catch (const ParseError& e) {
+			error = e.message;
+			return false;
+		}
+		course.parts = std::move(parts);
+		return true;
 	}
 
 	namespace {
@@ -502,7 +596,7 @@ namespace editor::lessons {
 
 	} // namespace
 
-	Course load_course(const std::filesystem::path& dir, std::vector<std::string>& errors) {
+	Course load_course(const std::filesystem::path& dir, std::vector<std::string>& errors, const std::string& language) {
 		namespace fs = std::filesystem;
 		Course course;
 		std::vector<std::string> listed;
@@ -547,6 +641,33 @@ namespace editor::lessons {
 		}
 		std::sort(unlisted.begin(), unlisted.end());
 		for (const std::string& name : unlisted) errors.push_back(name + ": it isn't in course.json, so it isn't in the course");
+
+		// Its words in another language, from the folder named for it: what has no
+		// translation there stays as it is.
+		if (!language.empty() && language != "en" && fs::is_directory(dir / language, ec)) {
+			const auto read = [&](const std::string& name, json& j) {
+				std::ifstream in(dir / language / name);
+				if (!in) return false;
+				try {
+					in >> j;
+					return true;
+				} catch (const json::exception& e) {
+					errors.push_back(language + "/" + name + ": not valid JSON (" + e.what() + ")");
+					return false;
+				}
+			};
+			json words;
+			std::string error;
+			if (read("course.json", words) && !translate(course, words, error)) errors.push_back(language + "/course.json: " + error);
+			for (Lesson& lesson : course.lessons)
+				if (read(lesson.file, words) && !translate(lesson, words, error)) errors.push_back(language + "/" + lesson.file + ": " + error);
+			for (const auto& entry : fs::directory_iterator(dir / language, ec)) {
+				const std::string name = entry.path().filename().string();
+				if (entry.path().extension() != ".json" || name == "course.json") continue;
+				if (std::find(listed.begin(), listed.end(), name) == listed.end())
+					errors.push_back(language + "/" + name + ": no lesson in the course has that name");
+			}
+		}
 		return course;
 	}
 

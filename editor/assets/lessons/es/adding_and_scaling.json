@@ -1,0 +1,61 @@
+{
+	"title": "Sumar y escalar vectores",
+	"summary": "Un desplazamiento tras otro, el mismo desplazamiento más largo o al revés, y el que hay entre otros dos.",
+	"steps": [
+		{
+			"title": "Un desplazamiento tras otro",
+			"text": [
+				"Desplázate según $\\mathbf{u}$ y luego según $\\mathbf{v}$: llegas a su **suma**, $\\mathbf{u} + \\mathbf{v}$. En la figura, $\\mathbf{v}$ se dibuja otra vez desde la punta de $\\mathbf{u}$, *uno a continuación del otro*, y la suma va del principio de uno al final del otro.",
+				"En números, cada componente se suma con la suya: $$\\mathbf{u} + \\mathbf{v} = (u_x + v_x,\\; u_y + v_y)$$"
+			],
+			"try": [
+				"Arrastra las puntas de $\\mathbf{u}$ y $\\mathbf{v}$, y compara los números de la suma con los suyos.",
+				"Haz que $\\mathbf{v}$ sea el desplazamiento que te devuelve al origen: ¿cuánto vale entonces la suma?"
+			]
+		},
+		{
+			"title": "En cualquier orden",
+			"text": [
+				"Desplázate primero según $\\mathbf{v}$ y luego según $\\mathbf{u}$, y acabas en el mismo sitio: $\\mathbf{u} + \\mathbf{v} = \\mathbf{v} + \\mathbf{u}$. Los dos recorridos son los lados de un **paralelogramo**, y la suma es la diagonal que lo cruza."
+			],
+			"try": [
+				"Haz que $\\mathbf{u}$ y $\\mathbf{v}$ apunten hacia el mismo lado: el paralelogramo se aplana, y la suma simplemente es más larga."
+			]
+		},
+		{
+			"title": "Escalar",
+			"text": [
+				"Multiplica un vector por un número $k$ y cada componente se multiplica por él: $$k\\,\\mathbf{u} = (k\\,u_x,\\; k\\,u_y)$$ La flecha se queda en su recta, y su longitud se multiplica por $k$.",
+				"Por encima de 1 se estira, entre 0 y 1 se encoge, en 0 desaparece, y por debajo de 0 se da la vuelta y apunta hacia el otro lado. Un número que se usa así se llama **escalar**: escala."
+			],
+			"try": [
+				"Arrastra $k$ por su deslizador, pasando por $0$ y más abajo.",
+				"Busca la $k$ que da la vuelta a $\\mathbf{u}$ y mantiene su longitud."
+			]
+		},
+		{
+			"title": "Restar",
+			"text": [
+				"$\\mathbf{u} - \\mathbf{v}$ es $\\mathbf{u} + (-1)\\,\\mathbf{v}$: suma $\\mathbf{v}$ al revés. En la figura se dibuja donde más sentido tiene, de la punta de $\\mathbf{v}$ a la punta de $\\mathbf{u}$.",
+				"Es otra vez el vector de un punto a otro: las puntas de $\\mathbf{v}$ y de $\\mathbf{u}$ son puntos, y $\\mathbf{u} - \\mathbf{v}$ es el desplazamiento de la primera a la segunda."
+			],
+			"try": [
+				"Haz que $\\mathbf{u} - \\mathbf{v}$ sea cero: ¿dónde tienen que estar las dos puntas?"
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Muchas parejas de desplazamientos llevan al mismo sitio: vale cualquiera."
+			],
+			"task": "Haz que $\\mathbf{u} + \\mathbf{v} = ({x}, {y})$, sin que ninguno de los dos sea cero."
+		},
+		{
+			"title": "Un rayo es una suma",
+			"text": [
+				"Por esto sumar y escalar le importan a un trazador de rayos. Un rayo sale de un punto $\\mathbf{O}$ y va en una dirección $\\mathbf{D}$, y el punto que está a una distancia $t$ a lo largo de él es $$\\mathbf{P}(t) = \\mathbf{O} + t\\,\\mathbf{D}$$ un punto más un vector escalado. Cada punto por el que pasa un rayo es una de estas sumas, cada una con su propia $t$.",
+				"Los rayos vuelven en *Rectas, rayos y segmentos*, y al final de esta parte un rayo se encuentra con una circunferencia: lo primero que calcula cualquier trazador de rayos."
+			]
+		}
+	]
+}

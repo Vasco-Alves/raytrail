@@ -155,6 +155,26 @@
 //
 // A key the format doesn't know, or a value of the wrong kind or out of range, is an
 // error that names it and where it is: the editor logs it, and the lessons test fails.
+//
+// The course in another language: a folder named for it beside the lessons
+// (assets/lessons/es), with a file of the same name for each lesson translated, and
+// course.json for the parts. A translation has only the words, where the lesson has
+// them, and every step, in order; the rest (the scene, the figures, the setups) is
+// the lesson's own:
+//
+//   {
+//     "title": "Un rayo por píxel",
+//     "summary": "...",
+//     "steps": [
+//       { "title": "...", "text": [ "..." ], "try": [ "..." ], "task": "...", "image": { "caption": "..." } }
+//     ]
+//   }
+//
+//   course.json:  { "parts": [ { "title": "...", "summary": "..." } ] }
+//
+// What a translation leaves out stays in English; the lessons test checks that each
+// language the editor has (assets/lang) translates all of it, keeping the formulas,
+// the links and a task's {targets}.
 
 #include <raylib.h>
 #include <nlohmann/json_fwd.hpp>
@@ -277,8 +297,15 @@ namespace editor::lessons {
 
 	// The course in `dir`: course.json and the lessons it lists, their scenes resolved
 	// from there. A lesson that doesn't load is left out, with an error naming it, and
-	// so is a lesson file the course doesn't list.
-	Course load_course(const std::filesystem::path& dir, std::vector<std::string>& errors);
+	// so is a lesson file the course doesn't list. In a `language` other than English,
+	// its words are the ones in `dir`/<language> (see above), where it has them.
+	Course load_course(const std::filesystem::path& dir, std::vector<std::string>& errors, const std::string& language = "en");
+
+	// A lesson's words, or the course's (its parts' titles and summaries), in another
+	// language: a translation's file (see above) put over them. On an error, changes
+	// nothing and says what is wrong and where.
+	bool translate(Lesson& lesson, const nlohmann::json& words, std::string& error);
+	bool translate(Course& course, const nlohmann::json& words, std::string& error);
 
 	// How the lab starts every lesson, before its first step: the image in Render
 	// mode, every feature and technique on, no split, the sky and the ambient fill

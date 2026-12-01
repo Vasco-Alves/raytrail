@@ -6,6 +6,9 @@
 // ray to each point a step inspects reaches that point. The steps' setups add up,
 // so a step is the same however it is reached. And the format's mistakes are
 // caught, each named with where it is: a lesson's, a figure's and the course's.
+// A translation puts its words over a lesson's and nothing else, its mistakes named
+// too; and each language the editor has (editor/assets/lang) translates the whole
+// course, every word, keeping the paragraphs, formulas, bold, code, links and targets.
 
 #include "editor/learn/lessons.hpp"
 #include "editor/panels/path_view.hpp" // PathProjector
@@ -22,6 +25,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -59,6 +63,16 @@ namespace {
 		const std::string text = R"({ "title": "T", "scene": "s.json", "steps": [ { "title": "A", "text": "x" },
 			{ "title": "B", "text": "y", "figure": )" + figure + " } ] }";
 		return error_of(text.c_str());
+	}
+
+	// One of the errors says all these.
+	bool said(const std::vector<std::string>& errors, std::initializer_list<const char*> parts) {
+		for (const std::string& e : errors) {
+			bool all = true;
+			for (const char* p : parts) all = all && contains(e, p);
+			if (all) return true;
+		}
+		return false;
 	}
 
 	void write_file(const std::filesystem::path& path, const char* text) {
@@ -260,14 +274,6 @@ namespace {
 			errors.clear();
 			return load_course(dir, errors);
 		};
-		const auto said = [](const std::vector<std::string>& errors, std::initializer_list<const char*> parts) {
-			for (const std::string& e : errors) {
-				bool all = true;
-				for (const char* p : parts) all = all && contains(e, p);
-				if (all) return true;
-			}
-			return false;
-		};
 
 		std::vector<std::string> errors;
 		Course course = load(R"({ "parts": [ { "title": "P", "summary": "S", "lessons": [ "a.json", "missing.json" ] } ] })", errors);
@@ -293,6 +299,177 @@ namespace {
 		load_course(dir, errors);
 		check(said(errors, { "course.json", "isn't" }), "a folder without course.json says so");
 		fs::remove_all(dir, ec);
+	}
+
+	// The course in another language: its words over the lessons' own, from a folder
+	// named for it; what is wrong in a translation is said, and its lesson stays in English.
+	void test_translation_format() {
+		namespace fs = std::filesystem;
+		const fs::path dir = fs::temp_directory_path() / "raytrail_lessons_translation_test";
+		std::error_code ec;
+		fs::remove_all(dir, ec);
+		fs::create_directories(dir / "scenes", ec);
+		fs::create_directories(dir / "es", ec);
+		write_file(dir / "scenes" / "s.json", R"({ "version": 1, "entities": [] })");
+		write_file(dir / "a.json", R"({ "title": "One", "summary": "S", "scene": "scenes/s.json", "steps": [
+			{ "title": "A", "text": [ "x", "y" ], "try": [ "t" ], "setup": { "samples": 7 } },
+			{ "title": "B", "text": "z", "figure": { "kind": "point", "goal": { "place": [ 1, 2 ] } }, "task": "Put P at ({x}, {y})." } ] })");
+		write_file(dir / "b.json", R"({ "title": "Two", "steps": [ { "title": "C", "text": "w" } ] })");
+		write_file(dir / "course.json", R"({ "parts": [ { "title": "P", "summary": "S", "lessons": [ "a.json", "b.json" ] } ] })");
+		write_file(dir / "es" / "course.json", R"({ "parts": [ { "title": "Parte", "summary": "Resumen" } ] })");
+
+		const auto load = [&](const char* words, std::vector<std::string>& errors) {
+			write_file(dir / "es" / "a.json", words);
+			errors.clear();
+			return load_course(dir, errors, "es");
+		};
+
+		std::vector<std::string> errors;
+		Course course = load(R"({ "title": "Uno", "summary": "R", "steps": [
+			{ "title": "A1", "text": [ "x1", "y1" ], "try": [ "t1" ] },
+			{ "title": "B1", "text": "z1", "task": "Pon P en ({x}, {y})." } ] })", errors);
+		check(course.lessons.size() == 2, "a course with a translation loads");
+		if (course.lessons.size() != 2) return;
+		const Lesson& a = course.lessons[0];
+		check(errors.empty() && a.title == "Uno" && a.summary == "R" && a.steps[0].title == "A1" && a.steps[0].text[1] == "y1" &&
+			a.steps[0].try_this[0] == "t1" && a.steps[1].text[0] == "z1" && a.steps[1].task == "Pon P en ({x}, {y}).",
+			"a lesson's words, in the language");
+		check(a.scene == "scenes/s.json" && a.steps[0].setup.samples == 7 && a.steps[1].figure && a.steps[1].figure->goal == "place",
+			"the rest is the lesson's own: its scene, its setups, its figures");
+		check(course.parts[0].title == "Parte" && course.parts[0].summary == "Resumen", "the parts' words, from the translation's course.json");
+		check(course.lessons[1].title == "Two", "a lesson with no translation stays in English");
+
+		course = load(R"({ "title": "Uno", "steps": [ { "title": "A1" } ] })", errors);
+		check(course.lessons[0].title == "One" && said(errors, { "es/a.json", "steps" }),
+			"a translation with a step too few is named, and its lesson stays in English");
+		course = load(R"({ "title": "Uno", "scene": "x.json" })", errors);
+		check(course.lessons[0].title == "One" && said(errors, { "es/a.json", "\"scene\"" }), "a translation has only words: a scene in it is named");
+		load(R"({ "steps": [ { "task": "x" }, { "title": "B1" } ] })", errors);
+		check(said(errors, { "es/a.json", "step 1", "\"task\"" }), "a task where the step has none is named");
+		load(R"({ "steps": [ { "image": { "caption": "c" } }, { "title": "B1" } ] })", errors);
+		check(said(errors, { "es/a.json", "step 1", "\"image\"" }), "an image's caption where the step has no image is named");
+		write_file(dir / "es" / "c.json", "{}");
+		course = load(R"({ "title": "Uno" })", errors);
+		check(course.lessons[0].title == "Uno" && said(errors, { "es/c.json", "no lesson" }), "a translation of no lesson is named; the rest still loads");
+		write_file(dir / "es" / "course.json", R"({ "parts": [ { "title": "Parte" }, { "title": "Otra" } ] })");
+		course = load(R"({ "title": "Uno" })", errors);
+		check(course.parts[0].title == "P" && said(errors, { "es/course.json", "parts" }), "a course.json with a part too many is named");
+		errors.clear();
+		course = load_course(dir, errors, "en");
+		check(course.lessons[0].title == "One" && course.parts[0].title == "P", "in English, the lessons' own words");
+		fs::remove_all(dir, ec);
+	}
+
+	// The marks of rich text a translation keeps in a step's words: its formulas ($),
+	// bold (**) and code (`), its links' addresses and a task's {targets}.
+	struct Marks {
+		int formulas = 0, bold = 0, code = 0;
+		std::multiset<std::string> links, targets;
+	};
+
+	void add_marks(Marks& m, const std::string& s) {
+		for (size_t i = 0; i < s.size(); ++i) {
+			if (s[i] == '$') ++m.formulas;
+			else if (s[i] == '`') ++m.code;
+			else if (s.compare(i, 2, "**") == 0) ++m.bold, ++i;
+		}
+		for (size_t at = s.find("]("); at != std::string::npos; at = s.find("](", at + 2)) {
+			const size_t close = s.find(')', at + 2);
+			if (close != std::string::npos) m.links.insert(s.substr(at + 2, close - at - 2));
+		}
+		for (const char* target : { "{x}", "{y}", "{z}", "{k}", "{length}", "{name}", "{matrix}", "{pixel}" })
+			for (size_t at = s.find(target); at != std::string::npos; at = s.find(target, at + 1)) m.targets.insert(target);
+	}
+
+	Marks marks_of(const Step& step) {
+		Marks m;
+		for (const std::string& p : step.text) add_marks(m, p);
+		for (const std::string& t : step.try_this) add_marks(m, t);
+		add_marks(m, step.task);
+		if (step.image) add_marks(m, step.image->caption);
+		return m;
+	}
+
+	// Each language the editor has (assets/lang) translates the whole course: every
+	// lesson, and every word of each, with its paragraphs and the marks in them.
+	void test_shipped_translations() {
+		namespace fs = std::filesystem;
+		using nlohmann::json;
+		const fs::path dir = RAYTRAIL_LESSONS_DIR;
+		std::vector<std::string> errors;
+		const Course english = load_course(dir, errors);
+		int languages = 0;
+		std::error_code ec;
+		for (const auto& entry : fs::directory_iterator(dir.parent_path() / "lang", ec)) {
+			if (entry.path().extension() != ".json") continue;
+			++languages;
+			const std::string code = entry.path().stem().string();
+			std::vector<std::string> errs;
+			const Course course = load_course(dir, errs, code);
+			for (const std::string& e : errs) check(false, code + ": the course loads: " + e);
+			if (course.lessons.size() != english.lessons.size() || course.parts.size() != english.parts.size()) {
+				check(false, code + ": the course loads whole");
+				continue;
+			}
+
+			const auto read = [&](const std::string& name) {
+				json j;
+				if (std::ifstream in(dir / code / name); in) {
+					try {
+						in >> j;
+					} catch (const json::exception&) {
+					}
+				}
+				return j;
+			};
+			std::vector<std::string> problems;
+			const json parts = read("course.json");
+			for (size_t i = 0; i < english.parts.size(); ++i) {
+				const json p = parts.contains("parts") && i < parts["parts"].size() ? parts["parts"][i] : json::object();
+				if (!p.contains("title") || (!english.parts[i].summary.empty() && !p.contains("summary")))
+					problems.push_back("course.json: part " + std::to_string(i + 1) + "'s words");
+			}
+			for (size_t i = 0; i < english.lessons.size(); ++i) {
+				const Lesson& en = english.lessons[i];
+				const Lesson& tr = course.lessons[i];
+				const json words = read(en.file);
+				if (!words.is_object()) {
+					problems.push_back(en.file + ": no translation");
+					continue;
+				}
+				const auto missing = [&](const std::string& what) { problems.push_back(en.file + ": " + what + " isn't translated"); };
+				if (!words.contains("title")) missing("its title");
+				if (!en.summary.empty() && !words.contains("summary")) missing("its summary");
+				const json steps = words.contains("steps") ? words["steps"] : json::array();
+				for (size_t s = 0; s < en.steps.size(); ++s) {
+					const json w = s < steps.size() ? steps[s] : json::object();
+					const Step& a = en.steps[s];
+					const Step& b = tr.steps[s];
+					const std::string step = "step " + std::to_string(s + 1);
+					if (!w.contains("title")) missing(step + "'s title");
+					if (!w.contains("text")) missing(step + "'s text");
+					if (!a.try_this.empty() && !w.contains("try")) missing(step + "'s things to try");
+					if (!a.task.empty() && !w.contains("task")) missing(step + "'s task");
+					if (a.image && !a.image->caption.empty() && !(w.contains("image") && w["image"].contains("caption"))) missing(step + "'s caption");
+					const auto changed = [&](const std::string& what, size_t was, size_t is) {
+						problems.push_back(en.file + ": " + step + ", " + what + ": " + std::to_string(was) + " in English, " + std::to_string(is));
+					};
+					if (a.text.size() != b.text.size()) changed("paragraphs", a.text.size(), b.text.size());
+					if (a.try_this.size() != b.try_this.size()) changed("things to try", a.try_this.size(), b.try_this.size());
+					const Marks ma = marks_of(a), mb = marks_of(b);
+					if (ma.formulas != mb.formulas) changed("$ (formulas)", ma.formulas, mb.formulas);
+					if (ma.bold != mb.bold) changed("** (bold)", ma.bold, mb.bold);
+					if (ma.code != mb.code) changed("` (code)", ma.code, mb.code);
+					if (ma.links != mb.links) problems.push_back(en.file + ": " + step + ", the links go elsewhere");
+					if (ma.targets != mb.targets) problems.push_back(en.file + ": " + step + ", the task's {targets} differ");
+				}
+			}
+			check(problems.empty(), code + ": the course is translated, every lesson (" + std::to_string(english.lessons.size()) +
+				") and every word, keeping the paragraphs, formulas, bold, code, links and targets");
+			for (size_t i = 0; i < problems.size() && i < 30; ++i) std::printf("       %s\n", problems[i].c_str());
+			if (problems.size() > 30) std::printf("       ... and %d more\n", static_cast<int>(problems.size()) - 30);
+		}
+		check(languages > 0, "the editor's languages are in editor/assets/lang");
 	}
 
 	void test_setups_add_up() {
@@ -419,7 +596,9 @@ int main() {
 	test_space_goals();
 	test_setups_add_up();
 	test_course_format();
+	test_translation_format();
 	test_shipped_lessons();
+	test_shipped_translations();
 	std::printf("\n%s (%d failed)\n", g_failures == 0 ? "lessons: all passed" : "lessons: FAILED", g_failures);
 	return g_failures == 0 ? 0 : 1;
 }

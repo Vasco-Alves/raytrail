@@ -63,13 +63,26 @@ add_test(NAME bvh_walk COMMAND bvh_walk_test)
 
 # Headless tests for the lessons (editor/learn/lessons.hpp): the format's parser and
 # its errors, steps adding up, and every lesson shipped in editor/assets/lessons:
-# it reads, its scene opens, and the pixels its steps inspect are on the image.
+# it reads, its scene opens, and the pixels its steps inspect are on the image; and
+# its translations (editor/assets/lessons/<language>), one per language the editor has.
 add_executable(lessons_test lessons.cpp "${CMAKE_SOURCE_DIR}/editor/src/learn/lessons.cpp")
 target_include_directories(lessons_test PRIVATE "${CMAKE_SOURCE_DIR}/editor/include")
 target_compile_definitions(lessons_test PRIVATE RAYTRAIL_LESSONS_DIR="${CMAKE_SOURCE_DIR}/editor/assets/lessons")
 target_link_libraries(lessons_test PRIVATE engine raylib Jolt)
 
 add_test(NAME lessons COMMAND lessons_test)
+
+# Headless tests for the editor's languages (editor/ui/i18n.hpp): each file in
+# editor/assets/lang reads and keeps every format's conversions; every word the
+# editor's sources show through tr() and the like has a translation, and none is
+# left over; a window's ID stays its English name's in every language (ImHashStr,
+# hence imgui).
+add_executable(i18n_test i18n.cpp "${CMAKE_SOURCE_DIR}/editor/src/ui/i18n.cpp")
+target_include_directories(i18n_test PRIVATE "${CMAKE_SOURCE_DIR}/editor/include")
+target_compile_definitions(i18n_test PRIVATE RAYTRAIL_EDITOR_DIR="${CMAKE_SOURCE_DIR}/editor")
+target_link_libraries(i18n_test PRIVATE engine imgui raylib Jolt)
+
+add_test(NAME i18n COMMAND i18n_test)
 
 # Dev tool: regenerates the specular albedo table in raytracing_math.cpp from
 # the GGX lobe itself; run it after changing the BRDF or its sampling

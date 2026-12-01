@@ -8,6 +8,7 @@
 #include <ImGuizmo.h>
 #include <raymath.h>
 #include "editor/core/editor_app.hpp"
+#include "editor/ui/i18n.hpp"
 #include <raytrail/core/events.hpp>
 #include <raytrail/core/engine.hpp>
 #include <raytrail/render/bvh.hpp>
@@ -93,23 +94,23 @@ namespace editor {
 				// next), the next one fades in.
 				const int in = static_cast<int>(std::lround(shown.last_weight * 100.0f));
 				if (shown.last_weight < 1.0f && rt.light_bounce_only)
-					std::snprintf(light_title, sizeof(light_title), "Light by bounce: bounce %d fading out (%d%%), bounce %d in (%d%%)",
+					std::snprintf(light_title, sizeof(light_title), tr("Light by bounce: bounce %d fading out (%d%%), bounce %d in (%d%%)"),
 						shown.first, 100 - in, b, in);
 				else if (shown.last_weight < 1.0f && b == 1)
-					std::snprintf(light_title, sizeof(light_title), "Light by bounce: the direct light, bounce 1 fading in (%d%%)", in);
+					std::snprintf(light_title, sizeof(light_title), tr("Light by bounce: the direct light, bounce 1 fading in (%d%%)"), in);
 				else if (shown.last_weight < 1.0f)
-					std::snprintf(light_title, sizeof(light_title), "Light by bounce: bounces 0 to %d, bounce %d fading in (%d%%)", b - 1, b, in);
-				else if (b == 0) std::snprintf(light_title, sizeof(light_title), "Light by bounce: the direct light (bounce 0)");
-				else if (rt.light_bounce_only) std::snprintf(light_title, sizeof(light_title), "Light by bounce: bounce %d alone", b);
-				else std::snprintf(light_title, sizeof(light_title), "Light by bounce: bounces 0 to %d", b);
+					std::snprintf(light_title, sizeof(light_title), tr("Light by bounce: bounces 0 to %d, bounce %d fading in (%d%%)"), b - 1, b, in);
+				else if (b == 0) std::snprintf(light_title, sizeof(light_title), "%s", tr("Light by bounce: the direct light (bounce 0)"));
+				else if (rt.light_bounce_only) std::snprintf(light_title, sizeof(light_title), tr("Light by bounce: bounce %d alone"), b);
+				else std::snprintf(light_title, sizeof(light_title), tr("Light by bounce: bounces 0 to %d"), b);
 			}
 			const bool noise = view == DebugView::Noise;
 			const char* title = by_bounce ? light_title
-				: view == DebugView::Normals ? "Normals: the way each surface faces"
-				: view == DebugView::Albedo ? "Albedo: the base colour, without light"
-				: view == DebugView::BvhCost ? "BVH Cost: tests per camera ray"
-				: noise ? "Noise: how uncertain each pixel still is"
-				: "Bounces per path, on average";
+				: view == DebugView::Normals ? tr("Normals: the way each surface faces")
+				: view == DebugView::Albedo ? tr("Albedo: the base colour, without light")
+				: view == DebugView::BvhCost ? tr("BVH Cost: tests per camera ray")
+				: noise ? tr("Noise: how uncertain each pixel still is")
+				: tr("Bounces per path, on average");
 			const bool heat = view == DebugView::BvhCost || view == DebugView::Bounces || noise;
 			// Light by bounce: a box per bounce up to Max Bounces, the ones shown
 			// filled (one fading, as far as it has).
@@ -120,11 +121,11 @@ namespace editor {
 			// bounces stop at Max Bounces.
 			char hi[32] = "";
 			if (view == DebugView::BvhCost) std::snprintf(hi, sizeof(hi), "%d+", (int)rt.debug_scale());
-			else if (view == DebugView::Bounces) std::snprintf(hi, sizeof(hi), "%d = Max Bounces", (int)rt.debug_scale());
+			else if (view == DebugView::Bounces) std::snprintf(hi, sizeof(hi), tr("%d = Max Bounces"), (int)rt.debug_scale());
 			else if (noise) std::snprintf(hi, sizeof(hi), "%g%%+", rt.noise_max * 100.0f);
 			// Noise: the samples so far, and how the error falls with more.
 			char note[96] = "";
-			if (noise) std::snprintf(note, sizeof(note), "after %d samples; four times as many halve it", rt.get_sample_count());
+			if (noise) std::snprintf(note, sizeof(note), tr("after %d samples; four times as many halve it"), rt.get_sample_count());
 
 			const float bar_h = 10.0f * s;
 			float w = ImGui::CalcTextSize(title).x;
@@ -139,7 +140,7 @@ namespace editor {
 			} else if (view == DebugView::Normals) {
 				h += gap + line;
 			} else if (by_bounce) {
-				w = std::max(w, (bounces + 1) * (box + gap) + ImGui::CalcTextSize("Max Bounces 00").x);
+				w = std::max(w, (bounces + 1) * (box + gap) + ImGui::CalcTextSize(fmt(tr("Max Bounces %d"), 10).c_str()).x);
 				h += gap + box;
 			}
 
@@ -200,7 +201,7 @@ namespace editor {
 					x += box + gap;
 				}
 				char top[32];
-				std::snprintf(top, sizeof(top), "Max Bounces %d", bounces);
+				std::snprintf(top, sizeof(top), tr("Max Bounces %d"), bounces);
 				dl->AddText({ x + gap, c.y + (box - line) * 0.5f }, dim, top);
 			}
 		}
@@ -210,11 +211,11 @@ namespace editor {
 			const raytrail::systems::RaytracerSystem::Techniques& t) {
 			using Compare = raytrail::systems::RaytracerSystem::Compare;
 			switch (compare) {
-			case Compare::Nee: return t.nee ? "Next event estimation" : "No next event estimation";
-			case Compare::Cosine: return t.cosine ? "Diffuse bounces by the cosine" : "Uniform diffuse bounces";
-			case Compare::Roulette: return t.roulette ? "Russian roulette" : "No Russian roulette";
-			case Compare::Mis: return t.mis ? "Multiple importance sampling" : "No multiple importance sampling";
-			case Compare::Bvh: return t.bvh ? "BVH" : "No BVH: every shape tested";
+			case Compare::Nee: return t.nee ? tr("Next event estimation") : tr("No next event estimation");
+			case Compare::Cosine: return t.cosine ? tr("Diffuse bounces by the cosine") : tr("Uniform diffuse bounces");
+			case Compare::Roulette: return t.roulette ? tr("Russian roulette") : tr("No Russian roulette");
+			case Compare::Mis: return t.mis ? tr("Multiple importance sampling") : tr("No multiple importance sampling");
+			case Compare::Bvh: return t.bvh ? "BVH" : tr("No BVH: every shape tested");
 			default: return "";
 			}
 		}
@@ -262,13 +263,13 @@ namespace editor {
 			if (!ImGui::BeginTooltip()) return;
 			if (probe.hit) {
 				const auto* tag = raytrail::get_registry().try_get_component<raytrail::components::TagComponent>(probe.entity);
-				ImGui::TextColored(ui::col::text_dim, "%s", tag && !tag->name.empty() ? tag->name.c_str() : "Unnamed object");
+				ImGui::TextColored(ui::col::text_dim, "%s", tag && !tag->name.empty() ? tag->name.c_str() : tr("Unnamed object"));
 			} else {
-				ImGui::TextColored(ui::col::text_dim, "The sky: the camera ray hits nothing");
+				ImGui::TextColored(ui::col::text_dim, "%s", tr("The sky: the camera ray hits nothing"));
 			}
 			switch (view) {
 			case DebugView::Normals:
-				if (probe.hit) ImGui::Text("Normal  %.2f  %.2f  %.2f", probe.normal.x, probe.normal.y, probe.normal.z);
+				if (probe.hit) ImGui::Text(tr("Normal  %.2f  %.2f  %.2f"), probe.normal.x, probe.normal.y, probe.normal.z);
 				break;
 			case DebugView::Albedo:
 				if (probe.hit) {
@@ -277,32 +278,32 @@ namespace editor {
 					const int r = srgb(probe.base_color.x), g = srgb(probe.base_color.y), b = srgb(probe.base_color.z);
 					ImGui::ColorButton("##Albedo", ImVec4(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f), ImGuiColorEditFlags_NoTooltip);
 					ImGui::SameLine();
-					ImGui::Text("Base colour  %d  %d  %d", r, g, b);
+					ImGui::Text(tr("Base colour  %d  %d  %d"), r, g, b);
 				}
 				break;
 			case DebugView::BvhCost:
-				ImGui::Text("%d tests", probe.cost.total());
-				ImGui::TextColored(ui::col::text_dim, "%d BVH nodes entered, %d shapes and triangles tested",
+				ImGui::Text(tr("%d tests"), probe.cost.total());
+				ImGui::TextColored(ui::col::text_dim, tr("%d BVH nodes entered, %d shapes and triangles tested"),
 					probe.cost.nodes, probe.cost.primitives);
 				break;
 			case DebugView::Bounces:
-				ImGui::Text("%.2f bounces on average", probe.bounces);
-				ImGui::TextColored(ui::col::text_dim, "over %d paths through this pixel (Max Bounces %d)", probe.paths, rt.max_bounces);
+				ImGui::Text(tr("%.2f bounces on average"), probe.bounces);
+				ImGui::TextColored(ui::col::text_dim, tr("over %d paths through this pixel (Max Bounces %d)"), probe.paths, rt.max_bounces);
 				break;
 			case DebugView::Noise: {
 				// How far one sample strays from the pixel's mean (over the probe's
 				// paths), and what that leaves after the samples the image has: that
 				// spread over the square root of their number, over the mean.
 				if (probe.mean <= 1e-6f) {
-					ImGui::Text("Black: no light, no noise");
+					ImGui::TextUnformatted(tr("Black: no light, no noise"));
 					break;
 				}
 				const int n = std::max(1, rt.get_sample_count());
 				const float error = probe.sigma / std::sqrt(static_cast<float>(n)) / probe.mean;
-				ImGui::Text("\xC2\xB1 %.1f%% after %d samples", error * 100.0f, n);
-				ImGui::TextColored(ui::col::text_dim, "\xC2\xB1 %.1f%% after %d: four times the samples, half the error",
+				ImGui::Text(tr("\xC2\xB1 %.1f%% after %d samples"), error * 100.0f, n);
+				ImGui::TextColored(ui::col::text_dim, tr("\xC2\xB1 %.1f%% after %d: four times the samples, half the error"),
 					error * 50.0f, n * 4);
-				ImGui::TextColored(ui::col::text_dim, "one sample strays \xC2\xB1 %.0f%% from the mean (over %d paths)",
+				ImGui::TextColored(ui::col::text_dim, tr("one sample strays \xC2\xB1 %.0f%% from the mean (over %d paths)"),
 					probe.sigma / probe.mean * 100.0f, probe.paths);
 				break;
 			}
@@ -312,7 +313,7 @@ namespace editor {
 				std::vector<raytrail::raytracing::PathRecord> records;
 				records.reserve(paths);
 				for (int k = 0; k < paths; ++k) records.push_back(rt.inspect_pixel(camera, cam_transform, x, y, w, h, k));
-				ImGui::TextColored(ui::col::text_dim, "Its light by bounce, over %d paths", paths);
+				ImGui::TextColored(ui::col::text_dim, tr("Its light by bounce, over %d paths"), paths);
 				PathInspectorPanel::draw_light_by_bounce(light_by_bounce(records), rt, 140.0f * ui::ui_scale());
 				break;
 			}
@@ -396,25 +397,25 @@ namespace editor {
 			raytrail::get_event_bus().publish<raytrail::events::EntitySelectedEvent>(id);
 		} else if (ext == ".lua") {
 			if (!hit || hit->entity == raytrail::entity::null) {
-				ui::toast(ui::ToastKind::Warning, "Drop " + file + " onto an object to attach it.");
+				ui::toast(ui::ToastKind::Warning, fmt(tr("Drop %s onto an object to attach it."), file.c_str()));
 				return;
 			}
-			std::string name = "the object";
+			std::string name = tr("the object");
 			if (auto* tag = reg.try_get_component<raytrail::components::TagComponent>(hit->entity))
 				if (!tag->name.empty()) name = tag->name;
 			if (attach_script(reg, command_history, hit->entity, vfs_path))
-				ui::toast(ui::ToastKind::Success, "Attached " + file + " to " + name + ".");
+				ui::toast(ui::ToastKind::Success, fmt(tr("Attached %s to %s."), file.c_str(), name.c_str()));
 			else
-				ui::toast(ui::ToastKind::Info, name + " already runs " + file + ".");
+				ui::toast(ui::ToastKind::Info, fmt(tr("%s already runs %s."), name.c_str(), file.c_str()));
 			raytrail::get_event_bus().publish<raytrail::events::EntitySelectedEvent>(hit->entity);
 		} else {
-			ui::toast(ui::ToastKind::Info, "Drop models (.glb, .obj) here to place them, or .lua scripts onto an object.");
+			ui::toast(ui::ToastKind::Info, tr("Drop models (.glb, .obj) here to place them, or .lua scripts onto an object."));
 		}
 	}
 
 	void ViewportPanel::on_imgui_render(raytrail::components::TransformComponent& cam_transform, raytrail::components::CameraComponent& camera, raytrail::Entity selected_entity, const std::vector<raytrail::entity::entity_id>& selection_roots, int gizmo_type, editor::CommandHistory& command_history, Texture2D* raytraced_texture, bool is_render_mode, bool is_play_mode, raytrail::systems::RaytracerSystem* raytracer, PathInspectorPanel* path_inspector) {
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{ 0, 0 });
-		ImGui::Begin("Scene View");
+		ImGui::Begin(window_title("Scene View"));
 
 		m_IsFocused = ImGui::IsWindowFocused();
 		m_IsHovered = ImGui::IsWindowHovered();

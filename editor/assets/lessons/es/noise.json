@@ -1,0 +1,43 @@
+{
+	"title": "Ruido",
+	"summary": "Cada píxel es una media de caminos aleatorios: por qué la imagen empieza granulada, y lo rápido que desaparece el grano.",
+	"steps": [
+		{
+			"title": "Un camino por píxel",
+			"text": [
+				"Con una muestra, el color de cada píxel sale de un solo camino, y un camino es cuestión de azar: por dónde cruza el píxel, hacia dónde va cada rebote, a qué punto de la luz apunta cada rayo de sombra. Un camino encuentra la luz y el de al lado no, así que la imagen sale granulada.",
+				"Cada camino es una estimación del color verdadero del píxel: correcta de media, errónea una a una. El color verdadero es la media de todos los caminos que podría seguir el píxel, muchísimos más de los que se podrían trazar jamás."
+			]
+		},
+		{
+			"title": "La media de muchos",
+			"text": [
+				"Promediar estimaciones da una estimación mejor. Con 16 muestras, cada píxel es la media de 16 caminos, y el grano es la cuarta parte de lo que era. Calcular así una media a partir de muestras aleatorias es el método de Monte Carlo, llamado así por el casino.",
+				"El ruido baja con la raíz cuadrada de las muestras: cuatro veces las muestras, la mitad de ruido. Por eso la imagen se aclara deprisa al principio y despacio después. Pasar de 100 muestras a 400 lleva el triple de tiempo que las 100 primeras, para reducir otra vez el ruido a la mitad."
+			],
+			"try": [
+				"Sube las Muestras de la vista previa (Ajustes del trazador, Muestreo) a 64, luego a 256, y compara el grano."
+			]
+		},
+		{
+			"title": "Dónde está el ruido",
+			"text": [
+				"La vista Ruido muestra cuánta incertidumbre le queda a cada píxel: la dispersión de sus muestras dividida por la raíz cuadrada de cuántas hay, en relación con su brillo. Brillante quiere decir que todavía es incierto.",
+				"El ruido no es igual en todas partes. Donde el panel ilumina una superficie directamente, los caminos coinciden y el píxel se estabiliza enseguida. Donde la luz solo llega rebotando, en las esquinas y en las sombras, unos pocos caminos encuentran mucha y la mayoría poca, y el píxel tarda mucho más."
+			],
+			"try": [
+				"Pasa el ratón sobre la imagen: el recuadro emergente da el error de un píxel con las muestras que lleva, y con cuatro veces más."
+			]
+		},
+		{
+			"title": "Un punto, muchos caminos",
+			"text": [
+				"El Inspector de caminos muestra un punto del suelo y 128 de sus muestras, que salen cada una en su propia dirección: los rayos tenues. Lo que trae cada una es distinto. Las que rebotan hacia el suelo y las paredes iluminados traen un poco; las pocas que encuentran la luz del panel tras un rebote traen mucho.",
+				"En Muestras, el Inspector de caminos da su media, más o menos su error estándar, y una gráfica de la media a medida que llegan las muestras: al principio oscila, porque cada camino nuevo la mueve, y luego se estabiliza dentro de una banda que se estrecha como uno entre la raíz cuadrada de las muestras."
+			],
+			"try": [
+				"Pasa el ratón sobre la gráfica: te dice la media tras cada número de muestras."
+			]
+		}
+	]
+}

@@ -1,0 +1,42 @@
+{
+	"title": "Muestreo por importancia",
+	"summary": "Mandar más rayos allí de donde viene más luz: la misma imagen, con menos ruido.",
+	"steps": [
+		{
+			"title": "Adónde va un rebote",
+			"text": [
+				"Cuando un camino rebota en una superficie mate, el trazador elige su nueva dirección al azar. Valdría cualquier dirección por encima de la superficie, pero no todas cuentan igual: la luz que cae de lleno sobre el suelo cuenta entera, y la que llega con un ángulo rasante, casi nada (el coseno, de la lección sobre la luz directa).",
+				"Así que el trazador elige las direcciones según el coseno: más cerca de la normal y menos hacia el horizonte. Los rayos tenues son 128 rebotes desde el punto marcado en el suelo, con una marca en cada uno, todas a la misma distancia del punto, para que se vea adónde van: apiñados arriba, escasos abajo."
+			],
+			"try": [
+				"Arrastra en la Vista de trayectorias para ver las marcas de lado."
+			]
+		},
+		{
+			"title": "Todas las direcciones por igual",
+			"text": [
+				"El muestreo uniforme elige todas las direcciones por encima de la superficie por igual, y las marcas se reparten de manera uniforme, tantas cerca del horizonte como arriba. De media es igual de correcto, porque cada muestra se pondera según lo probable que era su dirección. Pero los rayos rasantes, tantos como los demás, traen poca luz, así que la estimación oscila más de una muestra a otra.",
+				"Elegir las direcciones en proporción a lo que es probable que traigan es el muestreo por importancia: el mismo resultado, con menos ruido para el mismo número de muestras."
+			]
+		},
+		{
+			"title": "Uno junto al otro",
+			"text": [
+				"La vista está dividida, tras 128 muestras: rebotes según el coseno a la izquierda y uniformes a la derecha, en la vista Ruido. Debajo del ruido, es la misma imagen. El lado derecho tiene más ruido donde la luz llega rebotando, en la pared del fondo y en las sombras; la luz directa, que encuentran los rayos de sombra, no depende de adónde vayan los rebotes."
+			],
+			"try": [
+				"Vuelve a la vista Imagen (Ajustes del trazador, Vista) para ver el ruido en sí."
+			]
+		},
+		{
+			"title": "Un lóbulo estrecho",
+			"text": [
+				"Una superficie brillante refleja la mayor parte de su luz cerca de la dirección de espejo, en un lóbulo estrecho. Elegir sus rebotes de manera uniforme desperdiciaría casi todos. El trazador los saca del propio lóbulo (con las normales visibles de GGX), y las marcas sobre la bola dorada se apiñan alrededor de su reflejo.",
+				"Cuanto más rugosa es la superficie, más ancho es el lóbulo; con rugosidad 0, un espejo, se estrecha hasta una sola dirección."
+			],
+			"try": [
+				"Selecciona la bola dorada (Gold Ball) y cambia su Rugosidad en el Inspector: el lóbulo se ensancha y se estrecha."
+			]
+		}
+	]
+}

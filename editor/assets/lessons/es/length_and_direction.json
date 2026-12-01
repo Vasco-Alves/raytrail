@@ -1,0 +1,52 @@
+{
+	"title": "Longitud y dirección",
+	"summary": "Cuánto mide un vector, con Pitágoras; la distancia entre dos puntos; y una dirección por sí sola, el vector unitario.",
+	"steps": [
+		{
+			"title": "Cuánto mide",
+			"text": [
+				"La **longitud** de un vector, que se escribe $\\lVert \\mathbf{v} \\rVert$, es la distancia que recorre su desplazamiento en línea recta. Sus dos componentes son los catetos de un triángulo rectángulo, y el vector es el lado largo, el que está frente al ángulo recto.",
+				"Pitágoras dice cuánto mide ese lado: los cuadrados de los dos catetos suman el cuadrado del lado largo. Así que $$\\lVert \\mathbf{v} \\rVert = \\sqrt{x^2 + y^2}$$"
+			],
+			"try": [
+				"Prueba con $\\mathbf{v} = (3, 4)$: su longitud es un número entero.",
+				"Pon $\\mathbf{v}$ sobre un eje: su longitud es la única componente que queda, sin su signo."
+			]
+		},
+		{
+			"title": "Distancia",
+			"text": [
+				"La distancia entre dos puntos es la longitud del vector que va de uno a otro: $$d = \\lVert \\mathbf{B} - \\mathbf{A} \\rVert = \\sqrt{(b_x - a_x)^2 + (b_y - a_y)^2}$$ En la figura, la longitud de $\\mathbf{v}$ es la distancia del origen a su punta.",
+				"Calcular la raíz cuadrada lleva tiempo, y muchas veces no hace falta. Para saber cuál de dos puntos está más cerca, compara los cuadrados de sus distancias: el más cercano también tiene el cuadrado más pequeño. Los trazadores de rayos lo hacen constantemente."
+			],
+			"try": [
+				"Busca otros dos vectores tan largos como $(3, 4)$ que no estén sobre un eje."
+			]
+		},
+		{
+			"title": "Solo la dirección",
+			"text": [
+				"Divide un vector entre su propia longitud y te queda un vector de longitud 1 que apunta hacia el mismo lado: su **vector unitario**, su dirección y nada más. $$\\frac{\\mathbf{v}}{\\lVert \\mathbf{v} \\rVert}$$ Dejar así un vector con longitud 1 se llama **normalizarlo**.",
+				"Todo vector unitario acaba en la **circunferencia unidad**, la circunferencia de radio 1 centrada en el origen."
+			],
+			"try": [
+				"Aleja mucho $\\mathbf{v}$ y vuelve a acercarlo, en la misma dirección: su vector unitario no se mueve.",
+				"Gira $\\mathbf{v}$ alrededor del origen: su vector unitario recorre la circunferencia unidad."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"El cuadrado de la longitud es $x^2 + y^2$: busca dos números enteros cuyos cuadrados sumen el cuadrado de la longitud que se pide."
+			],
+			"task": "Haz un vector de longitud ${length}$."
+		},
+		{
+			"title": "Por qué las direcciones se mantienen con longitud 1",
+			"text": [
+				"En un path tracer casi todas las direcciones son vectores unitarios: la dirección de un rayo, la normal de una superficie, hacia dónde queda una luz. Si se mantienen con longitud 1, la $t$ de $\\mathbf{O} + t\\,\\mathbf{D}$ es una distancia de verdad, y el producto escalar de la próxima lección da un ángulo directamente.",
+				"Una dirección que se ha ido apartando de la longitud 1 hace que la luz salga mal de forma sutil, y por eso un renderizador normaliza tan a menudo."
+			]
+		}
+	]
+}

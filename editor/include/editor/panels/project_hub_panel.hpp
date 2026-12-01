@@ -34,6 +34,9 @@ namespace editor {
 		// The Learn side's contents (the course's map), and a side chosen.
 		std::function<void()> draw_learn;
 		std::function<void()> on_tab_changed;
+		// A language chosen beside the version (its code, "es"): the editor shows it from
+		// the next frame on, and keeps it.
+		std::function<void(const std::string& code)> on_language;
 
 	private:
 		// Learn and Create, two cards to choose between.

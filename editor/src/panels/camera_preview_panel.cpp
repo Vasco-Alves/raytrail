@@ -1,6 +1,7 @@
 #include "editor/panels/camera_preview_panel.hpp"
 #include "editor/ui/ui.hpp"
 
+#include "editor/ui/i18n.hpp"
 #include <raytrail/core/engine.hpp>
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/render/renderer.hpp>
@@ -43,7 +44,7 @@ namespace editor {
 
 		std::string name_of(raytrail::Entity e) {
 			if (auto* tag = e.try_get_component<raytrail::components::TagComponent>()) return tag->name;
-			return "Camera";
+			return tr("Camera");
 		}
 
 	}
@@ -103,7 +104,7 @@ namespace editor {
 		ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.82f, vp->WorkPos.y + vp->WorkSize.y * 0.72f),
 			ImGuiCond_FirstUseEver, ImVec2(1.0f, 1.0f));
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-		const bool visible = ImGui::Begin("Camera Preview", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+		const bool visible = ImGui::Begin(window_title("Camera Preview"), &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 		ImGui::PopStyleVar();
 		m_Docked = ImGui::IsWindowDocked();
 		m_Held = visible && ImGui::IsWindowFocused() && ImGui::IsMouseDown(ImGuiMouseButton_Left);
@@ -114,9 +115,9 @@ namespace editor {
 		}
 		if (!camera.is_valid()) {
 			if (!scene_has_camera())
-				ui::empty_state(ICON_FA_VIDEO, "No camera", "Add a Camera component to an entity to see what it sees.");
+				ui::empty_state(ICON_FA_VIDEO, tr("No camera"), tr("Add a Camera component to an entity to see what it sees."));
 			else
-				ui::empty_state(ICON_FA_VIDEO, "No active camera", "Play has none to look through. Select a camera to see what it sees.");
+				ui::empty_state(ICON_FA_VIDEO, tr("No active camera"), tr("Play has none to look through. Select a camera to see what it sees."));
 			m_Size = { 0.0f, 0.0f };
 			ImGui::End();
 			return;
@@ -127,18 +128,18 @@ namespace editor {
 		ImGui::SetCursorPos(ImVec2(pad, ImGui::GetCursorPosY() + pad)); // below the title bar or tab
 		const bool pinned = m_Pinned.is_valid();
 		if (ui::icon_button(ICON_FA_THUMBTACK, pinned, ImGui::GetFrameHeight())) m_Pinned = pinned ? raytrail::Entity{} : camera;
-		ui::tooltip(pinned ? "Unpin: show the selected camera" : "Pin: keep showing this camera, whatever is selected");
+		ui::tooltip(pinned ? tr("Unpin: show the selected camera") : tr("Pin: keep showing this camera, whatever is selected"));
 		ImGui::SameLine();
 		ImGui::AlignTextToFramePadding();
 		ImGui::Text(ICON_FA_VIDEO "  %s", name_of(camera).c_str());
 		ImGui::SameLine(0.0f, 12.0f * s);
 		const raytrail::Entity play = play_camera();
 		if (camera == play) {
-			ImGui::TextColored(ui::col::success, "Play looks through it");
+			ImGui::TextColored(ui::col::success, "%s", tr("Play looks through it"));
 		} else if (!camera.get_component<CameraComponent>().active) {
-			ImGui::TextColored(ui::col::text_dim, "Inactive: Play doesn't use it");
+			ImGui::TextColored(ui::col::text_dim, "%s", tr("Inactive: Play doesn't use it"));
 		} else {
-			ImGui::TextColored(ui::col::warning, ICON_FA_TRIANGLE_EXCLAMATION "  Play uses %s, active before it", name_of(play).c_str());
+			ImGui::TextColored(ui::col::warning, tr(ICON_FA_TRIANGLE_EXCLAMATION, "Play uses %s, active before it"), name_of(play).c_str());
 		}
 
 		// The image, as large as fits, with bars where the window's aspect differs.
