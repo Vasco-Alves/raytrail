@@ -51,7 +51,9 @@
 //
 // A step's figure is drawn above its words (learn/figures.hpp). "show" names the
 // parts it shows besides what it always shows; they ease in and out as the steps go
-// by, and what was done to the figure (a point dragged) stays while the lesson lasts:
+// by, and what was done to the figure (a point dragged) stays while the lesson lasts.
+// A value on a slider counts on the steps that show the slider; on the others, the
+// figure is as it starts:
 //
 //   "point":       the plane, its axes, and a point P to drag. "coordinates": P's (x, y);
 //                  "projections": P's feet on the axes; "quadrants": the signs of x and y.

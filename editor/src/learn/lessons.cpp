@@ -1,4 +1,5 @@
 #include "editor/learn/lessons.hpp"
+#include "editor/ui/link_address.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -303,7 +304,7 @@ namespace editor::lessons {
 		// Every [words](address) in a piece of rich text goes to the web.
 		void check_links(const std::string& text) {
 			for (size_t at = text.find("]("); at != std::string::npos; at = text.find("](", at + 2)) {
-				const size_t close = text.find(')', at + 2);
+				const size_t close = ui::link_address_end(text, at + 2);
 				if (close == std::string::npos) continue;
 				const std::string url = text.substr(at + 2, close - at - 2);
 				if (!web_address(url)) fail("a link goes to " + in_quotes(url) + ", not a web address (http:// or https://)");

@@ -1136,12 +1136,16 @@ namespace editor {
 		orbit(c);
 		eye = { m_Handles[0].x, m_EyeH, m_Handles[0].y };
 		axes3(c, v, 4, 0.45f); // faint: the camera's own axes have their colours
+		// The two points' names, in the page's language: they're words, unlike vup, the
+		// book's own name, which the words of the lesson use too.
+		const std::string eye_name = std::string("\\mathbf{") + tr("eye") + "}";
+		const std::string at_name = std::string("\\mathbf{") + tr("at") + "}";
 
 		// The ball it looks at.
 		const ImVec2 at_s = v.screen(kLookAt);
 		c.dl->AddCircleFilled(at_s, 0.35f * v.scale, rgba(col::danger, 0.9f), 32);
 		c.dl->AddCircle(at_s, 0.35f * v.scale, rgba(col::text, 0.5f), 32, 1.0f * s);
-		label(c, ImVec2(at_s.x + 0.35f * v.scale + 6.0f * s, at_s.y + 6.0f * s), "\\mathbf{at}", fs, rgba(col::danger, 1.0f));
+		label(c, ImVec2(at_s.x + 0.35f * v.scale + 6.0f * s, at_s.y + 6.0f * s), at_name, fs, rgba(col::danger, 1.0f));
 
 		// The eye, on a stalk down to the ground, and its line of sight.
 		const V3 foot{ eye.x, 0.0f, eye.z };
@@ -1185,14 +1189,15 @@ namespace editor {
 			c.dl->AddCircleFilled(es, 6.5f * s, rgba(col::warning, 1.0f), 20);
 			c.dl->AddCircle(es, 6.5f * s, ImGui::GetColorU32(col::chrome), 20, 1.5f * s);
 			if (m_Hot == 0) c.dl->AddCircle(es, 13.0f * s, ImGui::GetColorU32(col::alpha(col::accent, 0.75f)), 24, 1.5f * s);
-			label(c, ImVec2(es.x - 12.0f * s, es.y - 14.0f * s), "\\mathbf{eye}", fs, rgba(col::warning, 1.0f));
+			label(c, ImVec2(es.x - 12.0f * s, es.y - 14.0f * s), eye_name, fs, rgba(col::warning, 1.0f));
 		}
 
 		// What the axes are, and how they're made.
 		int line = 0;
 		if (cross_in > 0.0f) {
 			// Two lines each for the fractions.
-			corner_label(c, 0, "\\mathbf{w} = \\frac{\\mathbf{eye} - \\mathbf{at}}{\\lVert \\mathbf{eye} - \\mathbf{at} \\rVert}", rgba(col::axis_z, cross_in), cross_in);
+			const std::string eye_at = eye_name + " - " + at_name;
+			corner_label(c, 0, "\\mathbf{w} = \\frac{" + eye_at + "}{\\lVert " + eye_at + " \\rVert}", rgba(col::axis_z, cross_in), cross_in);
 			corner_label(c, 2, "\\mathbf{u} = \\frac{\\mathbf{vup} \\times \\mathbf{w}}{\\lVert \\mathbf{vup} \\times \\mathbf{w} \\rVert}", rgba(col::axis_x, cross_in), cross_in);
 			corner_label(c, 4, "\\mathbf{v} = \\mathbf{w} \\times \\mathbf{u}", rgba(col::axis_y, cross_in), cross_in);
 			line = 5;

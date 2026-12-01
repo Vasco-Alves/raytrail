@@ -84,6 +84,9 @@ namespace editor {
 
 		// A figure of another kind (or the first): its points where they start.
 		void start(lessons::Figure::Kind kind);
+		// The sliders a step doesn't show back where they start, so that a value set on
+		// one step doesn't carry, unseen, into the next ones.
+		void settle_hidden(const lessons::Figure& f);
 		// The figure's goal, as the step sets it: a new one starts afresh.
 		void set_goal(const lessons::Figure& f);
 		// A random target for the goal.

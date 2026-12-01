@@ -28,6 +28,11 @@ namespace editor {
 			return { r(i.x), r(i.y), r(j.x), r(j.y), m[3], m[4] };
 		}
 
+		// Where the ray tracing figures' sliders start, and are back at on a step that
+		// doesn't show them.
+		constexpr float kSamplesStart = 1.0f, kGammaStart = 0.5f, kFuzzStart = 0.3f, kIorStart = 1.5f;
+		constexpr float kFovStart = 50.0f, kRollStart = 0.0f, kApertureStart = 0.6f, kFocusStart = 6.0f;
+
 	} // namespace
 
 	// ====================================================================
@@ -81,35 +86,57 @@ namespace editor {
 			m_Angle = 0.12f;
 			m_Aimed = false;
 			break;
-		case Kind::PixelSamples: m_Handles = { { -1.5f, 0.0f } }; m_Samples = 1.0f; break; // the circle's centre
+		case Kind::PixelSamples: m_Handles = { { -1.5f, 0.0f } }; m_Samples = kSamplesStart; break; // the circle's centre
 		case Kind::Scatter: m_Handles.clear(); break;
-		case Kind::Gamma: m_Handles.clear(); m_GammaV = 0.5f; break;
+		case Kind::Gamma: m_Handles.clear(); m_GammaV = kGammaStart; break;
 		case Kind::Reflect:
 			m_Handles.clear();
 			m_Origin = { -3.4f, 1.6f };
 			m_Angle = -0.6f;
 			m_Aimed = false;
-			m_Fuzz = 0.3f;
+			m_Fuzz = kFuzzStart;
 			break;
 		case Kind::Refract:
 			m_Handles.clear();
 			m_Angle = 2.2f; // where the ray comes from, round the point it meets the glass
 			m_Aimed = false;
-			m_Ior = 1.5f;
+			m_Ior = kIorStart;
 			break;
 		case Kind::Camera: // the eye on the ground, seen from a three-quarter view of its line of sight
 			m_Handles = { { 3.0f, 3.5f } };
 			m_EyeH = 2.0f;
-			m_Fov = 50.0f;
-			m_Roll = 0.0f;
+			m_Fov = kFovStart;
+			m_Roll = kRollStart;
 			m_Yaw = -0.15f;
 			m_Pitch = 0.4f;
 			break;
-		case Kind::Lens: m_Handles.clear(); m_Aperture = 0.6f; m_Focus = 6.0f; break;
+		case Kind::Lens: m_Handles.clear(); m_Aperture = kApertureStart; m_Focus = kFocusStart; break;
 		}
 		m_Bounces.clear();
 		m_Counts.clear();
 		m_CountsMode = -1;
+	}
+
+	// What a step doesn't let the reader change is as the figure starts: an index left at
+	// 2 on one step would change the next steps' angles (and the critical one their words
+	// give), and a lens closed to a pinhole would leave the focusing exercise no answer.
+	// The figures of the other parts draw the same way (transform: no turn, no stretch).
+	void FigureView::settle_hidden(const Figure& f) {
+		switch (f.kind) {
+		case Kind::PixelSamples: if (!f.shows("samples")) m_Samples = kSamplesStart; break;
+		case Kind::Gamma: if (!f.shows("value") && f.goal != "gamma") m_GammaV = kGammaStart; break;
+		case Kind::Reflect: if (!f.shows("fuzz")) m_Fuzz = kFuzzStart; break;
+		case Kind::Refract: if (!f.shows("ior")) m_Ior = kIorStart; break;
+		case Kind::Camera:
+			if (!f.shows("roll")) m_Roll = kRollStart;
+			if (!f.shows("fov")) m_Fov = kFovStart;
+			break;
+		case Kind::Lens:
+			if (!f.shows("aperture")) m_Aperture = kApertureStart;
+			if (!f.shows("focus") && f.goal != "balance") m_Focus = kFocusStart;
+			break;
+		default: break;
+		}
 	}
 
 	void FigureView::set_goal(const Figure& f) {
@@ -334,6 +361,7 @@ namespace editor {
 		m_Clock += m_Dt;
 		if (!m_Started || f.kind != m_Kind) start(f.kind);
 		m_Shows = std::set<std::string>(f.show.begin(), f.show.end());
+		settle_hidden(f); // before the goal, whose random targets read the sliders
 		set_goal(f);
 		m_Exercise.active = !f.goal.empty();
 		m_Exercise.random = f.random;

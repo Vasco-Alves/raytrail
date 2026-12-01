@@ -12,6 +12,7 @@
 // and a course loaded takes another language's words, and back, keeping the rest.
 
 #include "editor/learn/lessons.hpp"
+#include "editor/ui/link_address.hpp"
 #include "editor/panels/path_view.hpp" // PathProjector
 
 #include <nlohmann/json.hpp>
@@ -214,6 +215,22 @@ namespace {
 			for (const char* part : m.says) named = named && contains(e, part);
 			check(named, std::string("a mistake is caught and named -> ") + e);
 		}
+
+		// A link's address with parentheses of its own, in pairs, is whole: the page
+		// shows the words alone and opens the whole address (a reference to Wikipedia's
+		// Normal_(geometry) showed a ")" more and opened Normal_(geometry).
+		const auto address = [](const std::string& text) {
+			const size_t at = text.find("](") + 2, end = editor::ui::link_address_end(text, at);
+			return end == std::string::npos ? std::string("(open)") : text.substr(at, end - at);
+		};
+		check(address("[Normal (geometry)](https://en.wikipedia.org/wiki/Normal_(geometry)) and on") ==
+			"https://en.wikipedia.org/wiki/Normal_(geometry)", "a link's address keeps its own parentheses");
+		check(address("A [link](https://example.com) (and more).") == "https://example.com",
+			"a link ends at its own \")\", not at a later one");
+		check(address("[a](https://x.org/a_(b)_(c)) d") == "https://x.org/a_(b)_(c)", "parentheses in pairs, more than once");
+		check(address("[a](https://x.org/a_(b") == "(open)", "a link that doesn't close isn't one");
+		const std::string whole = error_of(R"({ "title": "T", "steps": [ { "title": "A", "text": "See [this](file:///a_(b))." } ] })");
+		check(contains(whole, "\"file:///a_(b)\""), "a link's whole address is checked, parentheses and all: " + whole);
 	}
 
 	// The figures of space and transforms: goals of three, four and five numbers, and
@@ -449,7 +466,7 @@ namespace {
 			else if (s.compare(i, 2, "**") == 0) ++m.bold, ++i;
 		}
 		for (size_t at = s.find("]("); at != std::string::npos; at = s.find("](", at + 2)) {
-			const size_t close = s.find(')', at + 2);
+			const size_t close = editor::ui::link_address_end(s, at + 2);
 			if (close != std::string::npos) m.links.insert(s.substr(at + 2, close - at - 2));
 		}
 		for (const char* target : { "{x}", "{y}", "{z}", "{k}", "{length}", "{name}", "{matrix}", "{pixel}" })

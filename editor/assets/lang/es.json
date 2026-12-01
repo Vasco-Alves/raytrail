@@ -368,6 +368,7 @@
 		"total internal reflection": "reflexión total interna",
 		"roll": "alabeo",
 		"image": "imagen",
+		"at": "mira",
 		"Looking straight down: vup and w point the same way, vup x w is zero, and the camera has no right.": "Mirando justo hacia abajo: vup y w apuntan hacia el mismo lado, vup x w es cero y la cámara no tiene derecha.",
 		"focus": "enfoque",
 		"lens": "lente",

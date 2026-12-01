@@ -1,4 +1,5 @@
 #include "editor/ui/rich_text.hpp"
+#include "editor/ui/link_address.hpp"
 #include "editor/ui/ui.hpp"
 
 #include <imgui.h>
@@ -623,7 +624,8 @@ namespace editor::ui {
 				if (p[0] == '[' && link < 0) {
 					// [words](address): a link, if it closes on the same paragraph.
 					const char* mid = std::strstr(p + 1, "](");
-					const char* close = mid ? std::strchr(mid + 2, ')') : nullptr;
+					const size_t end = mid ? link_address_end(mid + 2, 0) : std::string_view::npos;
+					const char* close = end != std::string_view::npos ? mid + 2 + end : nullptr;
 					if (close) {
 						flush();
 						link = static_cast<int>(urls.size());
