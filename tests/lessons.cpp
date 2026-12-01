@@ -652,8 +652,8 @@ namespace {
 			s3.sky == 0.0f, "a point inspected, and the BVH walked, over what the steps before set");
 		check(s0.compare == Compare::None && s0.nee == true && s0.gi == true && s0.inspect &&
 			s0.inspect->kind == Inspect::Kind::None && s0.walk_bvh == false && s0.render == true &&
-			s0.sky == raytrail::systems::RaytracerSystem::DEFAULT_SKY_INTENSITY,
-			"what no step sets comes from the lesson's defaults");
+			!s0.sky && !s0.ambient,
+			"what no step sets comes from the lesson's defaults (the sky from the lesson's scene)");
 		check(setup_at(*lesson, 0).view == DebugView::Normals && setup_at(*lesson, 0).nee == true,
 			"a step is the same however it is reached: back to the first, nothing of the later ones");
 	}

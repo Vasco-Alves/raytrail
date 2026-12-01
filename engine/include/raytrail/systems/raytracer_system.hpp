@@ -7,6 +7,7 @@
 #include <raytrail/render/bvh_walk.hpp>
 #include <raytrail/render/gpu_types.hpp>
 #include <raytrail/render/path_record.hpp>
+#include <raytrail/scene/environment.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -147,8 +148,9 @@ namespace raytrail::systems {
 		Vector3 sample_pixel(const raytrail::components::CameraComponent& camera,
 			const raytrail::components::TransformComponent& cam_transform, int x, int y, int width, int height, int sample = 0);
 
-		// Builds what the CPU tracer reads (the BVH, the flattened lights)
-		// without touching the GPU: for tests and tools that trace on the CPU.
+		// Builds what the CPU tracer reads (the BVH, the flattened lights, the
+		// environment) without touching the GPU: for tests and tools that trace
+		// on the CPU.
 		void prepare_cpu_scene(raytrail::Registry& registry);
 
 		// Pass the registry so the BVH can be rebuilt whenever the scene changes.
@@ -366,34 +368,14 @@ namespace raytrail::systems {
 			return ready(tech.bvh) && (cmp == Compare::None || ready(flipped(tech, cmp).bvh));
 		}
 
-		// --- Environment Settings (shared by the CPU and GPU backends) ---
-		// Defaults reproduce the classic outdoor-sky look (white horizon -> blue
-		// zenith with a subtle ambient fill). Kept as named constants so there is a
-		// single source of truth and the UI can offer a one-click reset.
-		static constexpr float   DEFAULT_AMBIENT_STRENGTH = 0.03f;
-		static constexpr Vector3 DEFAULT_SKY_HORIZON = { 1.0f, 1.0f, 1.0f };
-		static constexpr Vector3 DEFAULT_SKY_ZENITH = { 0.5f, 0.7f, 1.0f };
-		static constexpr float   DEFAULT_SKY_INTENSITY = 1.0f;
-
-		// Ambient fill applied to every surface from the sky gradient. It ignores
-		// occlusion, so it is the brightness floor you can never get below.
-		// Set to 0 for true black where no direct/indirect light reaches.
-		float   ambient_strength = DEFAULT_AMBIENT_STRENGTH;
-		// Sky gradient sampled by escaping rays (the background) and by the ambient
-		// term: horizon at the bottom of the dome, zenith at the top.
-		Vector3 sky_horizon_color = DEFAULT_SKY_HORIZON;
-		Vector3 sky_zenith_color = DEFAULT_SKY_ZENITH;
-		// Master multiplier on the sky brightness (background + ambient source).
-		// Set to 0 for a pure black background.
-		float   sky_intensity = DEFAULT_SKY_INTENSITY;
-
-		// Restores the four environment settings above to their defaults.
-		void reset_environment() {
-			ambient_strength = DEFAULT_AMBIENT_STRENGTH;
-			sky_horizon_color = DEFAULT_SKY_HORIZON;
-			sky_zenith_color = DEFAULT_SKY_ZENITH;
-			sky_intensity = DEFAULT_SKY_INTENSITY;
-		}
+		// --- Environment: the scene's sky (scene/environment.hpp) ---
+		// Part of the scene, not a setting of the tracer: it renders the one it
+		// finds in the registry it's given. Each build of the scene (reset_
+		// accumulation with a registry, prepare_cpu_scene) takes it, and so does
+		// each on_update and RT Play frame, which restart the accumulation when
+		// it changed since the last. The tracer's paths, its inspector's
+		// included, use it as last taken.
+		const raytrail::scene::Environment& environment() const { return m_Environment; }
 
 		// --- Camera / Tonemap (shared by both backends) ---
 		float exposure = 0.6f;        // tonemap brightness before the ACES curve
@@ -466,9 +448,8 @@ namespace raytrail::systems {
 		Vector3 direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, uint32_t& seed,
 			float p_spec, bool cosine, bool mis, bool bvh, std::vector<raytrail::raytracing::ShadowSample>* shadows = nullptr);
 
-		// Evaluates the art-directable sky gradient (horizon -> zenith -> intensity).
-		// Used both as the background for escaping rays and as the ambient source.
-		// dir must be unit length.
+		// The scene's sky along `dir` (unit length), as last taken (m_Environment):
+		// what escaping rays find, and the ambient fill's source.
 		Vector3 sky_color(const Vector3& dir) const;
 
 		raytrail::raytracing::Ray generate_camera_ray(int x, int y, int width, int height, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform, uint32_t frame_count, uint32_t& seed);
@@ -478,6 +459,11 @@ namespace raytrail::systems {
 		int m_Height = 0;
 		int m_FrameCount = 1;
 		uint64_t m_RestartCount = 0; // see get_restart_count
+
+		// The scene's environment as last taken from its registry (see environment()).
+		raytrail::scene::Environment m_Environment;
+		// Takes the registry's environment; true when it changed.
+		bool take_environment(raytrail::Registry& registry);
 
 		std::vector<Vector3> m_AccumulationBuffer;
 		std::vector<float>   m_AccumulationSquares; // the squares of the samples' luminance, summed (Noise)

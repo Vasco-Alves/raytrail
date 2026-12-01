@@ -17,6 +17,7 @@
 #include "raytrail/core/file_system.hpp"
 #include "raytrail/core/logger.hpp"
 #include "raytrail/render/bvh.hpp" // a model's bounds, cached with its BVH
+#include "raytrail/scene/environment.hpp"
 #include <raytrail/ecs/ecs.hpp>
 
 namespace raytrail::render {
@@ -61,6 +62,17 @@ namespace raytrail::render {
 	static Mesh s_SphereMesh = { 0 };
 	static Mesh s_PlaneMesh = { 0 };
 	static Material s_PrimitiveMaterial = { 0 }; // default texture, white: the colour is per instance
+
+	// The sky pass (draw_sky): its program (sky.vs/.fs), which draws one triangle
+	// over the target from an empty vertex array, and its uniforms.
+	static Shader s_SkyShader;
+	static bool s_SkyReady = false;
+	static unsigned int s_SkyVao = 0;
+	struct SkyLocs {
+		int cam_fwd = -1, cam_right = -1, cam_up = -1, fov_scale = -1, aspect = -1;
+		int horizon = -1, zenith = -1, intensity = -1, exposure = -1;
+	};
+	static SkyLocs s_SkyLoc;
 
 	inline static ::Color to_ray(raytrail::Color c) { return ::Color{ c.r, c.g, c.b, c.a }; }
 
@@ -419,6 +431,27 @@ namespace raytrail::render {
 		s_SphereMesh = GenMeshSphere(1.0f, 32, 32);
 		s_PlaneMesh = GenMeshPlane(2.0f, 2.0f, 1, 1);
 		s_PrimitiveMaterial = LoadMaterialDefault();
+
+		// 6. The sky pass. raylib hands back its default shader when one fails to
+		// build: then there is no sky pass, and the views show their clear colour.
+		vsCode = raytrail::fs::read_text("engine://shaders/sky.vs");
+		fsCode = raytrail::fs::read_text("engine://shaders/sky.fs");
+		s_SkyShader = LoadShaderFromMemory(vsCode.c_str(), fsCode.c_str());
+		s_SkyVao = rlLoadVertexArray();
+		s_SkyReady = s_SkyShader.id != 0 && s_SkyShader.id != rlGetShaderIdDefault() && s_SkyVao != 0;
+		if (s_SkyReady) {
+			s_SkyLoc.cam_fwd = GetShaderLocation(s_SkyShader, "cam_fwd");
+			s_SkyLoc.cam_right = GetShaderLocation(s_SkyShader, "cam_right");
+			s_SkyLoc.cam_up = GetShaderLocation(s_SkyShader, "cam_up");
+			s_SkyLoc.fov_scale = GetShaderLocation(s_SkyShader, "fov_scale");
+			s_SkyLoc.aspect = GetShaderLocation(s_SkyShader, "aspect");
+			s_SkyLoc.horizon = GetShaderLocation(s_SkyShader, "sky_horizon");
+			s_SkyLoc.zenith = GetShaderLocation(s_SkyShader, "sky_zenith");
+			s_SkyLoc.intensity = GetShaderLocation(s_SkyShader, "sky_intensity");
+			s_SkyLoc.exposure = GetShaderLocation(s_SkyShader, "exposure");
+		} else {
+			raytrail::logger::error("The sky's shader (sky.vs/.fs) didn't build: the views show no sky");
+		}
 	}
 
 	void shutdown() {
@@ -435,6 +468,10 @@ namespace raytrail::render {
 
 		UnloadShader(s_LightingShader);
 		UnloadShader(s_DepthShader);
+		UnloadShader(s_SkyShader); // (not raylib's default: UnloadShader leaves that one)
+		if (s_SkyVao != 0) rlUnloadVertexArray(s_SkyVao);
+		s_SkyVao = 0;
+		s_SkyReady = false;
 		if (s_ShadowMap.id != 0) {
 			rlUnloadTexture(s_ShadowMap.depth.id);
 			rlUnloadFramebuffer(s_ShadowMap.id);
@@ -445,6 +482,43 @@ namespace raytrail::render {
 
 	void clear_world(raytrail::Color color) {
 		ClearBackground(to_ray(color));
+	}
+
+	void draw_sky(const raytrail::scene::Environment& env, const raytrail::components::TransformComponent& view_t,
+		const raytrail::components::CameraComponent& view_c, float exposure) {
+		if (!s_SkyReady) return;
+		rlDrawRenderBatchActive(); // whatever rlgl has batched goes under the sky
+
+		// The camera as render_world's view sets it up (BeginMode3D's look-at and
+		// its aspect, the bound target's), as the path tracer's basis.
+		const Vector3 eye = view_t.world_position();
+		const Vector3 target = { view_c.target.x, view_c.target.y, view_c.target.z };
+		Vector3 fwd = Vector3Subtract(target, eye);
+		if (Vector3Length(fwd) < 1e-6f) fwd = { 0.0f, 0.0f, -1.0f };
+		fwd = Vector3Normalize(fwd);
+		Vector3 right = Vector3CrossProduct(fwd, { view_c.up.x, view_c.up.y, view_c.up.z });
+		if (Vector3Length(right) < 1e-6f) right = Vector3CrossProduct(fwd, { 1.0f, 0.0f, 0.0f });
+		right = Vector3Normalize(right);
+		const Vector3 up = Vector3CrossProduct(right, fwd);
+		const float fov_scale = view_c.projection == CAMERA_ORTHOGRAPHIC ? 0.0f : std::tan(view_c.fov * 0.5f * DEG2RAD);
+		const float aspect = static_cast<float>(std::max(1, rlGetFramebufferWidth())) / static_cast<float>(std::max(1, rlGetFramebufferHeight()));
+
+		rlDisableDepthTest(); // (as it is outside BeginMode3D): the sky writes no depth
+		rlEnableShader(s_SkyShader.id);
+		rlSetUniform(s_SkyLoc.cam_fwd, &fwd, RL_SHADER_UNIFORM_VEC3, 1);
+		rlSetUniform(s_SkyLoc.cam_right, &right, RL_SHADER_UNIFORM_VEC3, 1);
+		rlSetUniform(s_SkyLoc.cam_up, &up, RL_SHADER_UNIFORM_VEC3, 1);
+		rlSetUniform(s_SkyLoc.fov_scale, &fov_scale, RL_SHADER_UNIFORM_FLOAT, 1);
+		rlSetUniform(s_SkyLoc.aspect, &aspect, RL_SHADER_UNIFORM_FLOAT, 1);
+		rlSetUniform(s_SkyLoc.horizon, &env.horizon, RL_SHADER_UNIFORM_VEC3, 1);
+		rlSetUniform(s_SkyLoc.zenith, &env.zenith, RL_SHADER_UNIFORM_VEC3, 1);
+		rlSetUniform(s_SkyLoc.intensity, &env.intensity, RL_SHADER_UNIFORM_FLOAT, 1);
+		rlSetUniform(s_SkyLoc.exposure, &exposure, RL_SHADER_UNIFORM_FLOAT, 1);
+		if (rlEnableVertexArray(s_SkyVao)) {
+			rlDrawVertexArray(0, 3);
+			rlDisableVertexArray();
+		}
+		rlDisableShader();
 	}
 
 	void make_opaque(int width, int height) {

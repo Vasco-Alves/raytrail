@@ -29,6 +29,7 @@
 #include <raytrail/ecs/ecs.hpp>
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/ecs/component_registry.hpp>
+#include <raytrail/scene/environment.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
 #include <raytrail/core/logger.hpp>
 
@@ -68,9 +69,10 @@ namespace editor {
 	}
 
 	// =========================================================================
-	// ENVIRONMENT TRACK — the raytracer's sky + ambient settings over time
-	// (sunsets, sky ramps, ambient fades). Captured from the live Raytracer
-	// Settings values, exactly like camera keys capture the live camera.
+	// ENVIRONMENT TRACK — the scene's sky + ambient over time (sunsets, sky
+	// ramps, ambient fades). Captured from the scene's environment (Raytracer
+	// Settings > Environment), exactly like camera keys capture the live camera,
+	// and applied back onto it, as entity tracks are onto their components.
 	// =========================================================================
 	struct EnvironmentKeyframe {
 		float time = 0.0f;
@@ -81,11 +83,19 @@ namespace editor {
 		float sky_intensity = 1.0f;
 	};
 
-	inline void apply_environment(const EnvironmentKeyframe& k, raytrail::systems::RaytracerSystem& raytracer) {
-		raytracer.ambient_strength = k.ambient_strength;
-		raytracer.sky_horizon_color = k.sky_horizon;
-		raytracer.sky_zenith_color = k.sky_zenith;
-		raytracer.sky_intensity = k.sky_intensity;
+	// The key's sky, with the rest of `env` as it is.
+	inline raytrail::scene::Environment keyed_environment(const EnvironmentKeyframe& k, raytrail::scene::Environment env) {
+		env.ambient = k.ambient_strength;
+		env.horizon = k.sky_horizon;
+		env.zenith = k.sky_zenith;
+		env.intensity = k.sky_intensity;
+		return env;
+	}
+
+	// Puts the key's sky on the scene's environment (as an animation does, not an
+	// edit: the scene isn't marked changed, as entity tracks don't mark it).
+	inline void apply_environment(const EnvironmentKeyframe& k, raytrail::Registry& reg) {
+		raytrail::scene::set_environment(reg, keyed_environment(k, raytrail::scene::environment(reg)));
 	}
 
 	// =========================================================================

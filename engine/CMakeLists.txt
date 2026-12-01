@@ -11,6 +11,7 @@ set(SOURCES
     "src/scripting/script_manager.cpp"
     "src/systems/script_system.cpp"
     "src/scene/scene_manager.cpp"
+    "src/scene/environment.cpp"
     "src/systems/transform_system.cpp"
     "src/core/vfs.cpp" 
     "src/core/logger.cpp"

@@ -190,8 +190,10 @@
 //   "compare_split":  where the split is, across the image (0-1)
 //   "aperture":       the lens's radius, for depth of field (0-0.5; 0: a pinhole, all sharp)
 //   "focus_distance": how far from the camera things are sharp (0.1-100)
-//   "sky":            the sky's intensity (0-2; 0: black, and no light from it)
-//   "ambient":        the ambient fill, the floor of light where none reaches (0-1)
+//   "sky":            the sky's intensity (0-2; 0: black, and no light from it); a step
+//                     without it, as the lesson's scene has it
+//   "ambient":        the ambient fill, the floor of light where none reaches (0-1); a step
+//                     without it, as the lesson's scene has it
 //   "inspect":        { "at": [x, y, z] }: the Path Inspector shows the pixel that sees this
 //                     point of the world, wherever the camera and the image's size put it;
 //                     { "point": [x, y, z] }: it shows that point itself, its samples' paths
@@ -369,9 +371,9 @@ namespace editor::lessons {
 	void take_words(Course& course, const Course& from);
 
 	// How the lab starts every lesson, before its first step: the image in Render
-	// mode, every feature and technique on, no split, a pinhole (all sharp), the sky
-	// and the ambient fill as the tracer starts them, nothing inspected. (Not the
-	// camera: a lesson's first step sets it.)
+	// mode, every feature and technique on, no split, a pinhole (all sharp), nothing
+	// inspected. (Not the camera: a lesson's first step sets it. Nor the sky and the
+	// ambient fill, the lesson's scene's: each step begins from those the scene has.)
 	Setup lesson_defaults();
 
 	// Overlays `over` on `base`: whatever `over` sets.

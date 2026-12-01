@@ -11,13 +11,14 @@ namespace editor {
 	// the window shows only while there is one of those, so selecting a camera
 	// brings it up; docked, it stays, showing the camera Play looks through when
 	// neither is there. The scene is drawn as the game's raster view draws it
-	// (shadows, no grid or gizmos), at the game's aspect ratio (its export size),
-	// with bars where the window's differs.
+	// (its sky, shadows, no grid or gizmos), at the game's aspect ratio (its
+	// export size), with bars where the window's differs.
 	class CameraPreviewPanel {
 	public:
 		// Draws the camera's view into the texture, at the window's size in the last
-		// frame; call before the ImGui frame. `aspect_w` x `aspect_h`: the game's size.
-		void render(raytrail::Entity selected, int aspect_w, int aspect_h);
+		// frame; call before the ImGui frame. `aspect_w` x `aspect_h`: the game's size;
+		// `exposure`: the sky's, as the game's (the path tracer's exposure).
+		void render(raytrail::Entity selected, int aspect_w, int aspect_h, float exposure);
 		// The window. `open` goes false when it is closed.
 		void on_imgui_render(raytrail::Entity selected, bool& open);
 		// Forgets the pinned camera: a scene load makes every entity anew.

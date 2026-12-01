@@ -5,6 +5,7 @@
 #include <raytrail/core/engine.hpp>
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/render/renderer.hpp>
+#include <raytrail/scene/environment.hpp>
 
 #include <rlImGui.h>
 
@@ -58,7 +59,7 @@ namespace editor {
 		return {};
 	}
 
-	void CameraPreviewPanel::render(raytrail::Entity selected, int aspect_w, int aspect_h) {
+	void CameraPreviewPanel::render(raytrail::Entity selected, int aspect_w, int aspect_h, float exposure) {
 		raytrail::Entity camera = shown(selected);
 		if (!camera.is_valid() || m_Size.x < 4.0f || m_Size.y < 4.0f) return;
 
@@ -77,12 +78,13 @@ namespace editor {
 		}
 
 		// As the game's raster view draws it (game/src/main.cpp): the shadow pass
-		// first, since it binds its own framebuffer.
+		// first, since it binds its own framebuffer, then the sky and the world.
 		const TransformComponent& t = camera.get_component<TransformComponent>();
 		const CameraComponent& cam = camera.get_component<CameraComponent>();
 		raytrail::render::render_shadows({ t.position.x, t.position.y, t.position.z });
 		BeginTextureMode(m_Texture);
 		raytrail::render::clear_world(raytrail::Color{ 30, 30, 30, 255 });
+		raytrail::render::draw_sky(raytrail::scene::environment(raytrail::get_registry()), t, cam, exposure);
 		raytrail::render::render_world(&t, &cam);
 		raytrail::render::make_opaque(w, h);
 		EndTextureMode();

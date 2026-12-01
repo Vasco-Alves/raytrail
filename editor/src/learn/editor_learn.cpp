@@ -9,6 +9,7 @@
 #include <raymath.h>
 #include <raytrail/core/engine.hpp>
 #include <raytrail/core/logger.hpp>
+#include <raytrail/scene/environment.hpp>
 #include <raytrail/scene/scene_manager.hpp>
 #include <raytrail/systems/transform_system.hpp>
 
@@ -48,8 +49,7 @@ namespace editor {
 		lab.focus_distance = rt.focus_distance;
 		lab.cost_scale = rt.bvh_cost_max;
 		lab.noise_scale = rt.noise_max;
-		lab.sky = rt.sky_intensity;
-		lab.ambient = rt.ambient_strength;
+		lab.environment = raytrail::scene::environment(raytrail::get_registry());
 		lab.camera_transform = m_EditorCameraTransform;
 		lab.camera = m_EditorCamera;
 		lab.orbit_target = m_OrbitTarget;
@@ -73,8 +73,8 @@ namespace editor {
 		rt.focus_distance = lab.focus_distance;
 		rt.bvh_cost_max = lab.cost_scale;
 		rt.noise_max = lab.noise_scale;
-		rt.sky_intensity = lab.sky;
-		rt.ambient_strength = lab.ambient;
+		// (Not an edit: the scene isn't marked changed, as Learn's setup didn't.)
+		raytrail::scene::set_environment(raytrail::get_registry(), lab.environment);
 		m_EditorCameraTransform = lab.camera_transform;
 		m_EditorCamera = lab.camera;
 		m_OrbitTarget = lab.orbit_target;
@@ -197,6 +197,7 @@ namespace editor {
 		// Its shapes where they belong now, not on the next frame: the first step
 		// may start the path tracer at once, which builds its scene from them.
 		raytrail::systems::transform_update(raytrail::get_registry());
+		m_LessonEnvironment = raytrail::scene::environment(raytrail::get_registry());
 		m_PathInspectorPanel.clear();
 		m_LearnPanel.begin(lesson, step);
 		apply_lesson_setup(lessons::setup_at(l, m_LearnPanel.step()));
@@ -221,8 +222,14 @@ namespace editor {
 		if (s.light_bounce_only) rt.light_bounce_only = *s.light_bounce_only;
 		if (s.cost_scale) rt.bvh_cost_max = *s.cost_scale;
 		if (s.noise_scale) rt.noise_max = *s.noise_scale;
-		if (s.sky) rt.sky_intensity = *s.sky;
-		if (s.ambient) rt.ambient_strength = *s.ambient;
+		// The sky: the lesson scene's own, with what the steps so far set (not an
+		// edit of the scene). From the scene's, so a step is the same however reached.
+		{
+			raytrail::scene::Environment env = m_LessonEnvironment;
+			if (s.sky) env.intensity = *s.sky;
+			if (s.ambient) env.ambient = *s.ambient;
+			raytrail::scene::set_environment(raytrail::get_registry(), env);
+		}
 		if (s.samples) rt.preview_samples = *s.samples;
 		if (s.max_bounces) rt.max_bounces = *s.max_bounces;
 		if (s.gi) rt.enable_indirect = *s.gi;

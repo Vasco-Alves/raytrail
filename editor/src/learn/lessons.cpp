@@ -725,8 +725,8 @@ namespace editor::lessons {
 		s.compare_split = 0.5f;
 		s.aperture = 0.0f;
 		s.focus_distance = 10.0f;
-		s.sky = raytrail::systems::RaytracerSystem::DEFAULT_SKY_INTENSITY;
-		s.ambient = raytrail::systems::RaytracerSystem::DEFAULT_AMBIENT_STRENGTH;
+		// (Not the sky nor the ambient fill: the lesson's scene has them, and
+		// each step begins from its own.)
 		s.inspect = Inspect{};
 		s.path_steps = 0;
 		s.path_samples = 0;

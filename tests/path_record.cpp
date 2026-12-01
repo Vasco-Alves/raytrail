@@ -14,6 +14,7 @@
 #include "editor/panels/path_view.hpp"
 
 #include <raytrail/ecs/components.hpp>
+#include <raytrail/scene/environment.hpp>
 #include <raytrail/systems/camera_system.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
 #include <raytrail/systems/transform_system.hpp>
@@ -794,8 +795,18 @@ int main() {
 		raytrail::systems::RaytracerSystem lab;
 		lab.max_bounces = 4;
 		lab.firefly_clamp = 0.0f; // the clamp cuts the rare bright samples a technique may need
-		lab.ambient_strength = 0.0f;
-		lab.prepare_cpu_scene(lab_reg);
+		// The scene measured, with the sky's intensity given (the scene's, as the
+		// tracer takes it when it builds) and no ambient fill.
+		raytrail::Registry* lab_scene = &lab_reg;
+		const auto use_scene = [&](raytrail::Registry& reg, float sky) {
+			lab_scene = &reg;
+			raytrail::scene::Environment env;
+			env.intensity = sky;
+			env.ambient = 0.0f;
+			raytrail::scene::set_environment(reg, env);
+			lab.prepare_cpu_scene(reg);
+		};
+		use_scene(lab_reg, 1.0f);
 
 		// The mean luminance of `n` samples of each of a few pixels of the
 		// floor, its standard error, and the noise: one sample's spread within
@@ -804,7 +815,7 @@ int main() {
 		struct Estimate { double mean = 0.0, error = 0.0, noise = 0.0; };
 		const auto estimate = [&](const Techniques& t, int n, float sky) {
 			lab.techniques = t;
-			lab.sky_intensity = sky;
+			use_scene(*lab_scene, sky);
 			double sum = 0.0, variance = 0.0;
 			int pixels = 0;
 			for (int y = 25; y < h; y += 5) {
@@ -908,7 +919,7 @@ int main() {
 		add_shape(mis_reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 20.0f, 1.0f, 20.0f }, raytrail::Color{ 210, 210, 210 }, 0.35f, 1.0f);
 		add_shape(mis_reg, Shape3DComponent::Sphere, { 0.0f, 2.2f, -2.5f }, { 3.0f, 3.0f, 3.0f }, raytrail::Color{ 255, 240, 220 }, 1.0f, 0.0f, 2.0f);
 		raytrail::systems::transform_update(mis_reg);
-		lab.prepare_cpu_scene(mis_reg);
+		use_scene(mis_reg, 0.0f);
 		Techniques no_mis;
 		no_mis.mis = false;
 		const Estimate e_mis = estimate(Techniques{}, 256, 0.0f), e_split = estimate(no_mis, 256, 0.0f), e_bounce = estimate(no_nee, 256, 0.0f);
@@ -954,7 +965,7 @@ int main() {
 		add_shape(cube_reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 20.0f, 1.0f, 20.0f }, raytrail::Color{ 200, 200, 200 }, 1.0f, 0.0f);
 		add_shape(cube_reg, Shape3DComponent::Cube, { -0.8f, 0.6f, -1.0f }, { 1.2f, 1.2f, 1.2f }, raytrail::Color{ 255, 230, 200 }, 1.0f, 0.0f, 3.0f);
 		raytrail::systems::transform_update(cube_reg);
-		lab.prepare_cpu_scene(cube_reg);
+		use_scene(cube_reg, 0.0f);
 		const Estimate cube_nee = estimate(Techniques{}, 256, 0.0f), cube_bounce = estimate(no_nee, 256, 0.0f);
 		std::printf("[path_record] a cube emitter's light (mean +- error): %.4f +- %.4f by light sampling, %.4f +- %.4f by the bounces alone\n",
 			cube_nee.mean, cube_nee.error, cube_bounce.mean, cube_bounce.error);

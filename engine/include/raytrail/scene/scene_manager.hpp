@@ -12,6 +12,9 @@ namespace raytrail {
 		void clear();
 
 		// --- Operate on the global registry (raytrail::get_registry()) ---
+		// A scene is its entities and its environment, the sky
+		// (scene/environment.hpp), which the registry keeps too: both go to the
+		// file and come back from it.
 
 		// Reads a JSON file and populates the ECS
 		bool load(const std::string& filepath);

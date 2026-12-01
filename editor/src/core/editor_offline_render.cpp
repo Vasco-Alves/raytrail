@@ -151,7 +151,7 @@ namespace editor {
 		if (!m_Animation.keys.empty())
 			apply_keyframe(m_Animation.evaluate(t), m_EditorCameraTransform, m_EditorCamera, m_Raytracer);
 		if (!m_Animation.env_keys.empty())
-			apply_environment(m_Animation.evaluate_env(t), m_Raytracer);
+			apply_environment(m_Animation.evaluate_env(t), raytrail::get_registry());
 		if (!m_Animation.light_keys.empty())
 			apply_light_bounce(m_Animation.evaluate_light(t), m_Raytracer);
 		apply_inspector_tracks(m_Animation, t, inspector_targets());

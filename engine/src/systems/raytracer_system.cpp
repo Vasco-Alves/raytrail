@@ -349,6 +349,13 @@ namespace raytrail::systems {
 		++m_RestartCount;
 	}
 
+	bool RaytracerSystem::take_environment(raytrail::Registry& registry) {
+		const raytrail::scene::Environment& env = raytrail::scene::environment(registry);
+		if (env == m_Environment) return false;
+		m_Environment = env;
+		return true;
+	}
+
 	void RaytracerSystem::reset_accumulation(raytrail::Registry* registry) {
 		m_FrameCount = 1;
 		++m_RestartCount;
@@ -396,6 +403,8 @@ namespace raytrail::systems {
 			m_LastSceneHash = hash;
 			m_RealtimeBuilt = true;
 		}
+		// The sky, which the hash doesn't cover: taken every frame (a copy).
+		take_environment(registry);
 
 		// Clear the accumulation buffer for a fresh burst (does NOT rebuild the
 		// scene — that's the conditional block above).
@@ -591,6 +600,10 @@ namespace raytrail::systems {
 		// Using a const pointer enforces that and prevents accidental writes from
 		// any future code path inside trace_ray.
 		m_ActiveRegistry = &registry;
+
+		// The scene's sky: a change restarts the accumulation, as the samples
+		// under the old sky would stay in the image.
+		if (take_environment(registry)) reset_accumulation();
 
 		// Restart the accumulation when the camera moves: samples taken from another
 		// viewpoint would smear into the image. The BVH is left untouched.
@@ -793,14 +806,8 @@ namespace raytrail::systems {
 	}
 
 	Vector3 RaytracerSystem::sky_color(const Vector3& dir) const {
-		// Horizon-to-zenith gradient, scaled by the master intensity.
 		// Mirrors sample_sky() in raytracer.comp so both backends match.
-		float t = 0.5f * (dir.y + 1.0f);
-		return Vector3{
-			((1.0f - t) * sky_horizon_color.x + t * sky_zenith_color.x) * sky_intensity,
-			((1.0f - t) * sky_horizon_color.y + t * sky_zenith_color.y) * sky_intensity,
-			((1.0f - t) * sky_horizon_color.z + t * sky_zenith_color.z) * sky_intensity
-		};
+		return raytrail::scene::sky_radiance(m_Environment, dir);
 	}
 
 	Vector3 RaytracerSystem::shadow_transmittance(const Vector3& origin, const Vector3& dir, float max_t, bool bvh) {
@@ -1271,9 +1278,10 @@ namespace raytrail::systems {
 
 		// Ambient fill (sky-derived, art-directable) on the diffuse part.
 		Vector3 sky_amb = sky_color(p.normal);
-		local.x += sky_amb.x * ambient_strength * s.diffuse.x;
-		local.y += sky_amb.y * ambient_strength * s.diffuse.y;
-		local.z += sky_amb.z * ambient_strength * s.diffuse.z;
+		const float ambient = m_Environment.ambient;
+		local.x += sky_amb.x * ambient * s.diffuse.x;
+		local.y += sky_amb.y * ambient * s.diffuse.y;
+		local.z += sky_amb.z * ambient * s.diffuse.z;
 		if (record) {
 			vertex().hit = PathVertex::Hit::Surface;
 			vertex().emitted = local;
@@ -1429,6 +1437,9 @@ namespace raytrail::systems {
 	}
 
 	void RaytracerSystem::flatten_scene(raytrail::Registry& registry) {
+		// The scene's sky comes with it.
+		take_environment(registry);
+
 		m_GPUNodes.clear();
 		m_GPUMaterials.clear();
 		m_GPUPrimitives.clear();
@@ -1734,11 +1745,11 @@ namespace raytrail::systems {
 			rlSetUniform(loc.num_emitters, &num_emit, RL_SHADER_UNIFORM_INT, 1);
 			rlSetUniform(loc.num_primitives, &num_prims, RL_SHADER_UNIFORM_INT, 1); // the builds without the BVH
 
-			// Environment uniforms (sky gradient + ambient fill) — match the CPU path.
-			rlSetUniform(loc.ambient_strength, &ambient_strength, RL_SHADER_UNIFORM_FLOAT, 1);
-			rlSetUniform(loc.sky_horizon, &sky_horizon_color, RL_SHADER_UNIFORM_VEC3, 1);
-			rlSetUniform(loc.sky_zenith, &sky_zenith_color, RL_SHADER_UNIFORM_VEC3, 1);
-			rlSetUniform(loc.sky_intensity, &sky_intensity, RL_SHADER_UNIFORM_FLOAT, 1);
+			// The scene's sky (gradient + ambient fill) — match the CPU path.
+			rlSetUniform(loc.ambient_strength, &m_Environment.ambient, RL_SHADER_UNIFORM_FLOAT, 1);
+			rlSetUniform(loc.sky_horizon, &m_Environment.horizon, RL_SHADER_UNIFORM_VEC3, 1);
+			rlSetUniform(loc.sky_zenith, &m_Environment.zenith, RL_SHADER_UNIFORM_VEC3, 1);
+			rlSetUniform(loc.sky_intensity, &m_Environment.intensity, RL_SHADER_UNIFORM_FLOAT, 1);
 
 			// Camera / lens uniforms (tonemap exposure + depth of field).
 			rlSetUniform(loc.exposure, &exposure, RL_SHADER_UNIFORM_FLOAT, 1);

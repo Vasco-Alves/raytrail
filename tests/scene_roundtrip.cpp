@@ -2,13 +2,17 @@
 //
 // Builds a scene with one entity carrying (almost) every persisted component plus
 // a parent/child hierarchy, then verifies that:
-//   * save -> load -> save produces identical JSON (serialize/deserialize is stable), and
-//   * key values and the parent/child links survive the round trip.
+//   * save -> load -> save produces identical JSON (serialize/deserialize is stable),
+//   * key values and the parent/child links survive the round trip, and
+//   * the scene's environment (its sky) goes to the file and comes back, a file
+//     without one (saved before it existed) loads with the default sky, and the
+//     entity that keeps it stays out of the scene's entities.
 //
 // Asset-backed components (Model/AudioSource/BackgroundMusic) are included with
 // empty paths so their load path never touches the GPU/audio device.
 
 #include <raytrail/ecs/ecs.hpp>
+#include <raytrail/scene/environment.hpp>
 #include <raytrail/scene/scene_manager.hpp>
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/ecs/physics_components.hpp>
@@ -147,6 +151,63 @@ int main() {
 
 	auto* scr = reg2.try_get_component<ScriptComponent>(p);
 	CHECK(scr && scr->scripts.size() == 1 && scr->scripts[0].path == "scripts/test.lua");
+
+	// --- The environment (the sky) goes with the scene ---
+	{
+		using raytrail::scene::Environment;
+		// A scene without one has the default, and saving writes it out.
+		CHECK(raytrail::scene::environment(reg) == Environment{});
+		CHECK(a.contains("environment") && raytrail::scene::environment_from_json(a["environment"]) == Environment{});
+
+		Environment sunset;
+		sunset.horizon = { 1.0f, 0.55f, 0.25f };
+		sunset.zenith = { 0.15f, 0.2f, 0.45f };
+		sunset.intensity = 1.75f;
+		sunset.ambient = 0.125f;
+		raytrail::scene::set_environment(reg, sunset);
+		CHECK(raytrail::scene::environment(reg) == sunset);
+
+		const std::string path_c = "rt_scene_c.json", path_d = "rt_scene_d.json";
+		CHECK(raytrail::scene_manager::save(reg, path_c));
+		raytrail::Registry reg3;
+		CHECK(raytrail::scene_manager::load(reg3, path_c));
+		CHECK(raytrail::scene::environment(reg3) == sunset); // the sky came back as it was
+		CHECK(raytrail::scene_manager::save(reg3, path_d));
+		CHECK(read_json(path_c) == read_json(path_d));        // and saves the same again
+
+		// It keeps no Transform: the scene's entities are still the two, with their ids.
+		int with_transform = 0;
+		for (auto [e, t] : reg3.view<TransformComponent>()) { (void)e; (void)t; ++with_transform; }
+		CHECK(with_transform == 2);
+		CHECK(read_json(path_d)["entities"].size() == 2);
+		CHECK(find_by_tag(reg3, "Parent") != raytrail::entity::null && find_by_tag(reg3, "Parent") == p);
+
+		// A scene saved before the environment existed (no block) loads with the
+		// default sky, and so does a block missing some of it.
+		nlohmann::ordered_json old = read_json(path_c);
+		old.erase("environment");
+		{
+			std::ofstream f(path_d);
+			f << old.dump(4);
+		}
+		CHECK(raytrail::scene_manager::load(reg3, path_d));
+		CHECK(raytrail::scene::environment(reg3) == Environment{});
+		nlohmann::ordered_json partial = read_json(path_c);
+		partial["environment"].erase("zenith");
+		partial["environment"]["horizon"] = "not three numbers";
+		{
+			std::ofstream f(path_d);
+			f << partial.dump(4);
+		}
+		CHECK(raytrail::scene_manager::load(reg3, path_d));
+		const Environment& kept = raytrail::scene::environment(reg3);
+		CHECK(kept.horizon == Environment{}.horizon && kept.zenith == Environment{}.zenith);
+		CHECK(std::fabs(kept.intensity - 1.75f) < 1e-6f && std::fabs(kept.ambient - 0.125f) < 1e-6f);
+
+		// Emptying the scene empties its sky too.
+		reg3.clear();
+		CHECK(raytrail::scene::environment(reg3) == Environment{});
+	}
 
 	if (g_failures == 0) {
 		std::cout << "[scene_roundtrip] PASSED\n";

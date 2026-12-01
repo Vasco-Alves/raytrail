@@ -27,6 +27,7 @@
 #include <raytrail/input/input.hpp>
 #include <raytrail/audio/audio.hpp>
 #include <raytrail/render/renderer.hpp>
+#include <raytrail/scene/environment.hpp>
 #include <raytrail/scene/scene_manager.hpp>
 #include <raytrail/ecs/script_component.hpp>
 #include <raytrail/ecs/audio_components.hpp>
@@ -508,7 +509,7 @@ namespace editor {
 			m_TrailViewPanel.render(m_PathInspectorPanel, m_Raytracer, m_EditorCamera, m_EditorCameraTransform);
 		// And what a scene camera sees.
 		if (active_panels().camera_preview && !m_IsExporting && !learn_page)
-			m_CameraPreviewPanel.render(m_HierarchyPanel.get_selected_entity(), m_ExportGameW, m_ExportGameH);
+			m_CameraPreviewPanel.render(m_HierarchyPanel.get_selected_entity(), m_ExportGameW, m_ExportGameH, m_Raytracer.exposure);
 
 		// 2. Render the UI
 		ClearBackground(BLACK);
@@ -711,6 +712,8 @@ namespace editor {
 		m_ViewportPanel.begin_render();
 
 		raytrail::render::clear_world(raytrail::Color{ 30, 30, 30, 255 });
+		// The scene's sky behind it, as Render mode shows it (the same exposure).
+		raytrail::render::draw_sky(raytrail::scene::environment(raytrail::get_registry()), *view_t, *view_c, m_Raytracer.exposure);
 		raytrail::render::render_world(view_t, view_c);
 
 		// --- Pack ECS data into a raw Raylib struct to draw the grid & gizmos ---
@@ -1647,6 +1650,9 @@ namespace editor {
 		j["height"] = std::max(240, m_ExportGameH);
 		j["vsync"] = m_ExportGameVsync;
 		j["renderer"] = m_ExportGameRaytraced ? "raytraced" : "raster";
+		// The tone curve's exposure (Raytracer Settings > Camera & Lens): the path
+		// tracer's image, or the sky behind the raster view, as the editor shows them.
+		j["exposure"] = m_Raytracer.exposure;
 		if (m_ExportGameRaytraced) {
 			// Snapshot of the Raytracer Settings the game will boot with.
 			nlohmann::json rt;
@@ -1654,12 +1660,8 @@ namespace editor {
 			rt["samples_per_frame"] = m_Raytracer.play_samples_per_frame;
 			rt["bounces"] = m_Raytracer.max_bounces;
 			rt["lock_noise_pattern"] = m_Raytracer.lock_noise_pattern;
-			rt["exposure"] = m_Raytracer.exposure;
 			rt["firefly_clamp"] = m_Raytracer.firefly_clamp;
-			rt["ambient_strength"] = m_Raytracer.ambient_strength;
-			rt["sky_horizon"] = { m_Raytracer.sky_horizon_color.x, m_Raytracer.sky_horizon_color.y, m_Raytracer.sky_horizon_color.z };
-			rt["sky_zenith"] = { m_Raytracer.sky_zenith_color.x, m_Raytracer.sky_zenith_color.y, m_Raytracer.sky_zenith_color.z };
-			rt["sky_intensity"] = m_Raytracer.sky_intensity;
+			// (The sky isn't here: it's the scene's, saved in its file.)
 			// Feature toggles — the game ships with exactly the look you set here.
 			rt["soft_shadows"] = m_Raytracer.enable_soft_shadows;
 			rt["reflections"] = m_Raytracer.enable_reflections;
@@ -2695,27 +2697,45 @@ namespace editor {
 			ImGui::Spacing();
 		}
 
-		// --- Environment (sky + ambient) ---
+		// --- Environment: the scene's sky (scene/environment.hpp), saved with it ---
 		if (section_header("##Environment", ICON_FA_CLOUD_SUN, tr("Environment"))) {
+			// It's the scene's, so it changes as a component does: live while a
+			// widget moves, then one step in the undo history (which marks the
+			// scene changed). Looking at it makes no environment for a scene
+			// without one; the tracer takes each change in its next frame.
+			using raytrail::scene::Environment;
+			auto& reg = raytrail::get_registry();
+			const Environment before = raytrail::scene::environment(reg);
+			Environment env = before;
+			const auto track = [&](bool changed) {
+				if (ImGui::IsItemActivated()) m_EnvironmentBeforeEdit = before;
+				if (changed) raytrail::scene::set_environment(reg, env);
+				if (ImGui::IsItemDeactivatedAfterEdit() && m_EnvironmentBeforeEdit != env)
+					m_CommandHistory.AddCommand(std::make_unique<ModifyComponentCommand<Environment>>(
+						raytrail::scene::environment_entity(reg), m_EnvironmentBeforeEdit, env));
+			};
 			if (begin_properties("##EnvironmentProps")) {
 				// Ambient fill: the occlusion-free brightness floor. 0 = true black
 				// where no direct or indirect light reaches.
 				property(tr("Ambient Fill"), tr("Brightness floor where no light reaches. 0 = true black."));
-				if (ImGui::SliderFloat("##AmbientFill", &m_Raytracer.ambient_strength, 0.0f, 1.0f, "%.3f")) m_Raytracer.reset_accumulation();
+				track(ImGui::SliderFloat("##AmbientFill", &env.ambient, 0.0f, 1.0f, "%.3f"));
 				// Sky gradient: also the background for rays that escape the scene.
 				property(tr("Sky Horizon"));
-				if (ImGui::ColorEdit3("##SkyHorizon", &m_Raytracer.sky_horizon_color.x)) m_Raytracer.reset_accumulation();
+				track(ImGui::ColorEdit3("##SkyHorizon", &env.horizon.x));
 				property(tr("Sky Zenith"));
-				if (ImGui::ColorEdit3("##SkyZenith", &m_Raytracer.sky_zenith_color.x)) m_Raytracer.reset_accumulation();
+				track(ImGui::ColorEdit3("##SkyZenith", &env.zenith.x));
 				property(tr("Sky Intensity"), tr("Sky brightness; it also lights the scene. 0 = black background."));
-				if (ImGui::SliderFloat("##SkyIntensity", &m_Raytracer.sky_intensity, 0.0f, 2.0f, "%.2f")) m_Raytracer.reset_accumulation();
+				track(ImGui::SliderFloat("##SkyIntensity", &env.intensity, 0.0f, 2.0f, "%.2f"));
 				end_properties();
 			}
 			// One-click escape hatch from a black-screen / over-tweaked state.
-			if (button(tr(ICON_FA_ROTATE_LEFT, "Reset Environment"), Kind::Ghost)) {
-				m_Raytracer.reset_environment();
-				m_Raytracer.reset_accumulation();
+			if (button(tr(ICON_FA_ROTATE_LEFT, "Reset Environment"), Kind::Ghost) && env != Environment{}) {
+				m_CommandHistory.AddCommand(std::make_unique<ModifyComponentCommand<Environment>>(
+					raytrail::scene::environment_entity(reg), env, Environment{}));
 			}
+			ImGui::PushTextWrapPos(0.0f);
+			ImGui::TextColored(col::text_dim, "%s", tr("The scene's sky: saved with the scene, and behind the Scene View too."));
+			ImGui::PopTextWrapPos();
 			ImGui::Spacing();
 		}
 

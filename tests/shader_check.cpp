@@ -1,5 +1,5 @@
 // Compiles the engine's shaders exactly like the runtime does — the raytracer
-// compute shader (as RaytracerSystem::on_start) and the lighting and depth
+// compute shader (as RaytracerSystem::on_start) and the lighting, depth and sky
 // vertex/fragment pairs (as render::init) — and reports whether they link. Compute shaders need a
 // GL 4.3 context, so this briefly opens a tiny window. Run from a directory that
 // contains assets/shaders/.
@@ -63,8 +63,8 @@ int main() {
 	}
 
 	// --- Vertex/fragment pairs: the forward renderer (instanced, with shadow
-	// sampling) and its shadow-map depth pass ---
-	for (const char* name : { "lighting", "depth" }) {
+	// sampling), its shadow-map depth pass, and the sky behind it ---
+	for (const char* name : { "lighting", "depth", "sky" }) {
 		const std::string base = std::string("assets/shaders/") + name;
 		std::string vs = read_text((base + ".vs").c_str());
 		std::string fs = read_text((base + ".fs").c_str());

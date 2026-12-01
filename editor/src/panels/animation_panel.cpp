@@ -111,15 +111,15 @@ namespace editor {
 			put_key(anim.keys, k);
 		}
 
-		// Capture the current environment (sky + ambient) into a key at time t.
-		void capture_env_key(SceneAnimation& anim, float t,
-			const raytrail::systems::RaytracerSystem& raytracer) {
+		// Capture the scene's environment (sky + ambient) into a key at time t.
+		void capture_env_key(SceneAnimation& anim, float t, raytrail::Registry& reg) {
+			const raytrail::scene::Environment& env = raytrail::scene::environment(reg);
 			EnvironmentKeyframe k;
 			k.time = t;
-			k.ambient_strength = raytracer.ambient_strength;
-			k.sky_horizon = raytracer.sky_horizon_color;
-			k.sky_zenith = raytracer.sky_zenith_color;
-			k.sky_intensity = raytracer.sky_intensity;
+			k.ambient_strength = env.ambient;
+			k.sky_horizon = env.horizon;
+			k.sky_zenith = env.zenith;
+			k.sky_intensity = env.intensity;
 			put_key(anim.env_keys, k);
 		}
 
@@ -239,7 +239,7 @@ namespace editor {
 		if (!anim.keys.empty())
 			apply_keyframe(anim.evaluate(t), cam_transform, camera, raytracer);
 		if (!anim.env_keys.empty())
-			apply_environment(anim.evaluate_env(t), raytracer);
+			apply_environment(anim.evaluate_env(t), raytrail::get_registry());
 		if (!anim.light_keys.empty())
 			apply_light_bounce(anim.evaluate_light(t), raytracer);
 		apply_entity_tracks(anim, t, raytrail::get_registry());
@@ -319,7 +319,7 @@ namespace editor {
 			fixed_track(kSelCamera, tr("Camera"), tr("Capture a camera + lens key at the playhead"), kColCamKey, anim.keys,
 				[&](float t) { capture_camera_key(anim, t, cam_transform, camera, raytracer); }),
 			fixed_track(kSelEnv, tr("Environment"), tr("Capture the sky + ambient (Raytracer Settings > Environment) at the playhead"),
-				kColEnvKey, anim.env_keys, [&](float t) { capture_env_key(anim, t, raytracer); }),
+				kColEnvKey, anim.env_keys, [&](float t) { capture_env_key(anim, t, reg); }),
 			fixed_track(kSelLight, tr("Light by Bounce"), tr("Capture the bounces the View shows (Raytracer Settings > View > Light by "
 				"bounce; the image is every bounce) at the playhead. Between two keys the next bounce fades in."),
 				kColLightKey, anim.light_keys, [&](float t) { capture_light_key(anim, t, raytracer); }, view_shows_light,

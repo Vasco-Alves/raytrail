@@ -390,10 +390,16 @@ namespace editor {
 		raytrail::systems::RaytracerSystem::Compare m_PendingCompare = raytrail::systems::RaytracerSystem::Compare::None;
 		int m_PendingTracerFrames = 0;
 
+		// The scene's environment as it was when a widget of Raytracer Settings >
+		// Environment began to change it: the undo step's state before.
+		raytrail::scene::Environment m_EnvironmentBeforeEdit;
+
 		// --- Learn mode ---
 		LearnPanel m_LearnPanel;
 		// What Learn changes, to put back when it is left: the tracer's settings,
-		// the editor camera, how the Path Inspector shows samples.
+		// the scene's sky (a lesson's setup changes it, and it stays on a scene
+		// Learn leaves behind), the editor camera, how the Path Inspector shows
+		// samples.
 		struct LabState {
 			raytrail::systems::DebugView view = raytrail::systems::DebugView::Image;
 			float light_bounce = 1.0f;
@@ -407,8 +413,7 @@ namespace editor {
 			float aperture = 0.0f, focus_distance = 10.0f;
 			int cost_scale = 50;
 			float noise_scale = 0.1f;
-			float sky = 1.0f;
-			float ambient = 0.03f;
+			raytrail::scene::Environment environment{};
 			raytrail::components::TransformComponent camera_transform{};
 			raytrail::components::CameraComponent camera{};
 			Vector3 orbit_target{};
@@ -424,6 +429,9 @@ namespace editor {
 		};
 		CreateState m_CreateState;
 		bool m_LoadingLessonScene = false; // the scene loading is a lesson's: it stays untitled
+		// The lesson's scene's sky as it loaded: each step begins from it, with the
+		// intensity and the ambient fill its setup gives.
+		raytrail::scene::Environment m_LessonEnvironment{};
 		int m_PendingLesson = -1;          // the lesson PendingAction::StartLesson starts,
 		int m_PendingLessonStep = 0;       // and at which step
 		// Learn's dock layout is still to be made (see build_learn_layout), once the

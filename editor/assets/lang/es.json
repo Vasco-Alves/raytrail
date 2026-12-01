@@ -207,6 +207,7 @@
 		"Sky Intensity": "Intensidad del cielo",
 		"Sky brightness; it also lights the scene. 0 = black background.": "Brillo del cielo; también ilumina la escena. 0 = fondo negro.",
 		"Reset Environment": "Restablecer el entorno",
+		"The scene's sky: saved with the scene, and behind the Scene View too.": "El cielo de la escena: se guarda con ella y también se ve detrás de la Vista de escena.",
 		"Camera & Lens": "Cámara y objetivo",
 		"Exposure": "Exposición",
 		"Overall brightness before the tone curve.": "Brillo general antes de la curva de tonos.",

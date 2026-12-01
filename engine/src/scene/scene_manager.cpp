@@ -11,6 +11,7 @@
 #include "raytrail/core/file_system.hpp"
 #include "raytrail/ecs/components.hpp"
 #include "raytrail/ecs/component_registry.hpp"
+#include "raytrail/scene/environment.hpp"
 #include <raytrail/ecs/ecs.hpp>
 
 using json = nlohmann::ordered_json;
@@ -39,6 +40,10 @@ namespace raytrail {
 		bool save(Registry& reg, const std::string& filepath) {
 			json root;
 			root["version"] = kSceneFormatVersion;
+			// The sky (scene/environment.hpp), the default one included: a file
+			// says what it shows. Scenes saved before it existed have none, and
+			// load with the default.
+			root["environment"] = raytrail::scene::environment_to_json(raytrail::scene::environment(reg));
 			root["entities"] = json::array();
 
 			// Every persisted entity carries a Transform, so the transform pool is
@@ -114,7 +119,17 @@ namespace raytrail {
 
 			reg.clear();
 
-			if (!root.contains("entities") || !root["entities"].is_array()) return true;
+			// The scene's sky, kept in an entity of its own made after the scene's
+			// own, which keep their ids as before. None in the file: the default.
+			const auto add_environment = [&]() {
+				if (root.contains("environment"))
+					raytrail::scene::set_environment(reg, raytrail::scene::environment_from_json(root["environment"]));
+			};
+
+			if (!root.contains("entities") || !root["entities"].is_array()) {
+				add_environment();
+				return true;
+			}
 
 			// -----------------------------------------------------------------
 			// PASS 1: create every entity and map old ids -> new ids
@@ -192,6 +207,8 @@ namespace raytrail {
 					}
 				}
 			}
+
+			add_environment();
 
 			raytrail::get_event_bus().publish<raytrail::events::SceneLoadedEvent>(filepath);
 			return true;

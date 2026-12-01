@@ -11,7 +11,8 @@
 //     --samples N        samples per pixel            (default 64)
 //     --bounces N        max bounces                  (default 8, as the export)
 //     --backend cpu|gpu  path tracer backend          (default gpu, as the editor)
-//     --exposure X  --sky X  --ambient X              (Raytracer Settings)
+//     --exposure X  --sky X  --ambient X              (Raytracer Settings; the last two change
+//                                                      the scene's sky, its intensity and ambient fill)
 //     --aperture X  --focus D                         depth of field (0 = pinhole)
 //     --camera X Y Z TX TY TZ [FOV]                   view, instead of the editor's default
 //     --no-gi  --no-soft-shadows  --no-reflections  --no-refraction
@@ -54,6 +55,7 @@
 #include <raytrail/core/vfs.hpp>
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/render/renderer.hpp>
+#include <raytrail/scene/environment.hpp>
 #include <raytrail/scene/scene_manager.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
 #include <raytrail/systems/transform_system.hpp>
@@ -221,6 +223,14 @@ int main(int argc, char** argv) {
 	}
 	raytrail::systems::transform_update(); // world matrices, before the BVH is built
 
+	// The sky is the scene's: --sky and --ambient change the scene's own.
+	if (sky >= 0.0f || ambient >= 0.0f) {
+		raytrail::scene::Environment env = raytrail::scene::environment(raytrail::get_registry());
+		if (sky >= 0.0f) env.intensity = sky;
+		if (ambient >= 0.0f) env.ambient = ambient;
+		raytrail::scene::set_environment(raytrail::get_registry(), env);
+	}
+
 	raytrail::components::CameraComponent camera;
 	camera.target = target;
 	camera.fov = fov;
@@ -236,6 +246,9 @@ int main(int argc, char** argv) {
 			if (shadows) raytrail::render::render_shadows(eye);
 			BeginTextureMode(rt_tex);
 			raytrail::render::clear_world(raytrail::Color{ 30, 30, 30, 255 });
+			// (At the path tracer's exposure: 0.6 unless --exposure says otherwise.)
+			raytrail::render::draw_sky(raytrail::scene::environment(raytrail::get_registry()), camera_transform, camera,
+				exposure >= 0.0f ? exposure : 0.6f);
 			raytrail::render::render_world(&camera_transform, &camera);
 			EndTextureMode();
 		};
@@ -265,8 +278,6 @@ int main(int argc, char** argv) {
 	rt.current_backend = backend;
 	rt.seed_salt = seed;
 	if (exposure >= 0.0f) rt.exposure = exposure;
-	if (sky >= 0.0f) rt.sky_intensity = sky;
-	if (ambient >= 0.0f) rt.ambient_strength = ambient;
 	rt.aperture = aperture;
 	if (focus >= 0.0f) rt.focus_distance = focus;
 	rt.enable_indirect = gi;

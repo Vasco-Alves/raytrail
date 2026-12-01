@@ -16,6 +16,7 @@
 #include <raytrail/core/events.hpp>
 #include <raytrail/core/logger.hpp>
 #include <raytrail/render/renderer.hpp>
+#include <raytrail/scene/environment.hpp>
 #include <raytrail/scene/scene_manager.hpp>
 #include <raytrail/systems/physics_system.hpp>
 #include <raytrail/systems/audio_system.hpp>
@@ -50,6 +51,9 @@ namespace {
 		int width = 1280;
 		int height = 720;
 		bool vsync = true;
+		// The tone curve's exposure: the path-traced image's, or the sky's behind
+		// the raster view. (The sky itself is the scene's, in its file.)
+		float exposure = 0.6f;
 
 		// "raytraced": render through the real-time path tracer instead of the
 		// rasterizer (retro/pixelated games — the low internal resolution is what
@@ -59,22 +63,12 @@ namespace {
 		int rt_samples_per_frame = 8;
 		int rt_bounces = 3;
 		bool rt_lock_noise_pattern = true;
-		float rt_exposure = 0.6f;
 		float rt_firefly_clamp = 20.0f;
-		float rt_ambient_strength = 0.03f;
-		Vector3 rt_sky_horizon = { 1.0f, 1.0f, 1.0f };
-		Vector3 rt_sky_zenith = { 0.5f, 0.7f, 1.0f };
-		float rt_sky_intensity = 1.0f;
 		bool rt_soft_shadows = true;
 		bool rt_reflections = true;
 		bool rt_refraction = true;
 		bool rt_indirect = true;
 	};
-
-	Vector3 read_vec3(const nlohmann::json& j, const char* key, Vector3 fallback) {
-		if (!j.contains(key) || !j[key].is_array() || j[key].size() < 3) return fallback;
-		return { j[key][0].get<float>(), j[key][1].get<float>(), j[key][2].get<float>() };
-	}
 
 	GameConfig load_game_config(const std::filesystem::path& dir) {
 		GameConfig cfg;
@@ -88,6 +82,7 @@ namespace {
 			cfg.width = j.value("width", cfg.width);
 			cfg.height = j.value("height", cfg.height);
 			cfg.vsync = j.value("vsync", cfg.vsync);
+			cfg.exposure = j.value("exposure", cfg.exposure);
 			cfg.raytraced = (j.value("renderer", "raster") == "raytraced");
 			if (cfg.raytraced && j.contains("rt")) {
 				const auto& rt = j["rt"];
@@ -95,12 +90,7 @@ namespace {
 				cfg.rt_samples_per_frame = rt.value("samples_per_frame", cfg.rt_samples_per_frame);
 				cfg.rt_bounces = rt.value("bounces", cfg.rt_bounces);
 				cfg.rt_lock_noise_pattern = rt.value("lock_noise_pattern", cfg.rt_lock_noise_pattern);
-				cfg.rt_exposure = rt.value("exposure", cfg.rt_exposure);
 				cfg.rt_firefly_clamp = rt.value("firefly_clamp", cfg.rt_firefly_clamp);
-				cfg.rt_ambient_strength = rt.value("ambient_strength", cfg.rt_ambient_strength);
-				cfg.rt_sky_horizon = read_vec3(rt, "sky_horizon", cfg.rt_sky_horizon);
-				cfg.rt_sky_zenith = read_vec3(rt, "sky_zenith", cfg.rt_sky_zenith);
-				cfg.rt_sky_intensity = rt.value("sky_intensity", cfg.rt_sky_intensity);
 				cfg.rt_soft_shadows = rt.value("soft_shadows", cfg.rt_soft_shadows);
 				cfg.rt_reflections = rt.value("reflections", cfg.rt_reflections);
 				cfg.rt_refraction = rt.value("refraction", cfg.rt_refraction);
@@ -155,12 +145,9 @@ namespace {
 				m_Raytracer->lock_noise_pattern = m_Config.rt_lock_noise_pattern;
 				m_Raytracer->max_bounces = m_Config.rt_bounces;
 				m_Raytracer->resolution_scale = m_Config.rt_resolution_scale;
-				m_Raytracer->exposure = m_Config.rt_exposure;
+				m_Raytracer->exposure = m_Config.exposure;
 				m_Raytracer->firefly_clamp = m_Config.rt_firefly_clamp;
-				m_Raytracer->ambient_strength = m_Config.rt_ambient_strength;
-				m_Raytracer->sky_horizon_color = m_Config.rt_sky_horizon;
-				m_Raytracer->sky_zenith_color = m_Config.rt_sky_zenith;
-				m_Raytracer->sky_intensity = m_Config.rt_sky_intensity;
+				// (Its sky is the scene's: the tracer takes it from the registry.)
 				m_Raytracer->enable_soft_shadows = m_Config.rt_soft_shadows;
 				m_Raytracer->enable_reflections = m_Config.rt_reflections;
 				m_Raytracer->enable_refraction = m_Config.rt_refraction;
@@ -211,9 +198,11 @@ namespace {
 			const raytrail::components::CameraComponent* c = nullptr;
 			find_view(t, c);
 
-			// Shadow pass first (it binds its own framebuffer), then the world.
+			// Shadow pass first (it binds its own framebuffer), then the scene's
+			// sky, then the world in front of it.
 			raytrail::render::render_shadows({ t->position.x, t->position.y, t->position.z });
 			raytrail::render::clear_world(raytrail::Color{ 30, 30, 30, 255 });
+			raytrail::render::draw_sky(raytrail::scene::environment(raytrail::get_registry()), *t, *c, m_Config.exposure);
 			raytrail::render::render_world(t, c);
 		}
 

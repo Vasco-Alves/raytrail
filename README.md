@@ -79,7 +79,8 @@ One scene description, many consumers: the ECS is the single source of truth, an
 
 ![The demo scene, path-traced: 1024 samples per pixel](docs/images/render.jpg)
 
-- **Path tracer** (CPU and GPU compute backends with matching features): a GGX microfacet BRDF (metallic-roughness) sampled through its visible normals, next-event estimation with multiple importance sampling, soft shadows from area lights, inverse-square falloff, glass with Fresnel + Beer–Lambert tinting (with per-material tint strength), depth of field with click-to-focus, exposure, firefly clamping, art-directable sky, ACES tonemapping, progressive accumulation.
+- **Path tracer** (CPU and GPU compute backends with matching features): a GGX microfacet BRDF (metallic-roughness) sampled through its visible normals, next-event estimation with multiple importance sampling, soft shadows from area lights, inverse-square falloff, glass with Fresnel + Beer–Lambert tinting (with per-material tint strength), depth of field with click-to-focus, exposure, firefly clamping, ACES tonemapping, progressive accumulation.
+- **The scene's sky** — a gradient from the horizon to the zenith, its intensity and an ambient fill, saved with the scene (Raytracer Settings > Environment, with undo). The Scene View, the Camera Preview and the game's raster view show it behind the world as the path tracer does.
 - **RT Play** — flip the toolbar's "RT" toggle and Play mode renders through the path tracer in real time, built for retro/pixelated games: low internal resolution buys the per-frame samples, and a locked noise pattern turns residual grain into stable dithering. Export Game can ship the same renderer (`Raytraced renderer` checkbox).
 - **Feature toggles + quality presets** (Full / Lite / Flat) — turn off the *stochastic* features (indirect GI, soft shadows) and the image is noise-free at one sample per pixel, mirrors and sharp glass still intact, running at full framerate. The Flat preset (direct light + hard shadows) is a crisp, zero-noise renderer ideal for a simple game; presets and toggles ship with raytraced exports.
 - **Watchdog-safe GPU dispatch** — large frames render in row bands so heavy exports can't trigger an OS driver reset.
@@ -90,7 +91,7 @@ One scene description, many consumers: the ECS is the single source of truth, an
 
 - Dockable ImGui UI: hierarchy (drag-drop parenting, inline rename), inspector, content browser, console, animation timeline, stats overlay.
 - **Camera Preview** — select a camera and see what it sees, in a floating window you can dock: the scene as the game draws it, at the game's aspect ratio. Pin a camera to keep it there whatever is selected; docked, it shows the camera Play looks through, and says when a camera is inactive or another one comes first.
-- **Undo/redo for everything** — field edits, add/remove component, create/delete/ duplicate entity.
+- **Undo/redo for everything** — field edits, add/remove component, create/delete/ duplicate entity, the scene's sky.
 - Scene management with unsaved-changes guard, Open/Save As, and a dirty marker in the title bar.
 - **English and Spanish** — every word of the editor and of the course, switched from the hub or **View > Language** while it runs; layouts keep their windows' places in either.
 

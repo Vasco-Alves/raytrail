@@ -9,6 +9,10 @@ namespace raytrail::components {
 	struct CameraComponent;
 }
 
+namespace raytrail::scene {
+	struct Environment;
+}
+
 namespace raytrail::render {
 
 	// --- Lifecycle ---
@@ -16,6 +20,16 @@ namespace raytrail::render {
 	void shutdown();
 
 	void clear_world(raytrail::Color color);
+
+	// --- Sky ---
+	// The scene's sky behind everything, as the path tracer shows it: each
+	// pixel shows the sky's radiance along its camera ray from `view_t` and
+	// `view_c` (as render_world's view), through the path tracer's tone curve
+	// at `exposure`. Covers the bound target without touching depth: call it
+	// after clear_world and before render_world. Without its shader (it failed
+	// to build) it draws nothing, and the clear colour shows.
+	void draw_sky(const raytrail::scene::Environment& env, const raytrail::components::TransformComponent& view_t,
+		const raytrail::components::CameraComponent& view_c, float exposure);
 
 	// --- Lighting Toggle ---
 	bool is_lighting_enabled();
