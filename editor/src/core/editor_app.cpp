@@ -146,10 +146,12 @@ namespace editor {
 		// The hub's Learn side: the course's map, a click from a lesson.
 		m_HubPanel.draw_learn = [this]() { m_LearnPanel.draw_course(); };
 		m_HubPanel.on_tab_changed = [this]() { save_engine_config(); };
-		// Between frames: what tr() gave this frame stays good until it ends.
+		// Between frames: what tr() gave this frame stays good until it ends. The
+		// course's words change too, the lesson being taken staying where it is.
 		m_HubPanel.on_language = [this](const std::string& code) {
 			next_frame([this, code] {
 				i18n::set_language(code);
+				m_LearnPanel.retranslate();
 				save_engine_config();
 			});
 		};
@@ -1252,7 +1254,7 @@ namespace editor {
 		// The Trail View beside the Scene View when a lesson shows it (its node
 		// hides while it is closed).
 		ImGui::DockBuilderSplitNode(views, ImGuiDir_Right, 0.42f, &trail, &view);
-		ImGui::DockBuilderDockWindow("Learn", page);
+		ImGui::DockBuilderDockWindow("###Learn", page);
 		ImGui::DockBuilderDockWindow("###Scene View", view);
 		ImGui::DockBuilderDockWindow("###Trail View", trail);
 		// The panels Learn hides, where they'd come back if opened.
@@ -2008,6 +2010,7 @@ namespace editor {
 						if (ImGui::MenuItem(l.name.c_str(), nullptr, l.code == i18n::language())) {
 							next_frame([this, code = l.code] {
 								i18n::set_language(code);
+								m_LearnPanel.retranslate();
 								save_engine_config();
 							});
 						}

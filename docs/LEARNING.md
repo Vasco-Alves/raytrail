@@ -27,6 +27,8 @@ Figures are C++, one per kind, each with the parts a step can show and the exerc
 
 How far each lesson got, and how many of its exercises were solved, is kept in the editor's config; the course's map shows it, and Continue goes on where you left off.
 
+The course is in English and in Spanish, in the editor's language (chosen in the hub or in View > Language). A lesson's words in another language are a file of their own, `editor/assets/lessons/<code>/<lesson>.json` (`es` for Spanish), with only its words: its title, its summary and each step's (the title, the paragraphs, the things to try, the exercise's task and the image's caption), over the lesson's own, so that its scene, figures and setups are written once. The parts' words are in `<code>/course.json`. A word a translation doesn't have stays in English, but the `lessons` test fails unless each language translates every lesson whole, keeping its paragraphs, formulas, bold, code, links and the targets in its tasks.
+
 ## The course, as it is
 
 | Part | Lessons |
@@ -58,5 +60,5 @@ Alongside the course, the tools that make it:
 - **Annotations and animation shared with Create**: arrows, labels and values drawn over the scene, everything animatable, so that a lesson is a script of states, like a video, and the same machinery makes videos in Create.
 - **Media**: links and images are in. Videos are linked, to watch in the browser: playing them inside would need a video decoder as big as the rest of the program, and the figures are animations that can be touched. Short clips, as animated GIFs (which raylib reads), could come later.
 - **More figures**, and a way to write simple ones without C++.
-- **Translations**: Spanish and English to begin with.
+- **Translations**: English and Spanish are in, the editor's words and the course's. Another language is a file of the editor's words in `editor/assets/lang` and a folder of the lessons' words beside them.
 - **For teachers**: lessons are files, so a teacher can write their own, and a class can share them.

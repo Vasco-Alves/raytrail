@@ -25,8 +25,12 @@ namespace editor {
 	// each step's setup) when the page asks, and tells it where the lesson is.
 	class LearnPanel {
 	public:
-		// Loads the course in `dir` (learn/lessons.hpp); what doesn't load is logged.
+		// Loads the course in `dir` (learn/lessons.hpp), in the language being shown
+		// (ui/i18n); what doesn't load is logged.
 		void load(const std::filesystem::path& dir);
+		// The course's words in the language now shown, the rest as it was: the lesson
+		// being taken stays at its step, its figure as it was left.
+		void retranslate();
 		const lessons::Course& course() const { return m_Course; }
 		const std::vector<lessons::Lesson>& lessons() const { return m_Course.lessons; }
 		// The lessons' images, loaded as they're first shown: freed before the window closes.
@@ -113,6 +117,7 @@ namespace editor {
 		// The part `lesson` is in, and its place there (from 0).
 		std::pair<int, int> place(int lesson) const;
 
+		std::filesystem::path m_Dir; // where the course was loaded from
 		lessons::Course m_Course;
 		int m_Lesson = -1;
 		int m_Step = 0;

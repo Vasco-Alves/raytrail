@@ -7,8 +7,9 @@
 // so a step is the same however it is reached. And the format's mistakes are
 // caught, each named with where it is: a lesson's, a figure's and the course's.
 // A translation puts its words over a lesson's and nothing else, its mistakes named
-// too; and each language the editor has (editor/assets/lang) translates the whole
-// course, every word, keeping the paragraphs, formulas, bold, code, links and targets.
+// too; each language the editor has (editor/assets/lang) translates the whole
+// course, every word, keeping the paragraphs, formulas, bold, code, links and targets;
+// and a course loaded takes another language's words, and back, keeping the rest.
 
 #include "editor/learn/lessons.hpp"
 #include "editor/panels/path_view.hpp" // PathProjector
@@ -472,6 +473,73 @@ namespace {
 		check(languages > 0, "the editor's languages are in editor/assets/lang");
 	}
 
+	// The language changed while a lesson is being taken: the course takes the other
+	// language's words, and nothing else, so the lesson stays where it was.
+	void test_take_words() {
+		std::vector<std::string> errors;
+		const std::filesystem::path dir = RAYTRAIL_LESSONS_DIR;
+		const Course english = load_course(dir, errors);
+		const Course spanish = load_course(dir, errors, "es");
+		if (english.lessons.size() < 3 || english.parts.size() < 2 || spanish.lessons.size() != english.lessons.size()) {
+			check(false, "the course loads in English and in Spanish, to take words from one to the other");
+			return;
+		}
+		Course course = english;
+		take_words(course, spanish);
+		bool words = true, rest = true;
+		for (size_t p = 0; p < course.parts.size(); ++p)
+			words = words && course.parts[p].title == spanish.parts[p].title && course.parts[p].summary == spanish.parts[p].summary &&
+				course.parts[p].lessons == english.parts[p].lessons;
+		for (size_t i = 0; i < course.lessons.size(); ++i) {
+			const Lesson& l = course.lessons[i];
+			const Lesson& s = spanish.lessons[i];
+			const Lesson& e = english.lessons[i];
+			words = words && l.title == s.title && l.summary == s.summary;
+			rest = rest && l.id == e.id && l.scene == e.scene && l.references.size() == e.references.size() &&
+				l.steps.size() == e.steps.size();
+			for (size_t k = 0; k < l.steps.size(); ++k) {
+				const Step& a = l.steps[k];
+				const Step& b = s.steps[k];
+				const Step& c = e.steps[k];
+				words = words && a.title == b.title && a.text == b.text && a.try_this == b.try_this && a.task == b.task &&
+					(!a.image || (b.image && a.image->caption == b.image->caption));
+				rest = rest && a.has_setup == c.has_setup && a.figure.has_value() == c.figure.has_value() &&
+					(!a.figure || (a.figure->kind == c.figure->kind && a.figure->goal == c.figure->goal && a.figure->target == c.figure->target)) &&
+					a.image.has_value() == c.image.has_value() && (!a.image || a.image->file == c.image->file);
+			}
+		}
+		check(course.lessons[0].title != english.lessons[0].title && course.parts[0].title != english.parts[0].title,
+			"the course's words change with the language");
+		check(words, "a course takes the other language's words: the parts', the lessons' and each step's");
+		check(rest, "and keeps the rest: each lesson's scene, its steps' figures, exercises, setups and images");
+
+		take_words(course, english);
+		bool back = true;
+		for (size_t p = 0; p < course.parts.size(); ++p)
+			back = back && course.parts[p].title == english.parts[p].title && course.parts[p].summary == english.parts[p].summary;
+		for (size_t i = 0; i < course.lessons.size(); ++i) {
+			const Lesson& l = course.lessons[i];
+			const Lesson& e = english.lessons[i];
+			back = back && l.title == e.title && l.summary == e.summary;
+			for (size_t k = 0; k < l.steps.size(); ++k)
+				back = back && l.steps[k].title == e.steps[k].title && l.steps[k].text == e.steps[k].text &&
+					l.steps[k].try_this == e.steps[k].try_this && l.steps[k].task == e.steps[k].task;
+		}
+		check(back, "and back to English, every word as it was");
+
+		// What isn't the same course in the other language keeps its words.
+		Course other = spanish;
+		other.lessons[0].steps.pop_back();
+		other.lessons[1].id = "not_a_lesson";
+		other.parts.pop_back();
+		Course kept = english;
+		take_words(kept, other);
+		check(kept.lessons[0].title == english.lessons[0].title && kept.lessons[1].title == english.lessons[1].title &&
+			kept.lessons[2].title == spanish.lessons[2].title,
+			"a lesson the other course has with other steps, or doesn't have, keeps its words");
+		check(kept.parts[0].title == english.parts[0].title, "and so do the parts, when the other course has other parts");
+	}
+
 	void test_setups_add_up() {
 		std::string error;
 		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "scene": "s.json", "steps": [
@@ -599,6 +667,7 @@ int main() {
 	test_translation_format();
 	test_shipped_lessons();
 	test_shipped_translations();
+	test_take_words();
 	std::printf("\n%s (%d failed)\n", g_failures == 0 ? "lessons: all passed" : "lessons: FAILED", g_failures);
 	return g_failures == 0 ? 0 : 1;
 }

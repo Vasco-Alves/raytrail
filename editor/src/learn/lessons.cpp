@@ -519,6 +519,30 @@ namespace editor::lessons {
 		return true;
 	}
 
+	void take_words(Course& course, const Course& from) {
+		if (from.parts.size() == course.parts.size()) {
+			for (size_t p = 0; p < course.parts.size(); ++p) {
+				course.parts[p].title = from.parts[p].title;
+				course.parts[p].summary = from.parts[p].summary;
+			}
+		}
+		for (Lesson& lesson : course.lessons) {
+			const auto it = std::find_if(from.lessons.begin(), from.lessons.end(), [&](const Lesson& l) { return l.id == lesson.id; });
+			if (it == from.lessons.end() || it->steps.size() != lesson.steps.size()) continue;
+			lesson.title = it->title;
+			lesson.summary = it->summary;
+			for (size_t k = 0; k < lesson.steps.size(); ++k) {
+				Step& step = lesson.steps[k];
+				const Step& words = it->steps[k];
+				step.title = words.title;
+				step.text = words.text;
+				step.try_this = words.try_this;
+				step.task = words.task;
+				if (step.image && words.image) step.image->caption = words.image->caption;
+			}
+		}
+	}
+
 	namespace {
 
 		// The lesson in `dir`/`name`, its scene resolved; or nothing, with an error naming it.

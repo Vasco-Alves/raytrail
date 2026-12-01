@@ -307,6 +307,14 @@ namespace editor::lessons {
 	bool translate(Lesson& lesson, const nlohmann::json& words, std::string& error);
 	bool translate(Course& course, const nlohmann::json& words, std::string& error);
 
+	// The words of `from`, the same course loaded in another language, put in
+	// `course`, the rest kept as it is: the parts' and the lessons' titles and
+	// summaries, each step's words and its image's caption. (The language changed
+	// while a lesson is being taken: it stays where it is, its figure as it was.) A
+	// lesson `from` doesn't have, or has with other steps, keeps its words, and so do
+	// the parts if `from` has other parts.
+	void take_words(Course& course, const Course& from);
+
 	// How the lab starts every lesson, before its first step: the image in Render
 	// mode, every feature and technique on, no split, the sky and the ambient fill
 	// as the tracer starts them, nothing inspected. (Not the camera: a lesson's
