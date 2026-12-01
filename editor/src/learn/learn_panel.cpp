@@ -163,11 +163,19 @@ namespace editor {
 			ImGui::PopStyleVar(2);
 			if (open) {
 				const float avail = ImGui::GetContentRegionAvail().x;
-				const float width = std::min(avail - 32.0f * s, 960.0f * s);
-				ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + (avail - width) * 0.5f, ImGui::GetCursorPosY() + 8.0f * s));
-				ImGui::BeginChild("##Column", ImVec2(width, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-				draw_contents();
-				ImGui::EndChild();
+				// A lesson on a page wide enough is laid out in columns; the course's
+				// map, and a lesson on a narrower page, in one.
+				const Columns wide = taking() ? columns(avail) : Columns{};
+				if (wide.wide()) {
+					ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f * s);
+					draw_lesson_wide(wide);
+				} else {
+					const float width = std::min(avail - 32.0f * s, 960.0f * s);
+					ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + (avail - width) * 0.5f, ImGui::GetCursorPosY() + 8.0f * s));
+					ImGui::BeginChild("##Column", ImVec2(width, 0.0f), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+					draw_contents();
+					ImGui::EndChild();
+				}
 			}
 			ImGui::End();
 			m_Reveal = false;
@@ -384,6 +392,8 @@ namespace editor {
 			ui::tooltip("A new target, to practise");
 		}
 		ImGui::EndChild();
+		// The tallest it has been: the room kept for it under a big figure.
+		m_ExerciseH = std::max(m_ExerciseH, ImGui::GetItemRectSize().y);
 		ImGui::PopStyleVar(2);
 		ImGui::PopStyleColor(2);
 	}
@@ -489,93 +499,119 @@ namespace editor {
 		ImGui::PopID();
 	}
 
-	void LearnPanel::draw_lesson() {
-		using namespace ui;
-		const float s = ui_scale();
+	LearnPanel::Columns LearnPanel::columns(float avail) {
+		const float s = ui::ui_scale();
+		Columns c;
+		c.gap = 32.0f * s;
+		// The words as wide as they read well; the figure's stage as wide as the rest
+		// allows, up to a point; the index only when there's room for it too.
+		const float text = std::clamp(avail * 0.3f, 560.0f * s, 760.0f * s);
+		const float stage_min = 600.0f * s, stage_max = 1400.0f * s, index = 290.0f * s;
+		const float room = avail - 2.0f * c.gap; // a gap's margin each side
+		if (room - text - c.gap < stage_min) return Columns{};
+		c.text = text;
+		if (room - text - c.gap - stage_min - c.gap >= index) c.index = index;
+		const float used = c.text + c.gap + (c.index > 0.0f ? c.index + c.gap : 0.0f);
+		c.stage = std::min(stage_max, room - used);
+		c.margin = (avail - used - c.stage) * 0.5f;
+		return c;
+	}
+
+	void LearnPanel::advance() {
 		const float dt = std::min(ImGui::GetIO().DeltaTime, 0.1f);
 		m_Transition = std::min(1.0f, m_Transition + dt / 0.42f);
+	}
+
+	bool LearnPanel::draw_header(bool breadcrumb) {
+		using namespace ui;
 		const lessons::Lesson& lesson = m_Course.lessons[m_Lesson];
 		const int count = static_cast<int>(lesson.steps.size());
-		const lessons::Step& step = lesson.steps[m_Step];
 		const ImGuiStyle& style = ImGui::GetStyle();
 
 		// Back to the course, where this lesson is in it, and over to Create.
-		if (button(ICON_FA_ARROW_LEFT "  Course", Kind::Ghost)) {
-			if (on_end) on_end();
-			return;
-		}
-		tooltip("Back to the course's map");
-		const auto [part, index] = place(m_Lesson);
-		if (part >= 0) {
-			ImGui::SameLine();
-			ImGui::AlignTextToFramePadding();
-			ImGui::TextColored(col::text_faint, "Part %d   " ICON_FA_ANGLE_RIGHT "   %s", part + 1, m_Course.parts[part].title.c_str());
-		}
-		if (lesson.has_scene()) {
-			const char* create = ICON_FA_CUBE "  Open in Create";
-			const float create_w = ImGui::CalcTextSize(create).x + style.FramePadding.x * 2.0f;
-			ImGui::SameLine(std::max(ImGui::GetCursorPosX() + style.ItemSpacing.x, ImGui::GetContentRegionMax().x - create_w));
-			if (button(create, Kind::Ghost)) {
-				if (on_open_in_create) on_open_in_create();
-				return;
+		if (breadcrumb) {
+			if (button(ICON_FA_ARROW_LEFT "  Course", Kind::Ghost)) {
+				if (on_end) on_end();
+				return false;
 			}
-			tooltip("Takes this scene over to Create as it is now: change it, render it, keep it.");
+			tooltip("Back to the course's map");
+			const auto [part, index] = place(m_Lesson);
+			if (part >= 0) {
+				ImGui::SameLine();
+				ImGui::AlignTextToFramePadding();
+				ImGui::TextColored(col::text_faint, "Part %d   " ICON_FA_ANGLE_RIGHT "   %s", part + 1, m_Course.parts[part].title.c_str());
+			}
+			if (lesson.has_scene()) {
+				const char* create = ICON_FA_CUBE "  Open in Create";
+				const float create_w = ImGui::CalcTextSize(create).x + style.FramePadding.x * 2.0f;
+				ImGui::SameLine(std::max(ImGui::GetCursorPosX() + style.ItemSpacing.x, ImGui::GetContentRegionMax().x - create_w));
+				if (button(create, Kind::Ghost)) {
+					if (on_open_in_create) on_open_in_create();
+					return false;
+				}
+				tooltip("Takes this scene over to Create as it is now: change it, render it, keep it.");
+			}
+			ImGui::Spacing();
 		}
 
 		// The lesson's title and its steps.
-		ImGui::Spacing();
 		heading(lesson.title.c_str(), kFontSizeLarge + 4.0f);
 		draw_dots(count);
 		ImGui::SameLine();
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextColored(col::text_faint, "Step %d of %d", m_Step + 1, count);
 		ImGui::Separator();
+		return true;
+	}
 
-		// The step, scrolling above the buttons: its figure and exercise, its image,
-		// then its words.
-		const float footer = ImGui::GetFrameHeight() + style.ItemSpacing.y * 2.0f + style.WindowPadding.y;
-		if (ImGui::BeginChild("##Step", ImVec2(0.0f, -footer))) {
-			if (m_ScrollTop) ImGui::SetScrollY(0.0f);
-			m_ScrollTop = false;
-			ImGui::Spacing();
-			const float width = ImGui::GetContentRegionAvail().x;
-			if (step.figure) {
-				const float cap = (page() ? 470.0f : 380.0f) * s;
-				m_Figure.draw(*step.figure, width, std::min(width * 0.56f, cap));
-				ImGui::Dummy(ImVec2(0.0f, 8.0f * s));
-				draw_exercise(step, width);
-				// Each exercise solved counts in the lesson's progress.
-				if (m_Figure.exercise().solved_count > m_Counted) {
-					progress[lesson.id].solved += m_Figure.exercise().solved_count - m_Counted;
-					m_Counted = m_Figure.exercise().solved_count;
-					if (on_progress) on_progress();
-				}
-				ImGui::Dummy(ImVec2(0.0f, 8.0f * s));
+	void LearnPanel::draw_visual(const lessons::Step& step, float width, float figure_h) {
+		const float s = ui::ui_scale();
+		if (step.figure) {
+			m_Figure.draw(*step.figure, width, figure_h);
+			ImGui::Dummy(ImVec2(0.0f, 8.0f * s));
+			draw_exercise(step, width);
+			// Each exercise solved counts in the lesson's progress.
+			if (m_Figure.exercise().solved_count > m_Counted) {
+				progress[m_Course.lessons[m_Lesson].id].solved += m_Figure.exercise().solved_count - m_Counted;
+				m_Counted = m_Figure.exercise().solved_count;
+				if (on_progress) on_progress();
 			}
-			if (step.image) {
-				draw_image(*step.image, width);
-				ImGui::Dummy(ImVec2(0.0f, 10.0f * s));
-			}
-			// The old page leaves first and the new one comes in as it goes: never
-			// two pages of words over each other.
-			const float t = m_Transition;
-			const float out = m_From >= 0 && m_From != m_Step ? 1.0f - smoothstep(0.0f, 0.45f, t) : 0.0f;
-			const float in = smoothstep(0.35f, 1.0f, t);
-			const float dir = m_Step >= m_From ? 1.0f : -1.0f;
-			const float slide = 28.0f * s;
-			const ImVec2 start = ImGui::GetCursorPos();
-			float height = 0.0f;
-			if (out > 0.0f) {
-				draw_page(m_From, out, -dir * (1.0f - out) * slide, width);
-				height = ImGui::GetCursorPosY() - start.y;
-				ImGui::SetCursorPos(start);
-			}
-			draw_page(m_Step, in, dir * (1.0f - ease_in_out(in)) * slide, width);
-			height = std::max(height, ImGui::GetCursorPosY() - start.y);
-			ImGui::SetCursorPos(ImVec2(start.x, start.y + height));
-			ImGui::Dummy(ImVec2(0.0f, 0.0f));
+			ImGui::Dummy(ImVec2(0.0f, 8.0f * s));
 		}
-		ImGui::EndChild();
+		if (step.image) {
+			draw_image(*step.image, width);
+			ImGui::Dummy(ImVec2(0.0f, 10.0f * s));
+		}
+	}
+
+	void LearnPanel::draw_words(float width) {
+		using namespace ui;
+		const float s = ui_scale();
+		// The old page leaves first and the new one comes in as it goes: never
+		// two pages of words over each other.
+		const float t = m_Transition;
+		const float out = m_From >= 0 && m_From != m_Step ? 1.0f - smoothstep(0.0f, 0.45f, t) : 0.0f;
+		const float in = smoothstep(0.35f, 1.0f, t);
+		const float dir = m_Step >= m_From ? 1.0f : -1.0f;
+		const float slide = 28.0f * s;
+		const ImVec2 start = ImGui::GetCursorPos();
+		float height = 0.0f;
+		if (out > 0.0f) {
+			draw_page(m_From, out, -dir * (1.0f - out) * slide, width);
+			height = ImGui::GetCursorPosY() - start.y;
+			ImGui::SetCursorPos(start);
+		}
+		draw_page(m_Step, in, dir * (1.0f - ease_in_out(in)) * slide, width);
+		height = std::max(height, ImGui::GetCursorPosY() - start.y);
+		ImGui::SetCursorPos(ImVec2(start.x, start.y + height));
+		ImGui::Dummy(ImVec2(0.0f, 0.0f));
+	}
+
+	bool LearnPanel::draw_footer() {
+		using namespace ui;
+		const lessons::Lesson& lesson = m_Course.lessons[m_Lesson];
+		const int count = static_cast<int>(lesson.steps.size());
+		const ImGuiStyle& style = ImGui::GetStyle();
 
 		// Back, again, and on (or the arrow keys).
 		ImGui::Separator();
@@ -595,7 +631,7 @@ namespace editor {
 			} else {
 				reached(m_Step, true);
 				if (on_end) on_end();
-				return;
+				return false;
 			}
 		}
 		if (last_step) tooltip("Marks the lesson finished, and goes back to the course's map.");
@@ -603,6 +639,181 @@ namespace editor {
 			if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, false) && !last_step) go(m_Step + 1);
 			if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false) && m_Step > 0) go(m_Step - 1);
 		}
+		return true;
+	}
+
+	bool LearnPanel::draw_index() {
+		using namespace ui;
+		const float s = ui_scale();
+		if (button(ICON_FA_ARROW_LEFT "  Course", Kind::Ghost)) {
+			if (on_end) on_end();
+			return false;
+		}
+		tooltip("Back to the course's map");
+		ImGui::Dummy(ImVec2(0.0f, 8.0f * s));
+
+		// The lessons of its part (or it alone, when it's in none).
+		const int part = place(m_Lesson).first;
+		std::vector<int> list{ m_Lesson };
+		if (part >= 0) {
+			char tag[32];
+			std::snprintf(tag, sizeof(tag), "PART %d", part + 1);
+			caps(tag);
+			ImGui::PushTextWrapPos(0.0f);
+			heading(m_Course.parts[part].title.c_str(), kFontSizeLarge);
+			ImGui::PopTextWrapPos();
+			ImGui::Spacing();
+			list = m_Course.parts[part].lessons;
+		}
+
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		ImFont* font = ImGui::GetFont();
+		const float fs = ImGui::GetFontSize(), line = ImGui::GetTextLineHeight();
+		const float w = ImGui::GetContentRegionAvail().x;
+		const float mark_r = 8.0f * s;
+		const float mark_x = 6.0f * s + mark_r;           // the marks' centres, from a row's left
+		const float text_x = mark_x + mark_r + 12.0f * s; // where its words start
+		const float wrap_w = std::max(40.0f, w - text_x - 6.0f * s);
+		const ImU32 track = ImGui::GetColorU32(col::border);
+		for (int k = 0; k < static_cast<int>(list.size()); ++k) {
+			const int i = list[k];
+			const lessons::Lesson& lesson = m_Course.lessons[i];
+			const bool current = i == m_Lesson;
+			const auto it = progress.find(lesson.id);
+			const bool finished = it != progress.end() && it->second.done;
+			const bool started = it != progress.end() && !finished;
+			const int steps = static_cast<int>(lesson.steps.size());
+			const int at = started ? std::clamp(it->second.step, 0, steps - 1) : 0;
+
+			// The lesson: its mark (a ring filling as its steps are reached, a tick once
+			// it's finished) and its title; another one is a click away.
+			char title[256];
+			if (part >= 0) std::snprintf(title, sizeof(title), "%d.%d   %s", part + 1, k + 1, lesson.title.c_str());
+			else std::snprintf(title, sizeof(title), "%s", lesson.title.c_str());
+			const float pad = 7.0f * s;
+			const float row_h = pad + font->CalcTextSizeA(fs, FLT_MAX, wrap_w, title).y + pad;
+			ImGui::PushID(i);
+			const ImVec2 p0 = ImGui::GetCursorScreenPos();
+			if (current) {
+				ImGui::Dummy(ImVec2(w, row_h));
+			} else {
+				if (ImGui::Selectable("##Lesson", false, ImGuiSelectableFlags_None, ImVec2(w, row_h)) && on_start) {
+					ImGui::PopID();
+					on_start(i, at);
+					return false;
+				}
+				if (ImGui::IsItemHovered()) tooltip(finished ? "Take it again" : started ? "Go on where you left it" : "Start this lesson");
+			}
+			const int reached_step = current ? m_Step : at;
+			const float fraction = steps > 1 && (current || started) ? static_cast<float>(reached_step) / static_cast<float>(steps - 1) : 0.0f;
+			const ImVec2 mark(p0.x + mark_x, p0.y + pad + line * 0.5f);
+			progress_mark(dl, mark, mark_r, fraction, finished);
+			dl->AddText(font, fs, ImVec2(p0.x + text_x, p0.y + pad), ImGui::GetColorU32(current ? col::text : col::text_dim), title,
+				nullptr, wrap_w);
+			ImGui::PopID();
+			if (!current) continue;
+
+			// This one's steps, down a line from its mark: the step it's at, those
+			// passed, and those still to come, each a click away.
+			float above = mark.y + mark_r; // where the line down to the next step starts
+			for (int j = 0; j < steps; ++j) {
+				const char* name = lesson.steps[j].title.c_str();
+				const float step_pad = 5.0f * s;
+				const float h = step_pad + font->CalcTextSizeA(fs, FLT_MAX, wrap_w, name).y + step_pad;
+				ImGui::PushID(j);
+				const ImVec2 q = ImGui::GetCursorScreenPos();
+				if (ImGui::Selectable("##Step", j == m_Step, ImGuiSelectableFlags_None, ImVec2(w, h))) go(j);
+				const bool here = j == m_Step, passed = j < m_Step || finished;
+				const float r = (here ? 5.5f : 3.5f) * s;
+				const ImVec2 dot(q.x + mark_x, q.y + step_pad + line * 0.5f);
+				if (dot.y - r - 2.0f * s > above + 2.0f * s)
+					dl->AddLine(ImVec2(dot.x, above + 2.0f * s), ImVec2(dot.x, dot.y - r - 2.0f * s), track, 1.5f * s);
+				if (here || passed) dl->AddCircleFilled(dot, r, ImGui::GetColorU32(here ? col::accent : col::alpha(col::accent, 0.45f)), 16);
+				else dl->AddCircle(dot, r, track, 16, 1.5f * s);
+				dl->AddText(font, fs, ImVec2(q.x + text_x, q.y + step_pad), ImGui::GetColorU32(here ? col::text : col::text_dim), name,
+					nullptr, wrap_w);
+				above = dot.y + r;
+				ImGui::PopID();
+			}
+			ImGui::Dummy(ImVec2(0.0f, 4.0f * s));
+		}
+		return true;
+	}
+
+	void LearnPanel::draw_lesson() {
+		const float s = ui::ui_scale();
+		advance();
+		if (!draw_header(true)) return;
+		const lessons::Step& step = m_Course.lessons[m_Lesson].steps[m_Step];
+
+		// The step, scrolling above the buttons: its figure and exercise, its image,
+		// then its words.
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float footer = ImGui::GetFrameHeight() + style.ItemSpacing.y * 2.0f + style.WindowPadding.y;
+		if (ImGui::BeginChild("##Step", ImVec2(0.0f, -footer))) {
+			if (m_ScrollTop) ImGui::SetScrollY(0.0f);
+			m_ScrollTop = false;
+			ImGui::Spacing();
+			const float width = ImGui::GetContentRegionAvail().x;
+			const float cap = (page() ? 470.0f : 380.0f) * s;
+			draw_visual(step, width, std::min(width * 0.56f, cap));
+			draw_words(width);
+		}
+		ImGui::EndChild();
+		draw_footer();
+	}
+
+	void LearnPanel::draw_lesson_wide(const Columns& c) {
+		const float s = ui::ui_scale();
+		advance();
+		const ImVec2 origin = ImGui::GetCursorPos();
+		const float height = ImGui::GetContentRegionAvail().y;
+		float x = origin.x + c.margin;
+		// A column: a child window of the page, its top level with the others'.
+		const auto column = [&](const char* id, float width, ImGuiWindowFlags flags) {
+			ImGui::SetCursorPos(ImVec2(x, origin.y));
+			ImGui::BeginChild(id, ImVec2(width, height), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | flags);
+			x += width + c.gap;
+		};
+
+		// The part's lessons, and this one's steps.
+		if (c.index > 0.0f) {
+			column("##Index", c.index, ImGuiWindowFlags_None);
+			const bool stays = draw_index();
+			ImGui::EndChild();
+			if (!stays) return;
+		}
+
+		// The step's figure, as big as the page lets it be, its exercise under it. Room
+		// is kept for the exercise in every step of a lesson that has one, so that the
+		// figure keeps one size from step to step. (No scrollbar: one that came and
+		// went as the room was measured would shake the figure.)
+		const lessons::Lesson& lesson = m_Course.lessons[m_Lesson];
+		column("##Stage", c.stage, ImGuiWindowFlags_NoScrollbar);
+		{
+			const bool exercises = std::any_of(lesson.steps.begin(), lesson.steps.end(),
+				[](const lessons::Step& st) { return st.figure && !st.figure->goal.empty(); });
+			const float room = exercises ? (m_ExerciseH > 0.0f ? m_ExerciseH : 88.0f * s) + 16.0f * s : 0.0f; // 88: a one-line task's box
+			const float figure_h = std::max(200.0f * s, std::min(c.stage * 0.75f, ImGui::GetContentRegionAvail().y - room - 8.0f * s));
+			draw_visual(lesson.steps[m_Step], ImGui::GetContentRegionAvail().x, figure_h);
+		}
+		ImGui::EndChild();
+
+		// Its words, and the way through.
+		column("##Text", c.text, ImGuiWindowFlags_None);
+		if (draw_header(c.index <= 0.0f)) {
+			const ImGuiStyle& style = ImGui::GetStyle();
+			const float footer = ImGui::GetFrameHeight() + style.ItemSpacing.y * 2.0f + style.WindowPadding.y;
+			if (ImGui::BeginChild("##Step", ImVec2(0.0f, -footer))) {
+				if (m_ScrollTop) ImGui::SetScrollY(0.0f);
+				m_ScrollTop = false;
+				ImGui::Spacing();
+				draw_words(ImGui::GetContentRegionAvail().x);
+			}
+			ImGui::EndChild();
+			draw_footer();
+		}
+		ImGui::EndChild();
 	}
 
 } // namespace editor

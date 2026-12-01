@@ -19,9 +19,10 @@ namespace editor {
 	// time: the step's figure, its exercise, its image and words, what to try, what
 	// to read or watch after, and the way through. A lesson with a scene is taken
 	// in the lab, its page docked beside the scene; the map, and a lesson without
-	// one, fill Learn as a page of their own. The page only shows them; the editor
-	// runs the lesson (its scene, each step's setup) when the page asks, and tells
-	// it where the lesson is.
+	// one, fill Learn as a page of their own: on a wide page such a lesson is laid
+	// out in columns, the part's lessons and its steps, the step's figure big, and
+	// its words. The page only shows them; the editor runs the lesson (its scene,
+	// each step's setup) when the page asks, and tells it where the lesson is.
 	class LearnPanel {
 	public:
 		// Loads the course in `dir` (learn/lessons.hpp); what doesn't load is logged.
@@ -74,8 +75,30 @@ namespace editor {
 		int finished() const;
 
 	private:
+		// How a lesson's page fits a window `avail` wide, in columns: the part's index
+		// (0 when it doesn't fit), the stage for the step's figure, the column of its
+		// words, the gap between them, and the margin left of them all. No stage: one
+		// column fits best.
+		struct Columns {
+			float index = 0.0f, stage = 0.0f, text = 0.0f, gap = 0.0f, margin = 0.0f;
+			bool wide() const { return stage > 0.0f; }
+		};
+		static Columns columns(float avail);
+
 		void draw_contents();
+		// The lesson being taken, in one column: its header, then the step (figure,
+		// exercise, image and words) scrolling above the way through.
 		void draw_lesson();
+		// ...or, on a page wide enough, in columns: the part's lessons and this one's
+		// steps, the step's figure as big as the page lets it be, and its words.
+		void draw_lesson_wide(const Columns& columns);
+		// The pieces of both. Those that return false left the lesson: its page is gone.
+		void advance();                     // the step's words, coming and going, a frame on
+		bool draw_header(bool breadcrumb);  // where it is, its title and its steps as dots
+		void draw_visual(const lessons::Step& step, float width, float figure_h);
+		void draw_words(float width);
+		bool draw_footer();                 // back, again, on (or the arrow keys)
+		bool draw_index();                  // the part's lessons, this one's steps
 		void draw_dots(int count);
 		// The step's exercise, under its figure: what to do, and whether it's done.
 		void draw_exercise(const lessons::Step& step, float width);
@@ -100,6 +123,7 @@ namespace editor {
 		bool m_ScrollTop = false;  // a step just shown: its words from the top
 		FigureView m_Figure;
 		int m_Counted = 0;         // the figure's solved exercises already in the progress
+		float m_ExerciseH = 0.0f;  // the exercise's box at its tallest: the room kept for it under a big figure
 		std::map<std::string, Texture2D> m_Images; // by file
 	};
 
