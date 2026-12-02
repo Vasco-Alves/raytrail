@@ -200,6 +200,39 @@ int main() {
 		check(lamp, "the ground samples the lamp");
 	}
 
+	// Switched off, the lamp and the sun light nothing: no shadow ray goes to them
+	// (the glowing cube's still do), and the ground gets less light. Back on,
+	// the same sample again.
+	{
+		const PathRecord on = rt.inspect_pixel(camera, eye, w / 2, h - 1, w, h, 0);
+		auto set_lights = [&](bool enabled) {
+			for (auto [e, l] : reg.view<LightComponent>()) { (void)e; l.enabled = enabled; }
+			for (auto [e, dl] : reg.view<DirectionalLightComponent>()) { (void)e; dl.enabled = enabled; }
+			rt.prepare_cpu_scene(reg);
+		};
+		set_lights(false);
+		int to_lights = 0, to_emitters = 0;
+		for (int y = 0; y < h; y += 5) {
+			for (int x = 0; x < w; x += 7) {
+				const PathRecord r = rt.inspect_pixel(camera, eye, x, y, w, h, 0);
+				for (const PathVertex& v : r.vertices) {
+					for (const ShadowSample& sh : v.shadows) {
+						if (sh.light == ShadowSample::Light::Point || sh.light == ShadowSample::Light::Directional) ++to_lights;
+						if (sh.light == ShadowSample::Light::Emitter) ++to_emitters;
+					}
+				}
+			}
+		}
+		check(to_lights == 0, "no shadow ray goes to a light switched off");
+		check(to_emitters > 0, "the emitters are still sampled");
+		const PathRecord off = rt.inspect_pixel(camera, eye, w / 2, h - 1, w, h, 0);
+		check(!off.empty() && !on.empty() && off.vertices[0].emitted.x + off.vertices[0].emitted.y + off.vertices[0].emitted.z
+			< on.vertices[0].emitted.x + on.vertices[0].emitted.y + on.vertices[0].emitted.z, "the ground gets less light without them");
+		set_lights(true);
+		const PathRecord again = rt.inspect_pixel(camera, eye, w / 2, h - 1, w, h, 0);
+		check(again.vertices.size() == on.vertices.size() && near(again.radiance, on.radiance), "back on, the same sample again");
+	}
+
 	// The middle of the image lands on the metal ball, which leaves specularly.
 	{
 		const PathRecord r = rt.inspect_pixel(camera, eye, w / 2, h / 2, w, h, 0);

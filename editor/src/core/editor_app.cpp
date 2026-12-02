@@ -759,17 +759,20 @@ namespace editor {
 		if (m_SceneState == SceneState::Edit) {
 			auto& reg = raytrail::get_registry();
 
+			// A light switched off draws gray, as an inactive camera does.
+			const ::Color off = { 150, 150, 150, 255 };
+
 			// 1. Point Light Gizmos (A simple wireframe sphere)
 			for (auto [e, l, t] : reg.view<raytrail::components::LightComponent, raytrail::components::TransformComponent>()) {
 				(void)e;
-				::Color c = { l.color.r, l.color.g, l.color.b, 255 };
+				::Color c = l.enabled ? ::Color{ l.color.r, l.color.g, l.color.b, 255 } : off;
 				DrawSphereWires(t.world_position(), 0.25f, 8, 8, c);
 			}
 
 			// 2. Directional Light Gizmo (A sphere with a directional arrow)
 			for (auto [e, dl, t] : reg.view<raytrail::components::DirectionalLightComponent, raytrail::components::TransformComponent>()) {
 				(void)e;
-				::Color c = { dl.color.r, dl.color.g, dl.color.b, 255 };
+				::Color c = dl.enabled ? ::Color{ dl.color.r, dl.color.g, dl.color.b, 255 } : off;
 				Vector3 pos = t.world_position();
 
 				// Calculate the exact forward direction based on rotation

@@ -193,9 +193,11 @@ namespace raytrail::ecs {
 			// Point Light
 			r.push_back(meta<LightComponent>("Light",
 				[](const LightComponent& c) {
-					json j; write_color(j, c.color); j["intensity"] = c.intensity; j["radius"] = c.radius; return j;
+					json j; j["enabled"] = c.enabled; write_color(j, c.color);
+					j["intensity"] = c.intensity; j["radius"] = c.radius; return j;
 				},
 				[](LightComponent& c, const json& j) {
+					c.enabled = j.value("enabled", true); // on, in a scene saved before lights had a switch
 					c.color = read_color(j);
 					c.intensity = j.value("intensity", 1.0f);
 					c.radius = j.value("radius", 0.1f);
@@ -204,7 +206,7 @@ namespace raytrail::ecs {
 			// Directional Light
 			r.push_back(meta<DirectionalLightComponent>("DirectionalLight",
 				[](const DirectionalLightComponent& c) {
-					json j; write_color(j, c.color);
+					json j; j["enabled"] = c.enabled; write_color(j, c.color);
 					j["intensity"] = c.intensity;
 					j["angular_radius"] = c.angular_radius;
 					j["cast_shadows"] = c.cast_shadows;
@@ -213,6 +215,7 @@ namespace raytrail::ecs {
 					return j;
 				},
 				[](DirectionalLightComponent& c, const json& j) {
+					c.enabled = j.value("enabled", true);
 					c.color = read_color(j);
 					c.intensity = j.value("intensity", 1.0f);
 					c.angular_radius = j.value("angular_radius", 1.0f);

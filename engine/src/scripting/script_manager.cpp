@@ -126,14 +126,16 @@ namespace raytrail::scripting {
 			sol::no_constructor,
 			"color", &raytrail::components::LightComponent::color,
 			"intensity", &raytrail::components::LightComponent::intensity,
-			"radius", &raytrail::components::LightComponent::radius
+			"radius", &raytrail::components::LightComponent::radius,
+			"enabled", &raytrail::components::LightComponent::enabled
 		);
 
 		s_State->new_usertype<raytrail::components::DirectionalLightComponent>("DirectionalLightComponent",
 			sol::no_constructor,
 			"color", &raytrail::components::DirectionalLightComponent::color,
 			"intensity", &raytrail::components::DirectionalLightComponent::intensity,
-			"angular_radius", &raytrail::components::DirectionalLightComponent::angular_radius
+			"angular_radius", &raytrail::components::DirectionalLightComponent::angular_radius,
+			"enabled", &raytrail::components::DirectionalLightComponent::enabled
 		);
 
 		s_State->new_usertype<raytrail::components::CameraComponent>("CameraComponent",

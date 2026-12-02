@@ -72,9 +72,9 @@ int main() {
 	parent.add_component(Shape3DComponent{ Shape3DComponent::Sphere, raytrail::Color{ 10, 20, 30, 255 }, true });
 	parent.add_component(MaterialComponent{ raytrail::Color{ 200, 100, 50, 128 }, 0.3f, 0.8f, 1.25f, 0.4f, 1.7f });
 	parent.add_component(Model3DComponent{});       // empty handle -> no asset load
-	parent.add_component(LightComponent{ raytrail::Color{ 255, 128, 0, 255 }, 2.5f });
+	parent.add_component(LightComponent{ raytrail::Color{ 255, 128, 0, 255 }, 2.5f, 0.1f, /*enabled*/ false });
 	parent.add_component(DirectionalLightComponent{ raytrail::Color{ 100, 110, 120, 255 }, 0.75f, 1.0f,
-		/*cast_shadows*/ false, /*shadow_extent*/ 25.0f, /*shadow_resolution*/ 1024 });
+		/*cast_shadows*/ false, /*shadow_extent*/ 25.0f, /*shadow_resolution*/ 1024, /*enabled*/ false });
 	parent.add_component(CameraComponent{});
 	parent.add_component(RigidBodyComponent{ RigidBodyType::Dynamic, 3.0f, 0.5f, 0.7f, /*is_trigger*/ true,
 		/*freeze_rot_x*/ true, /*freeze_rot_y*/ false, /*freeze_rot_z*/ true });
@@ -148,6 +148,32 @@ int main() {
 	auto* dl = reg2.try_get_component<DirectionalLightComponent>(p);
 	CHECK(dl && !dl->cast_shadows);
 	CHECK(dl && std::fabs(dl->shadow_extent - 25.0f) < 1e-4f && dl->shadow_resolution == 1024);
+
+	// Lights switched off stay off; a scene saved before lights had a switch
+	// loads them on.
+	auto* pl = reg2.try_get_component<LightComponent>(p);
+	CHECK(pl && !pl->enabled && std::fabs(pl->intensity - 2.5f) < 1e-4f);
+	CHECK(dl && !dl->enabled);
+	{
+		nlohmann::ordered_json before = a;
+		for (auto& je : before["entities"]) {
+			auto& comps = je["components"];
+			if (comps.contains("Light")) comps["Light"].erase("enabled");
+			if (comps.contains("DirectionalLight")) comps["DirectionalLight"].erase("enabled");
+		}
+		const std::string path_e = "rt_scene_e.json";
+		{
+			std::ofstream f(path_e);
+			f << before.dump(4);
+		}
+		raytrail::Registry reg4;
+		CHECK(raytrail::scene_manager::load(reg4, path_e));
+		const auto q = find_by_tag(reg4, "Parent");
+		auto* ql = reg4.try_get_component<LightComponent>(q);
+		auto* qd = reg4.try_get_component<DirectionalLightComponent>(q);
+		CHECK(ql && ql->enabled);
+		CHECK(qd && qd->enabled);
+	}
 
 	auto* scr = reg2.try_get_component<ScriptComponent>(p);
 	CHECK(scr && scr->scripts.size() == 1 && scr->scripts[0].path == "scripts/test.lua");

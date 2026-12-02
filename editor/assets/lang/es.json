@@ -590,6 +590,8 @@
 		"Drop a .obj or .glb from the Content Browser to swap it.": "Suelta un .obj o .glb del Explorador de contenido para cambiarlo.",
 		"None (drop a .obj / .glb)": "Ninguno (suelta un .obj / .glb)",
 		"Light": "Luz",
+		"Enabled": "Encendida",
+		"Off, the light lights nothing, in the path tracer and in the real-time views,\nand casts no shadow. It stays in the scene, to switch back on.": "Apagada, la luz no ilumina nada, ni en el path tracer ni en las vistas en tiempo real,\ny no proyecta sombras. Sigue en la escena, para volver a encenderla.",
 		"Intensity": "Intensidad",
 		"Radius": "Radio",
 		"Size of the light: larger = softer shadows.": "Tamaño de la luz: más grande = sombras más suaves.",

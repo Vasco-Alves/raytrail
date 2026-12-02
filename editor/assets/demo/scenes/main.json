@@ -1,5 +1,10 @@
 {
     "version": 1,
+    "environment": {
+        "horizon": [1.0, 1.0, 1.0], "zenith": [0.5, 0.7, 1.0],
+        "map": "game://environments/kloofendal_48d_partly_cloudy_puresky_1k.hdr",
+        "rotation": 64.0, "intensity": 1.0, "ambient": 0.03
+    },
     "entities": [
         {
             "id": 1,
@@ -17,7 +22,7 @@
             "components": {
                 "Transform": {"x": 0.0, "y": 20.0, "z": 0.0, "rot_x": 50.0, "rot_y": 30.0, "rot_z": 0.0, "sx": 1.0, "sy": 1.0, "sz": 1.0, "parent": 0, "children": []},
                 "Tag": {"name": "Sun"},
-                "DirectionalLight": {"color_r": 255, "color_g": 250, "color_b": 240, "intensity": 1.1, "angular_radius": 1.5}
+                "DirectionalLight": {"enabled": false, "color_r": 255, "color_g": 250, "color_b": 240, "intensity": 1.1, "angular_radius": 1.5}
             }
         },
         {

@@ -286,10 +286,11 @@ namespace editor {
 		const PathProjector proj(view, view_t, { 0.0f, 0.0f }, { static_cast<float>(w), static_cast<float>(h) });
 		BeginMode3D(cam);
 
-		// The lights the shadow rays aim at.
+		// The lights the shadow rays aim at (not those switched off).
 		auto& reg = raytrail::get_registry();
 		for (auto [e, light, t] : reg.view<raytrail::components::LightComponent, raytrail::components::TransformComponent>()) {
 			(void)e;
+			if (!light.enabled) continue;
 			DrawSphereWires(t.world_position(), 0.15f, 6, 8, ::Color{ light.color.r, light.color.g, light.color.b, 255 });
 		}
 

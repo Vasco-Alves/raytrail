@@ -412,6 +412,10 @@ namespace editor {
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
+				ui::property(tr("Enabled"), tr("Off, the light lights nothing, in the path tracer and in the real-time views,\nand casts no shadow. It stays in the scene, to switch back on."));
+				ImGui::Checkbox("##Enabled", &light->enabled);
+				track_edit(entity, light, command_history);
+
 				ui::property(tr("Color"));
 				float color[4];
 				color_to_floats(light->color, color);
@@ -438,6 +442,10 @@ namespace editor {
 			if (!section.body_visible()) return;
 
 			if (ui::begin_properties("##Props")) {
+				ui::property(tr("Enabled"), tr("Off, the light lights nothing, in the path tracer and in the real-time views,\nand casts no shadow. It stays in the scene, to switch back on."));
+				ImGui::Checkbox("##Enabled", &light->enabled);
+				track_edit(entity, light, command_history);
+
 				ui::property(tr("Color"));
 				float color[4];
 				color_to_floats(light->color, color);

@@ -22,8 +22,9 @@ namespace editor::ui {
 		using namespace raytrail::components;
 		const ImVec4 teal(0.36f, 0.78f, 0.76f, 1.0f);
 		if (reg.try_get_component<CameraComponent>(e)) return { ICON_FA_VIDEO, col::info };
-		if (reg.try_get_component<DirectionalLightComponent>(e)) return { ICON_FA_SUN, col::warning };
-		if (reg.try_get_component<LightComponent>(e)) return { ICON_FA_LIGHTBULB, col::warning };
+		// A light switched off, faint.
+		if (auto* dl = reg.try_get_component<DirectionalLightComponent>(e)) return { ICON_FA_SUN, dl->enabled ? col::warning : col::text_faint };
+		if (auto* l = reg.try_get_component<LightComponent>(e)) return { ICON_FA_LIGHTBULB, l->enabled ? col::warning : col::text_faint };
 		if (reg.try_get_component<Model3DComponent>(e)) return { ICON_FA_CUBES, col::accent_text };
 		if (auto* s = reg.try_get_component<Shape3DComponent>(e)) {
 			switch (s->type) {

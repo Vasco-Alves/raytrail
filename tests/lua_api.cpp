@@ -139,6 +139,8 @@ int main() {
 		local light = e:get_light()
 		assert(light ~= nil)
 		light.intensity = 7.5
+		assert(light.enabled == true)
+		light.enabled = false -- a script can switch a light off
 		assert(bare:get_light() == nil)
 
 		local cam = e:get_camera()
@@ -177,6 +179,7 @@ int main() {
 
 	auto* light = reg.try_get_component<LightComponent>(e.get_id());
 	CHECK(light && std::fabs(light->intensity - 7.5f) < 1e-4f);
+	CHECK(light && !light->enabled);
 
 	auto* cam = reg.try_get_component<CameraComponent>(e.get_id());
 	CHECK(cam && std::fabs(cam->fov - 60.0f) < 1e-4f);

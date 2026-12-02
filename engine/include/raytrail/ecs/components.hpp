@@ -66,6 +66,10 @@ namespace raytrail::components {
 		raytrail::Color color = raytrail::Color::white;
 		float intensity = 1.0f;
 		float radius = 0.1f; // world-space size of the light; drives soft-shadow penumbra (0 = hard)
+		// Off, it lights nothing anywhere (the path tracers, the real-time views)
+		// and casts no shadow; the scene keeps it, to switch back on. Last, so
+		// the positional initializers above keep their meaning.
+		bool enabled = true;
 	};
 
 	struct DirectionalLightComponent {
@@ -79,6 +83,10 @@ namespace raytrail::components {
 		// shadows end closer; resolution is the depth map size per side.
 		float shadow_extent = 60.0f;
 		int shadow_resolution = 2048;
+
+		// Off, as a point light's (LightComponent::enabled). The real-time views'
+		// sun is the first directional light that is on.
+		bool enabled = true;
 	};
 
 	struct CameraComponent {

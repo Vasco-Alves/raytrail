@@ -150,8 +150,8 @@ Component objects returned by the entity getters are **live references** — ass
 | --- | --- |
 | `TransformComponent` | `position`, `rotation` (Euler degrees), `scale` — all `Vector3`. |
 | `MaterialComponent` | `albedo` (Color), `roughness`, `metallic`, `emission_power`, `transmission`, `ior`, `tint_strength`. |
-| `LightComponent` | `color`, `intensity`, `radius`. |
-| `DirectionalLightComponent` | `color`, `intensity`, `angular_radius`. |
+| `LightComponent` | `color`, `intensity`, `radius`, `enabled` (false: the light is off, lights nothing). |
+| `DirectionalLightComponent` | `color`, `intensity`, `angular_radius`, `enabled`. |
 | `CameraComponent` | `target` (Vector3), `up` (Vector3), `fov`, `active`. |
 
 A camera that follows its entity's target is one line per frame:

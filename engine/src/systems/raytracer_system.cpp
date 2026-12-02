@@ -1675,7 +1675,10 @@ namespace raytrail::systems {
 		m_GPUPointLights.clear();
 		m_GPUDirLights.clear();
 
+		// A light switched off isn't in the lists: no shadow ray goes its way, and
+		// the Path Inspector doesn't list it.
 		for (auto [e, l] : registry.view<raytrail::components::LightComponent>()) {
+			if (!l.enabled) continue;
 			auto* lt = registry.try_get_component<raytrail::components::TransformComponent>(e);
 			if (!lt) continue;
 			raytrail::render::gpu::GPUPointLight gl{};
@@ -1687,6 +1690,7 @@ namespace raytrail::systems {
 		}
 
 		for (auto [e, dl] : registry.view<raytrail::components::DirectionalLightComponent>()) {
+			if (!dl.enabled) continue;
 			auto* lt = registry.try_get_component<raytrail::components::TransformComponent>(e);
 			if (!lt) continue;
 			float pitch = lt->rotation.x * DEG2RAD;

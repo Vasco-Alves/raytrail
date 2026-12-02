@@ -567,17 +567,25 @@ namespace raytrail::render {
 		rlColorMask(true, true, true, true);
 	}
 
+	// The real-time views' sun: the first directional light that is on (one
+	// switched off lights nothing). render_world lights with it and
+	// render_shadows draws its shadow map, so both ask here.
+	static raytrail::entity::entity_id find_sun(raytrail::Registry& reg) {
+		for (auto [e, dl] : reg.view<raytrail::components::DirectionalLightComponent>())
+			if (dl.enabled) return e;
+		return raytrail::entity::null;
+	}
+
 	void render_shadows(Vector3 focus) {
 		s_ShadowsReady = false;
 		if (!s_LightingEnabled) return;
 
 		auto& reg = raytrail::get_registry();
 
-		// Same convention as render_world: the first directional light is the sun.
-		auto dir_view = reg.view<raytrail::components::DirectionalLightComponent>();
-		auto dir_it = dir_view.begin();
-		if (dir_it == dir_view.end()) return;
-		auto [dir_e, dl] = *dir_it;
+		// The same sun as render_world's.
+		const raytrail::entity::entity_id dir_e = find_sun(reg);
+		if (dir_e == raytrail::entity::null) return;
+		const auto& dl = *reg.try_get_component<raytrail::components::DirectionalLightComponent>(dir_e);
 		if (!dl.cast_shadows) return;
 		auto* lt = reg.try_get_component<raytrail::components::TransformComponent>(dir_e);
 		if (!lt) return;
@@ -682,6 +690,7 @@ namespace raytrail::render {
 			int active_lights = 0;
 			for (auto [e, l, t] : reg.view<raytrail::components::LightComponent, raytrail::components::TransformComponent>()) {
 				(void)e;
+				if (!l.enabled) continue; // switched off: lights nothing
 				if (active_lights >= MAX_LIGHTS) break;
 				{
 					Vector3 pos = t.world_position(); // a child light follows its parent
@@ -696,10 +705,9 @@ namespace raytrail::render {
 
 			// --- B. Directional Light ---
 			int has_dir_light = 0;
-			auto dir_view = reg.view<raytrail::components::DirectionalLightComponent>();
-			auto dir_it = dir_view.begin();
-			if (dir_it != dir_view.end()) {
-				auto [dir_e, dl] = *dir_it;
+			const raytrail::entity::entity_id dir_e = find_sun(reg);
+			if (dir_e != raytrail::entity::null) {
+				const auto& dl = *reg.try_get_component<raytrail::components::DirectionalLightComponent>(dir_e);
 				if (auto* t = reg.try_get_component<raytrail::components::TransformComponent>(dir_e)) {
 					has_dir_light = 1;
 
