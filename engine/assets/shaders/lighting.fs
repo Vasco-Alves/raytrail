@@ -30,10 +30,19 @@ struct Light {
 uniform int   lightCount;
 uniform Light lights[MAX_LIGHTS];
 
+// The directional light: the scene's first one switched on, or with none on
+// the sun of the sky's HDR map (render::find_sun).
 uniform vec3  dirLightDir;
 uniform vec3  dirLightColor;
 uniform float dirLightIntensity;
 uniform int   hasDirLight;
+
+// The sky's light (render::SkyIrradiance): its irradiance over pi as nine
+// spherical harmonics per channel, the cosine lobe already applied, in the
+// sky's own frame; sky_turn, the cosine and sine of the sky's rotation, turns
+// a world direction into that frame (render::to_map_frame).
+uniform vec3  sky_sh[9];
+uniform vec2  sky_turn;
 
 // ── Directional-light shadow map ────────────────────────────────────────────
 // Rendered by raytrail::render::render_shadows() before the main pass. When the
@@ -131,14 +140,23 @@ float dir_light_shadow(vec3 N, vec3 L) {
 }
 
 // ============================================================
-//  SKY AMBIENT  — horizon-to-zenith gradient
-//  Approximates the hemisphere irradiance of the raytracer sky.
+//  SKY LIGHT  — the scene's sky, from all around
 // ============================================================
-vec3 sky_irradiance(vec3 N) {
-    float t      = clamp(N.y * 0.5 + 0.5, 0.0, 1.0); // [-1,1] → [0,1]
-    vec3 horizon = vec3(0.87, 0.87, 0.88);             // warm grey horizon
-    vec3 zenith  = vec3(0.35, 0.52, 0.82);             // sky blue
-    return mix(horizon, zenith, t);
+// The radiance a white matte surface facing n reflects of the whole sky,
+// E(n) / pi (render::SkyIrradiance::at): the harmonics, in the same order
+// and with the same constants as sky_light.cpp's basis().
+vec3 sky_irradiance(vec3 n) {
+    vec3 d = vec3(n.x * sky_turn.x - n.z * sky_turn.y, n.y, n.z * sky_turn.x + n.x * sky_turn.y);
+    vec3 e = sky_sh[0] * 0.282095
+           + sky_sh[1] * (0.488603 * d.y)
+           + sky_sh[2] * (0.488603 * d.z)
+           + sky_sh[3] * (0.488603 * d.x)
+           + sky_sh[4] * (1.092548 * d.x * d.y)
+           + sky_sh[5] * (1.092548 * d.y * d.z)
+           + sky_sh[6] * (0.315392 * (3.0 * d.z * d.z - 1.0))
+           + sky_sh[7] * (1.092548 * d.x * d.z)
+           + sky_sh[8] * (0.546274 * (d.x * d.x - d.y * d.y));
+    return max(e, vec3(0.0));
 }
 
 // ============================================================
@@ -211,15 +229,16 @@ void main() {
         Lo += cook_torrance(N, V, L, baseColor, r, metallic, F0) * radiance * dir_light_shadow(N, L);
     }
 
-    // ── Sky-based ambient (IBL approximation) ───────────────
-    // Uses the surface normal to sample a horizon-zenith gradient,
-    // giving the same warm/cool split the raytracer produces from sky.
-    vec3 skyColor  = sky_irradiance(N);
+    // ── The sky's light (ambient) ───────────────────────────
+    // The diffuse part takes what the sky gives a surface facing N; the
+    // specular part, what it gives one facing the mirror direction: as
+    // blurred as the roughest gloss, but from the right part of the sky.
+    // Nothing hides the sky here (no occlusion): the shadows are the sun's.
+    vec3 R         = reflect(-V, N);
     vec3 F_amb     = F_Schlick(NdotV, F0);
     vec3 kD_amb    = (vec3(1.0) - F_amb) * (1.0 - metallic);
-    // Lambertian diffuse + tinted specular from sky for metals
-    vec3 ambient   = kD_amb * baseColor * skyColor * 0.22
-                   + F_amb  * skyColor  * 0.18;
+    vec3 ambient   = kD_amb * baseColor * sky_irradiance(N)
+                   + F_amb  * sky_irradiance(R);
 
     // ── Emissive ────────────────────────────────────────────
     vec3 emissive = baseColor * emissionPower;

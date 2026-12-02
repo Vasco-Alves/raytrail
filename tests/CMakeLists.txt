@@ -61,6 +61,16 @@ target_link_libraries(bvh_walk_test PRIVATE engine raylib Jolt)
 
 add_test(NAME bvh_walk COMMAND bvh_walk_test)
 
+# Headless tests for the sky's light in the rasterized views (render/sky_light.hpp):
+# the gradient's and a map's irradiance in spherical harmonics against the
+# integrals they stand for, a map's sun found and its light counted once, the
+# turn into a map's frame, and the demo's sky, read from editor/assets/demo.
+add_executable(sky_light_test sky_light.cpp)
+target_compile_definitions(sky_light_test PRIVATE RAYTRAIL_DEMO_SKY="${CMAKE_SOURCE_DIR}/editor/assets/demo/environments/kloofendal_48d_partly_cloudy_puresky_1k.hdr")
+target_link_libraries(sky_light_test PRIVATE engine raylib Jolt)
+
+add_test(NAME sky_light COMMAND sky_light_test)
+
 # Headless tests for the lessons (editor/learn/lessons.hpp): the format's parser and
 # its errors, steps adding up, and every lesson shipped in editor/assets/lessons:
 # it reads, its scene opens, and the pixels its steps inspect are on the image; and

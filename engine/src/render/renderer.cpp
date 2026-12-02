@@ -18,6 +18,7 @@
 #include "raytrail/core/logger.hpp"
 #include "raytrail/render/bvh.hpp" // a model's bounds, cached with its BVH
 #include "raytrail/render/environment_map.hpp"
+#include "raytrail/render/sky_light.hpp"
 #include "raytrail/scene/environment.hpp"
 #include <raytrail/ecs/ecs.hpp>
 
@@ -42,6 +43,11 @@ namespace raytrail::render {
 	static int s_DirLightColorLoc;
 	static int s_DirLightIntensityLoc;
 	static int s_HasDirLightLoc;
+
+	// The sky's light (the ambient term): its irradiance in spherical harmonics
+	// (sky_light.hpp) and the turn into its frame.
+	static int s_SkyShLoc = -1;
+	static int s_SkyTurnLoc = -1;
 
 	// Directional-light shadow map. Extent and resolution come from the
 	// DirectionalLightComponent (per-light, artist-tunable in the inspector);
@@ -75,16 +81,35 @@ namespace raytrail::render {
 		int map = -1, has_map = -1, map_turn = -1;
 	};
 	static SkyLocs s_SkyLoc;
-	// The sky's map for the pass: the one the environment last named (read once,
-	// tried once if it can't be), shared with the path tracer, and its texture.
+	// The sky's map for the views: the one the environment last named (read once,
+	// tried once if it can't be), shared with the path tracer, its texture for
+	// the sky pass, and its light for the lighting (its sun, its harmonics).
 	static std::string s_SkyMapPath;
 	static std::shared_ptr<const EnvironmentMap> s_SkyMap;
 	static unsigned int s_SkyMapTexture = 0;
+	static MapLight s_SkyLight;
 	static void release_sky_map() {
 		if (s_SkyMapTexture != 0) rlUnloadTexture(s_SkyMapTexture);
 		s_SkyMapTexture = 0;
 		s_SkyMap.reset();
 		s_SkyMapPath.clear();
+		s_SkyLight = {};
+	}
+	// Takes up the map the environment names, when the name changes: whichever
+	// of the sky pass, the shadow pass and the lighting asks first.
+	static void sync_sky_map(const raytrail::scene::Environment& env) {
+		if (env.map == s_SkyMapPath) return;
+		release_sky_map();
+		s_SkyMapPath = env.map;
+		if (!env.map.empty()) s_SkyMap = load_environment_map(env.map);
+		if (!s_SkyMap) return;
+		s_SkyMapTexture = create_environment_texture(*s_SkyMap);
+		s_SkyLight = map_light(*s_SkyMap);
+		if (s_SkyLight.sun.found) {
+			const Vector3 d = s_SkyLight.sun.direction;
+			raytrail::logger::info(TextFormat("The sky's sun lights the real-time views: %.1f deg up, %.1f deg round unturned (%d texels)",
+				std::asin(std::clamp(d.y, -1.0f, 1.0f)) * RAD2DEG, std::atan2(d.x, -d.z) * RAD2DEG, s_SkyLight.sun.texels));
+		}
 	}
 
 	inline static ::Color to_ray(raytrail::Color c) { return ::Color{ c.r, c.g, c.b, c.a }; }
@@ -427,6 +452,8 @@ namespace raytrail::render {
 		s_DirLightColorLoc = GetShaderLocation(s_LightingShader, "dirLightColor");
 		s_DirLightIntensityLoc = GetShaderLocation(s_LightingShader, "dirLightIntensity");
 		s_HasDirLightLoc = GetShaderLocation(s_LightingShader, "hasDirLight");
+		s_SkyShLoc = GetShaderLocation(s_LightingShader, "sky_sh");
+		s_SkyTurnLoc = GetShaderLocation(s_LightingShader, "sky_turn");
 
 		// 4. Shadow Map (uniform locations only — the depth target is created
 		// lazily by render_shadows at the light's configured resolution)
@@ -522,12 +549,7 @@ namespace raytrail::render {
 
 		// The map the environment names: read (or taken from the path tracer,
 		// which shares it) and made a texture when the name changes.
-		if (env.map != s_SkyMapPath) {
-			release_sky_map();
-			s_SkyMapPath = env.map;
-			if (!env.map.empty()) s_SkyMap = load_environment_map(env.map);
-			if (s_SkyMap) s_SkyMapTexture = create_environment_texture(*s_SkyMap);
-		}
+		sync_sky_map(env);
 		const int has_map = s_SkyMapTexture != 0 ? 1 : 0;
 		const float map_turn = env.rotation / 360.0f;
 		const int map_unit = 1; // (unit 0 is rlgl's batch's)
@@ -567,13 +589,53 @@ namespace raytrail::render {
 		rlColorMask(true, true, true, true);
 	}
 
-	// The real-time views' sun: the first directional light that is on (one
-	// switched off lights nothing). render_world lights with it and
-	// render_shadows draws its shadow map, so both ask here.
-	static raytrail::entity::entity_id find_sun(raytrail::Registry& reg) {
-		for (auto [e, dl] : reg.view<raytrail::components::DirectionalLightComponent>())
-			if (dl.enabled) return e;
-		return raytrail::entity::null;
+	// The real-time views' sun. render_world lights with it and render_shadows
+	// draws its shadow map, so both ask find_sun.
+	struct RasterSun {
+		bool on = false;
+		Vector3 direction{};    // unit, the way its light goes
+		Vector3 color{};        // times the intensity: its light on a surface facing it
+		float intensity = 1.0f;
+		bool cast_shadows = true;
+		float shadow_extent = 60.0f;
+		int shadow_resolution = 2048;
+	};
+
+	// The first directional light that is on (one switched off lights nothing;
+	// the first that is on lights nothing either without a Transform). With
+	// none on, the sun of the sky's map (sky_light.hpp), turned with the sky and
+	// shadowing as a new directional light does: the views then light the scene
+	// as the path tracer does, by the sky alone. sync_sky_map first.
+	static RasterSun find_sun(raytrail::Registry& reg, const raytrail::scene::Environment& env) {
+		RasterSun sun;
+		for (auto [e, dl] : reg.view<raytrail::components::DirectionalLightComponent>()) {
+			if (!dl.enabled) continue;
+			const auto* t = reg.try_get_component<raytrail::components::TransformComponent>(e);
+			if (!t) return sun;
+			// Its direction from the entity's pitch and yaw (the path tracer's too).
+			const float pitch = t->rotation.x * DEG2RAD;
+			const float yaw = t->rotation.y * DEG2RAD;
+			sun.on = true;
+			sun.direction = Vector3Normalize({ std::cos(pitch) * std::sin(yaw), -std::sin(pitch), std::cos(pitch) * std::cos(yaw) });
+			sun.color = { dl.color.r / 255.0f, dl.color.g / 255.0f, dl.color.b / 255.0f };
+			sun.intensity = dl.intensity;
+			sun.cast_shadows = dl.cast_shadows;
+			sun.shadow_extent = dl.shadow_extent;
+			sun.shadow_resolution = dl.shadow_resolution;
+			return sun;
+		}
+		if (s_SkyMap && s_SkyLight.sun.found) {
+			const raytrail::components::DirectionalLightComponent defaults{};
+			const Vector3 toward = from_map_frame(s_SkyLight.sun.direction, env.rotation);
+			sun.on = true;
+			sun.direction = { -toward.x, -toward.y, -toward.z };
+			sun.color = s_SkyLight.sun.irradiance;
+			sun.intensity = env.intensity;
+			sun.cast_shadows = defaults.cast_shadows;
+			sun.shadow_extent = defaults.shadow_extent;
+			sun.shadow_resolution = defaults.shadow_resolution;
+		}
+		return sun;
 	}
 
 	void render_shadows(Vector3 focus) {
@@ -583,15 +645,13 @@ namespace raytrail::render {
 		auto& reg = raytrail::get_registry();
 
 		// The same sun as render_world's.
-		const raytrail::entity::entity_id dir_e = find_sun(reg);
-		if (dir_e == raytrail::entity::null) return;
-		const auto& dl = *reg.try_get_component<raytrail::components::DirectionalLightComponent>(dir_e);
-		if (!dl.cast_shadows) return;
-		auto* lt = reg.try_get_component<raytrail::components::TransformComponent>(dir_e);
-		if (!lt) return;
+		const raytrail::scene::Environment& env = raytrail::scene::environment(reg);
+		sync_sky_map(env);
+		const RasterSun sun = find_sun(reg, env);
+		if (!sun.on || !sun.cast_shadows) return;
 
 		// (Re)create the depth target at the light's configured resolution.
-		const int res = std::clamp(dl.shadow_resolution, 256, 8192);
+		const int res = std::clamp(sun.shadow_resolution, 256, 8192);
 		if (s_ShadowMap.id == 0 || s_ShadowMapRes != res) {
 			if (s_ShadowMap.id != 0) {
 				rlUnloadTexture(s_ShadowMap.depth.id);
@@ -602,12 +662,9 @@ namespace raytrail::render {
 		}
 		if (s_ShadowMap.id == 0) return;
 
-		const float extent = std::max(dl.shadow_extent, 1.0f);
+		const float extent = std::max(sun.shadow_extent, 1.0f);
 
-		// Light direction from the entity's pitch/yaw (must match render_world).
-		float pitch = lt->rotation.x * DEG2RAD;
-		float yaw = lt->rotation.y * DEG2RAD;
-		Vector3 dir = Vector3Normalize({ std::cos(pitch) * std::sin(yaw), -std::sin(pitch), std::cos(pitch) * std::cos(yaw) });
+		const Vector3 dir = sun.direction;
 		Vector3 up = (std::fabs(dir.y) > 0.99f) ? Vector3{ 0.0f, 0.0f, 1.0f } : Vector3{ 0.0f, 1.0f, 0.0f };
 
 		// Snap the volume's center to whole shadow-map texels in light space, so
@@ -703,26 +760,33 @@ namespace raytrail::render {
 			}
 			SetShaderValue(s_LightingShader, s_LightCountLoc, &active_lights, SHADER_UNIFORM_INT);
 
-			// --- B. Directional Light ---
-			int has_dir_light = 0;
-			const raytrail::entity::entity_id dir_e = find_sun(reg);
-			if (dir_e != raytrail::entity::null) {
-				const auto& dl = *reg.try_get_component<raytrail::components::DirectionalLightComponent>(dir_e);
-				if (auto* t = reg.try_get_component<raytrail::components::TransformComponent>(dir_e)) {
-					has_dir_light = 1;
-
-					float pitch = t->rotation.x * DEG2RAD;
-					float yaw = t->rotation.y * DEG2RAD;
-					Vector3 dir = { std::cos(pitch) * std::sin(yaw), -std::sin(pitch), std::cos(pitch) * std::cos(yaw) };
-					dir = Vector3Normalize(dir);
-
-					Vector3 col = { dl.color.r / 255.0f, dl.color.g / 255.0f, dl.color.b / 255.0f };
-					SetShaderValue(s_LightingShader, s_DirLightDirLoc, &dir, SHADER_UNIFORM_VEC3);
-					SetShaderValue(s_LightingShader, s_DirLightColorLoc, &col, SHADER_UNIFORM_VEC3);
-					SetShaderValue(s_LightingShader, s_DirLightIntensityLoc, &dl.intensity, SHADER_UNIFORM_FLOAT);
-				}
+			// --- B. Directional Light: the scene's, or the sky's sun (find_sun) ---
+			const raytrail::scene::Environment& env = raytrail::scene::environment(reg);
+			sync_sky_map(env);
+			const RasterSun sun = find_sun(reg, env);
+			int has_dir_light = sun.on ? 1 : 0;
+			if (sun.on) {
+				SetShaderValue(s_LightingShader, s_DirLightDirLoc, &sun.direction, SHADER_UNIFORM_VEC3);
+				SetShaderValue(s_LightingShader, s_DirLightColorLoc, &sun.color, SHADER_UNIFORM_VEC3);
+				SetShaderValue(s_LightingShader, s_DirLightIntensityLoc, &sun.intensity, SHADER_UNIFORM_FLOAT);
 			}
 			SetShaderValue(s_LightingShader, s_HasDirLightLoc, &has_dir_light, SHADER_UNIFORM_INT);
+
+			// --- B2. The sky's light, the ambient term (sky_light.hpp): a map's
+			// harmonics, never with its sun (the directional light above, or left out
+			// while one of the scene's is on), turned with the sky; the gradient's
+			// when there is no map or it can't be read (the sky pass shows the
+			// gradient then too).
+			SkyIrradiance sky_light;
+			Vector2 sky_turn = { 1.0f, 0.0f };
+			if (s_SkyMap) {
+				sky_light = s_SkyLight.sky.scaled(env.intensity);
+				sky_turn = { std::cos(env.rotation * DEG2RAD), std::sin(env.rotation * DEG2RAD) };
+			} else {
+				sky_light = gradient_irradiance(env.horizon, env.zenith, env.intensity);
+			}
+			SetShaderValueV(s_LightingShader, s_SkyShLoc, sky_light.coefficients.data(), SHADER_UNIFORM_VEC3, 9);
+			SetShaderValue(s_LightingShader, s_SkyTurnLoc, &sky_turn, SHADER_UNIFORM_VEC2);
 
 			// --- C. Shadow map (rendered earlier this frame by render_shadows) ---
 			int shadows_on = (s_ShadowsReady && has_dir_light == 1) ? 1 : 0;
