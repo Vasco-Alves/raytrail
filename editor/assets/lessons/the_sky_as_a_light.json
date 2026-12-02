@@ -1,0 +1,82 @@
+{
+    "title": "The sky as a light",
+    "summary": "Light from the whole sky at once: a photograph of every direction, read as a map, turned round, and aimed at where its light is.",
+    "scene": "scenes/sky.json",
+    "steps": [
+        {
+            "title": "Light from all round",
+            "text": [
+                "This scene has no lights at all: everything in it is lit by the sky. The sky is a photograph of the world all round one point, every direction at once, taken at many exposures so that it holds the sun's light as well as the clouds': a **high dynamic range** (HDR) image. Its sun is many thousands of times brighter than the rest of it, so it casts sharp shadows, and the blue of the rest fills them with a bluish light.",
+                "The figure shows the photograph unrolled into a map: across, all the way round, from behind you through your left, ahead and your right to behind you again; down, from straight up to straight down. Beside it, the globe of the directions it covers."
+            ],
+            "try": [
+                "Look at the mirror sphere: it shows the sky all round it, the sun and all.",
+                "Drag the globe to turn it."
+            ],
+            "figure": { "kind": "sky_map" },
+            "setup": {
+                "camera": { "position": [ 0.0, 2.2, 9.5 ], "target": [ 0.0, 1.0, 0.0 ], "fov": 45 },
+                "view": "image"
+            }
+        },
+        {
+            "title": "A direction is a place on the map",
+            "text": [
+                "For a ray that leaves the scene, the path tracer looks the sky up along its direction $\\mathbf{d}$, a unit vector, by turning it into a place on the map, $(u, v)$, as a globe's points become a map's. Across, $u$ is the angle round from straight ahead ($-z$) toward the right ($+x$), a whole turn being 1; down, $v$ is the angle from straight up, half a turn being 1: $$u = \\frac{1}{2} + \\frac{\\text{atan2}(x, -z)}{2\\pi}, \\quad v = \\frac{\\arccos y}{\\pi}$$",
+                "$\\text{atan2}(x, -z)$ is the angle round to $\\mathbf{d}$ seen from above, from straight ahead: 0 ahead, a quarter turn to the right, half a turn behind, from $-\\pi$ to $\\pi$. And since a unit vector's $y$ is the cosine of its angle from straight up (the lesson *The dot product*), $\\arccos y$ is that angle."
+            ],
+            "try": [
+                "Drag across the map: the arrow on the globe follows, and the dot at its tip takes the sky's colour that way."
+            ],
+            "figure": { "kind": "sky_map", "show": [ "direction", "formula" ] }
+        },
+        {
+            "title": "Your turn: find a direction",
+            "text": [
+                "Read the direction off the globe first, the orange arrow: which way round it points, and how high."
+            ],
+            "task": "Find on the map where the sky is seen along $\\mathbf{t} = ({x}, {y}, {z})$: drag the ring there.",
+            "figure": { "kind": "sky_map", "show": [ "direction" ], "goal": { "find": "random" } }
+        },
+        {
+            "title": "Turning the sky",
+            "text": [
+                "Turning the sky round the vertical moves every direction's place on the map by the same share of a whole turn: it adds that share to $u$. The picture slides across, wrapping round, and the sun goes round with it. In Raytrail it is the sky's Rotation; this scene's sky is turned by 169°, to put the sun behind the camera's left shoulder."
+            ],
+            "try": [
+                "Turn the sky in the figure, then in the lab: Raytracer Settings, Environment, Rotation. The shadows swing round with the sun."
+            ],
+            "figure": { "kind": "sky_map", "show": [ "direction", "formula", "turn", "sun" ] }
+        },
+        {
+            "title": "Where the light is",
+            "text": [
+                "Most of the sky's light comes from very little of it. The sun, a small patch about two degrees across, holds half of all the light in this map: the figure works it out from the map itself. The rest is spread thinly over the whole sky.",
+                "Nor is every row of the map the same amount of sky. Its top row is a small cap round the zenith, its middle row a band all the way round the horizon: a row at an angle $\\theta$ from straight up is a circle round the sky $\\sin\\theta$ times as long as the horizon. A pixel's share of the sky, its **solid angle**, goes as $\\sin\\theta$: $$d\\omega = \\sin\\theta \\, d\\theta \\, d\\phi$$"
+            ],
+            "figure": { "kind": "sky_map", "show": [ "sun", "solid_angle" ] }
+        },
+        {
+            "title": "Aiming at the sky",
+            "text": [
+                "A shadow ray aimed at the sky has to choose where to go. Every direction alike would hardly ever find the sun, and the shadows would come out grainy for a long time. So the tracer picks directions as the light comes from them: a pixel of the map as often as its light times its $\\sin\\theta$. Most go to the sun, and the rest across the sky, more where it is brighter. The dots in the figure are such directions, drawn by the tracer's own code.",
+                "That is **importance sampling**, the subject of the next part, *Less noise*. The view is split again: the left side aims shadow rays at the sky this way, as it does at lights; the right side waits for bounces to find the sky."
+            ],
+            "try": [
+                "Drag the line in the view to move the split."
+            ],
+            "figure": { "kind": "sky_map", "show": [ "sun", "samples" ] },
+            "setup": {
+                "samples": 32,
+                "compare": "nee"
+            }
+        }
+    ],
+    "references": [
+        { "title": "Image-based lighting", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Image-based_lighting" },
+        { "title": "Rendering Synthetic Objects into Real Scenes", "by": "Paul Debevec", "url": "https://www.pauldebevec.com/Research/IBL/" },
+        { "title": "Equirectangular projection", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Equirectangular_projection" },
+        { "title": "Solid angle", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Solid_angle" },
+        { "title": "Kloofendal 48d Partly Cloudy (Pure Sky)", "by": "Greg Zaal and Jarod Guest, Poly Haven (CC0)", "url": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky" }
+    ]
+}

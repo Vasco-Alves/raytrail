@@ -131,6 +131,39 @@
 //   "lens":        a camera's lens from the side, the plane in focus, and a pixel's rays
 //                  from all over the lens. "objects": three balls at three depths, and how
 //                  blurred each comes out; "aperture" and "focus": each on a slider.
+//   "shadow":      a ball over the ground, a light above it and a point P on the ground,
+//                  dragged along it (the light dragged too, but not in an exercise). "ray":
+//                  P's shadow ray, yellow when it reaches the light, red where the ball stops
+//                  it, and the ball's shadow; "size": a lamp as wide as a lamp, its shadow's
+//                  soft edge, and the share of it P sees; "samples": shadow rays to random
+//                  spots of the lamp, and how many get there; "search": bounces leaving P
+//                  every way, as a matte surface sends them, and the few that find the lamp.
+//   "lambert":     sunlight, a beam of parallel rays, on the ground, the sun dragged round.
+//                  "spread": the angle, the beam's width and the stretch of ground it lights,
+//                  w / cos(theta); "dot": the light on each bit of ground, by n . l.
+//   "falloff":     3D, a bulb and the rays through a square a unit away. "squares": screens
+//                  2 and 3 away, the same light over 4 and 9 squares; "distance": a screen d
+//                  away, d on a slider.
+//   "sky_map":     an HDR sky's map, the whole sphere of directions unrolled, and a globe of
+//                  directions beside it. "direction": a direction, set by dragging on the
+//                  map, and its place there; "formula": u and v worked out from it; "turn":
+//                  the sky turned, on a slider; "sun": the map's sun, and its share of the
+//                  light; "solid_angle": how much of the sky a row of the map covers;
+//                  "samples": directions drawn as the sky's light comes, as the path tracer
+//                  draws them.
+//   "bounce":      a room from the side, a lamp in its ceiling and a point P on the ceiling,
+//                  dragged along it. "direct": the room as the lamp lights it straight;
+//                  "path": bounces from P, and shadow rays from where they land; "colour":
+//                  what the bounces bring back to P, averaged.
+//   "tint":        a light's colour, a wall's (on three sliders) and the light it sends on:
+//                  one times the other, channel by channel. "second": a white ball's after it.
+//   "series":      each bounce a share a of the one before. "albedo": a, on a slider; "sum":
+//                  every bounce stacked, against 1 / (1 - a).
+//   "hemisphere":  a point P on a surface and the half circle of directions over it. "light":
+//                  the light coming in, through a window and dimly from the rest; "cosine":
+//                  each direction's by its cosine, and their sum; "window": its edges,
+//                  dragged; "recursion": one direction's light, leaving another point;
+//                  "estimate": random directions, and their average closing in on the sum.
 //
 // A figure can set an exercise, its "goal", that it checks as the reader drags; the
 // step's "task" says what to do, in words. A goal's target is given, or "random":
@@ -169,6 +202,19 @@
 //   "camera":      { "look": [x, y, z] }: place the eye so that the camera looks that way
 //   "lens":        { "balance": true }: focus so that the near ball and the far one come
 //                  out as blurred
+//   "shadow":      { "edge": true }: put P where its shadow ray only just grazes the ball;
+//                  { "share": k }: put P where it sees k of the lamp ({k})
+//   "lambert":     { "cosine": k }: turn the sun so that the ground gets k of the light it
+//                  gets from straight above ({k})
+//   "falloff":     { "spread": k }: move the screen to where the light through the first
+//                  square covers k squares ({k})
+//   "sky_map":     { "find": [x, y, z] }: find the place on the map of that direction (its
+//                  arrow shown on the globe; {x}, {y}, {z})
+//   "tint":        { "tint": [r, g, b] }: colour the wall so that it sends that light on
+//                  ({x}, {y}, {z})
+//   "series":      { "total": k }: set the albedo so that the direct light and every bounce
+//                  come to k times the direct light ({k})
+//   "hemisphere":  { "gather": k }: open the window so that P gathers k ({k})
 //
 // A step's setup holds only what it changes. Entering a step sets the lab up as
 // the lesson starts it (lesson_defaults) and then applies the setup of every step
@@ -287,7 +333,8 @@ namespace editor::lessons {
 	struct Figure {
 		enum class Kind { Point, Vector, VectorSum, Length, Dot, Line, Circle, RayCircle, RaySphere,
 			Space, Cross, Matrix, Transform, Frames, Projection,
-			Normal, Closest, PixelSamples, Scatter, Gamma, Reflect, Refract, Camera, Lens };
+			Normal, Closest, PixelSamples, Scatter, Gamma, Reflect, Refract, Camera, Lens,
+			Shadow, Lambert, Falloff, SkyMap, Bounce, Tint, Series, Hemisphere };
 		Kind kind = Kind::Point;
 		std::vector<std::string> show;
 		std::string goal;          // the exercise ("place", "perpendicular", ...); "" for none

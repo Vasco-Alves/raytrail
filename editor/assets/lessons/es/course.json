@@ -14,7 +14,7 @@
 		},
 		{
 			"title": "Luz",
-			"summary": "De dónde viene la luz de una superficie: directamente de las luces, y tras rebotar por la escena."
+			"summary": "De dónde viene la luz de una superficie: directamente de las luces, según su ángulo y su distancia, de todo el cielo, tras rebotar por la escena, y todo ello en una ecuación."
 		},
 		{
 			"title": "Menos ruido",

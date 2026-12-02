@@ -1,0 +1,60 @@
+{
+	"title": "El cielo como luz",
+	"summary": "La luz de todo el cielo a la vez: una fotografía de todas las direcciones, leída como un mapa, girada y apuntada adonde está su luz.",
+	"steps": [
+		{
+			"title": "Luz de todas partes",
+			"text": [
+				"Esta escena no tiene ninguna luz: todo lo ilumina el cielo. El cielo es una fotografía del mundo alrededor de un punto, en todas las direcciones a la vez, tomada con muchas exposiciones para que guarde la luz del sol igual que la de las nubes: una imagen de **alto rango dinámico** (HDR). Su sol es muchos miles de veces más brillante que el resto, así que proyecta sombras nítidas, y el azul del resto las llena de una luz azulada.",
+				"La figura muestra la fotografía desenrollada en un mapa: de lado a lado, toda la vuelta, desde detrás de ti, pasando por tu izquierda, delante y tu derecha, hasta detrás de ti otra vez; de arriba abajo, desde justo encima hasta justo debajo. A su lado, el globo de las direcciones que cubre."
+			],
+			"try": [
+				"Mira la esfera espejo: muestra el cielo de todo su alrededor, con el sol y todo.",
+				"Arrastra el globo para girarlo."
+			]
+		},
+		{
+			"title": "Una dirección es un lugar del mapa",
+			"text": [
+				"Para un rayo que sale de la escena, el path tracer busca el cielo en su dirección $\\mathbf{d}$, un vector unitario, convirtiéndola en un lugar del mapa, $(u, v)$, igual que los puntos de un globo se convierten en los de un mapa. De lado a lado, $u$ es el ángulo de giro desde justo delante ($-z$) hacia la derecha ($+x$), siendo 1 una vuelta entera; de arriba abajo, $v$ es el ángulo desde justo encima, siendo 1 media vuelta: $$u = \\frac{1}{2} + \\frac{\\text{atan2}(x, -z)}{2\\pi}, \\quad v = \\frac{\\arccos y}{\\pi}$$",
+				"$\\text{atan2}(x, -z)$ es el ángulo de giro hasta $\\mathbf{d}$ visto desde arriba, contado desde justo delante: 0 delante, un cuarto de vuelta a la derecha, media vuelta detrás, de $-\\pi$ a $\\pi$. Y como la $y$ de un vector unitario es el coseno de su ángulo con la vertical (la lección *El producto escalar*), $\\arccos y$ es ese ángulo."
+			],
+			"try": [
+				"Arrastra por el mapa: la flecha del globo lo sigue, y el punto de su extremo toma el color del cielo en esa dirección."
+			]
+		},
+		{
+			"title": "Te toca: encuentra una dirección",
+			"text": [
+				"Lee primero la dirección en el globo, la flecha naranja: hacia dónde apunta al girar, y a qué altura."
+			],
+			"task": "Encuentra en el mapa dónde se ve el cielo a lo largo de $\\mathbf{t} = ({x}, {y}, {z})$: arrastra el anillo hasta ahí."
+		},
+		{
+			"title": "Girar el cielo",
+			"text": [
+				"Girar el cielo alrededor de la vertical mueve el lugar de cada dirección en el mapa la misma fracción de vuelta: suma esa fracción a $u$. La imagen se desliza de lado, dando la vuelta, y el sol gira con ella. En Raytrail es la Rotación del cielo; el cielo de esta escena está girado 169°, para que el sol quede detrás del hombro izquierdo de la cámara."
+			],
+			"try": [
+				"Gira el cielo en la figura, y luego en el laboratorio: Ajustes del trazador, Entorno, Rotación. Las sombras giran con el sol."
+			]
+		},
+		{
+			"title": "Dónde está la luz",
+			"text": [
+				"La mayor parte de la luz del cielo sale de muy poco de él. El sol, una mancha pequeña de unos dos grados, guarda la mitad de toda la luz de este mapa: la figura lo calcula a partir del propio mapa. El resto se reparte, tenue, por todo el cielo.",
+				"Tampoco cada fila del mapa es la misma cantidad de cielo. Su fila de arriba es un pequeño casquete alrededor del cénit; la del medio, una banda que da toda la vuelta al horizonte: una fila a un ángulo $\\theta$ de la vertical es una circunferencia alrededor del cielo $\\sin\\theta$ veces tan larga como el horizonte. La parte del cielo de un píxel, su **ángulo sólido**, va como $\\sin\\theta$: $$d\\omega = \\sin\\theta \\, d\\theta \\, d\\phi$$"
+			]
+		},
+		{
+			"title": "Apuntar al cielo",
+			"text": [
+				"Un rayo de sombra que apunta al cielo tiene que elegir adónde ir. Si todas las direcciones valieran igual, casi nunca encontraría el sol, y las sombras saldrían granuladas durante mucho tiempo. Así que el trazador elige las direcciones según la luz que llega de ellas: un píxel del mapa tan a menudo como su luz por su $\\sin\\theta$. La mayoría van al sol, y el resto, por el cielo, más donde es más brillante. Los puntos de la figura son direcciones elegidas así, con el propio código del trazador.",
+				"Eso es el **muestreo por importancia**, el tema de la parte siguiente, *Menos ruido*. La vista vuelve a estar dividida: el lado izquierdo apunta así los rayos de sombra al cielo, como hace con las luces; el derecho espera a que los rebotes encuentren el cielo."
+			],
+			"try": [
+				"Arrastra la línea de la vista para mover la división."
+			]
+		}
+	]
+}

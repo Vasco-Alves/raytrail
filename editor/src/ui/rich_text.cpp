@@ -139,6 +139,7 @@ namespace editor::ui {
 				{ "leq", "\xE2\x89\xA4", 0.22f, false }, { "geq", "\xE2\x89\xA5", 0.22f, false }, { "neq", "\xE2\x89\xA0", 0.22f, false },
 				{ "approx", "\xE2\x89\x88", 0.22f, false }, { "to", "\xE2\x86\x92", 0.22f, false }, { "infty", "\xE2\x88\x9E", 0, false },
 				{ "ldots", "\xE2\x80\xA6", 0, false }, { "partial", "\xE2\x88\x82", 0, true },
+				{ "int", "\xE2\x88\xAB", 0.08f, false },
 			};
 			for (const Command& c : commands)
 				if (name == c.name) return &c;
@@ -321,7 +322,7 @@ namespace editor::ui {
 					braced();
 					return nullptr;
 				}
-				if (name == "sin" || name == "cos" || name == "tan" || name == "log" || name == "exp") {
+				if (name == "sin" || name == "cos" || name == "tan" || name == "log" || name == "exp" || name == "arccos") {
 					NodePtr fn = text_node(name, {});
 					fn->before = 0.17f; // kept only after a symbol (see unary_signs)
 					fn->after = 0.17f;

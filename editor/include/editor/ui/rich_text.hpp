@@ -11,8 +11,8 @@
 //   parentheses in the address go in pairs, as in Wikipedia's Normal_(geometry))
 // A formula: letters in italic, digits and operators upright, spaced as TeX
 // spaces them; a^{b} a_{b} \frac{a}{b} \sqrt{x} \mathbf{x} (bold, upright: a
-// vector) \text{words} \cdot \pm \times \leq \geq \neq \approx \to \infty
-// \lVert x \rVert (a norm) \, \; \quad (spaces), \sin \cos \tan \log \exp
+// vector) \text{words} \cdot \pm \times \leq \geq \neq \approx \to \infty \int
+// \lVert x \rVert (a norm) \, \; \quad (spaces), \sin \cos \tan \log \exp \arccos
 // (upright), matrices (\begin{bmatrix} a & b \\ c & d \end{bmatrix}, in square
 // brackets; pmatrix, in round ones), and the Greek letters (\alpha ... \omega,
 // \Delta ...). A formula on a line of its own too wide for it is set smaller.

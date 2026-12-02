@@ -1,17 +1,18 @@
 {
     "title": "Light that bounces",
-    "summary": "Global illumination: the light that reaches a surface after bouncing off others, one bounce at a time.",
+    "summary": "Global illumination: the light that reaches a surface after bouncing off others, the colour each bounce takes on, and all the bounces added up.",
     "scene": "scenes/room.json",
     "steps": [
         {
             "title": "One light, and only its light",
             "text": [
-                "This room is lit by a single light, the panel in its ceiling, and nothing else: the sky is off. The view shows Light by bounce, here bounce 0 alone: the light that comes straight from the panel, as the last lesson found it.",
-                "Everything the panel can't see is black: the shadows of the box and the balls, and the ceiling around the panel, which faces the same way as it does. In a real room they wouldn't be: light bounces off the walls and the floor, and lights everything else."
+                "This room is lit by a single light, the panel in its ceiling, and nothing else: the sky is off. The view shows Light by bounce, here bounce 0 alone: the light that comes straight from the panel, as the lesson *Shadows and direct light* found it.",
+                "Everything the panel can't see is black: the shadows of the box and the balls, and the ceiling around the panel, which faces the same way as it does. The figure is the room from the side: wherever $\\mathbf{P}$ is on the ceiling, the lamp is beside it, never in front of it. In a real room the ceiling wouldn't be black: light bounces off the walls and the floor, and lights everything else."
             ],
             "try": [
                 "Hover over the image: the tooltip splits the light of the pixel under the mouse by bounce."
             ],
+            "figure": { "kind": "bounce", "show": [ "direct" ] },
             "setup": {
                 "camera": { "position": [ 0.0, 2.0, 7.6 ], "target": [ 0.0, 1.95, 0.0 ], "fov": 42 },
                 "sky": 0,
@@ -26,11 +27,12 @@
             "title": "The first bounce",
             "text": [
                 "Bounce 1 alone: the light that reaches each point after bouncing once off another surface. The ceiling glows now, lit by the floor beneath it, and the shadows fill with the light of the walls.",
-                "The marked pixel is on the ceiling, which the panel hardly lights: it hangs from it. The pixel's path goes on. Its bounce ray leaves the ceiling and lands below, and from there a shadow ray finds the panel. That light, carried back up the path, is what the ceiling shows."
+                "The marked pixel is on the ceiling, which the panel hardly lights: it hangs from it. The pixel's path goes on. Its bounce ray leaves the ceiling and lands below, and from there a shadow ray finds the panel. That light, carried back up the path, is what the ceiling shows. The figure draws the same: bounces leaving $\\mathbf{P}$, a shadow ray from where each lands, and the average of what they bring back, the light the ceiling shows at $\\mathbf{P}$."
             ],
             "try": [
                 "Press play in the Path Inspector to follow the path again, a sentence for each step."
             ],
+            "figure": { "kind": "bounce", "show": [ "direct", "path", "colour" ] },
             "setup": {
                 "light_bounce": 1,
                 "inspect": { "at": [ 1.1, 4.0, 1.0 ] },
@@ -41,9 +43,10 @@
         {
             "title": "Colour from the walls",
             "text": [
-                "A bounce takes on the colour of what it bounces off. The white ball's side toward the red wall turns pink, its other side green: light from the panel, bounced off a wall, then off the ball. Painters call it colour bleeding. A path tracer gets it for nothing: a path carries the colour of every surface it meets.",
-                "The faint rays are 32 samples of the marked pixel. Many bounce off the ball toward the red wall, and what they bring back is red."
+                "A bounce takes on the colour of what it bounces off. A surface's colour, its **albedo**, is the share of each colour of light it sends on, so the light it sends on is the light that lands on it times its colour, red by red, green by green, blue by blue. White light off a red wall comes away red; then off a white ball, still red.",
+                "So the white ball's side toward the red wall turns pink, its other side green: light from the panel, bounced off a wall, then off the ball. Painters call it colour bleeding. A path tracer gets it for nothing: a path carries the colour of every surface it meets. The faint rays are 32 samples of the marked pixel; many bounce off the ball toward the red wall, and what they bring back is red."
             ],
+            "figure": { "kind": "tint", "show": [ "second" ] },
             "setup": {
                 "inspect": { "at": [ 0.339, 0.69, 0.751 ] },
                 "path_samples": 32,
@@ -51,11 +54,23 @@
             }
         },
         {
+            "title": "Your turn: paint a wall",
+            "text": [
+                "Here the light is a warm white, $(1, 0.8, 0.6)$. Each of the wall's numbers is the light it should send on over the light that lands, that colour's alone."
+            ],
+            "task": "Colour the wall so that it sends on the light $({x}, {y}, {z})$.",
+            "figure": { "kind": "tint", "goal": { "tint": "random" } }
+        },
+        {
             "title": "Bounce after bounce",
             "text": [
-                "Bounce 2 alone: the light that bounced twice before arriving. It is dimmer again. Every surface keeps part of the light it receives, so each bounce brings back less than the one before.",
-                "A path could go on bouncing for ever; Max Bounces (Raytracer Settings, Sampling) stops it, here at 4. Past that, so little light is left that it hardly changes the image."
+                "Bounce 2 alone: the light that bounced twice before arriving, dimmer again. Every surface keeps part of the light it receives. In a closed room all the light a wall sends on lands on another wall, so if every wall sends on a share $a$ of what lands on it, bounce $k$ carries $a^k$ of the direct light, over the whole room.",
+                "A path could go on bouncing for ever; Max Bounces (Raytracer Settings, Sampling) stops it, here at 4. In a room this pale the bounces past it still had something to give: the image leaves that light out."
             ],
+            "try": [
+                "Change $a$ in the figure: a dark room's bounces die out at once, a pale room's go on and on."
+            ],
+            "figure": { "kind": "series", "show": [ "albedo" ] },
             "setup": {
                 "light_bounce": 2,
                 "path_steps": 0,
@@ -66,21 +81,34 @@
         {
             "title": "All of it added up",
             "text": [
-                "Every bounce added up, the direct light with them, is the image itself. That sum is global illumination: light arriving from every surface in the scene, not only from the lights. It is what softens the shadows and makes the room look like a room.",
-                "Turn Global Illumination off, in the Raytracer Settings, and the image goes back to the direct light alone."
+                "Every bounce added up, the direct light with them, is the image itself. With every wall sending on a share $a$, the sum is a geometric series: $$1 + a + a^2 + a^3 + \\ldots = \\frac{1}{1 - a}$$ For $a = 0.5$, twice the direct light; for $a = 0.9$, a white room's, ten times: most of the light in a pale room has bounced.",
+                "That sum is **global illumination**: light arriving from every surface in the scene, not only from the lights. It is what softens the shadows and makes the room look like a room. Turn Global Illumination off, in the Raytracer Settings, and the image goes back to the direct light alone."
             ],
             "try": [
                 "Drag the Bounce slider (Raytracer Settings, View) from 0 up to 4 and watch the image build up.",
-                "Turn Global Illumination off and on (Raytracer Settings, Features)."
+                "Raise Max Bounces to 8 (Raytracer Settings, Sampling): the room comes out brighter still."
             ],
-            "image": {
-                "file": "images/light_by_bounce.png",
-                "caption": "The same, in another scene, Raytrail's demo: the direct light (bounce 0); bounce 1 alone, the reflections in the metals and the sky's light on every surface; bounce 2 alone, dimmer, the light through the glass and the colour bleeding off the spheres; and all of them added up, the image."
-            },
+            "figure": { "kind": "series", "show": [ "albedo", "sum" ] },
+            "image": { "file": "images/light_by_bounce.png", "caption": "The same, in another scene, lit by a sun: the direct light (bounce 0); bounce 1 alone, the reflections in the metals and the sky's light on every surface; bounce 2 alone, dimmer, the light through the glass and the colour bleeding off the spheres; and all of them added up, the image." },
             "setup": {
                 "light_bounce": 4,
                 "light_bounce_only": false
             }
+        },
+        {
+            "title": "Your turn: how pale?",
+            "text": [
+                "To find the albedo that gives a total of $k$ times the direct light, solve $\\frac{1}{1 - a} = k$ for $a$."
+            ],
+            "task": "Set the albedo $a$ so that the direct light and all its bounces come to {k} times the direct light.",
+            "figure": { "kind": "series", "show": [ "albedo", "sum" ], "goal": { "total": "random" } }
         }
+    ],
+    "references": [
+        { "title": "Global illumination", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Global_illumination" },
+        { "title": "Cornell box", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Cornell_box" },
+        { "title": "Albedo", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Albedo" },
+        { "title": "Geometric series", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Geometric_series" },
+        { "title": "An Intuitive Introduction to Global Illumination and Path Tracing", "by": "Scratchapixel", "url": "https://www.scratchapixel.com/lessons/3d-basic-rendering/global-illumination-path-tracing/introduction-global-illumination-path-tracing.html" }
     ]
 }

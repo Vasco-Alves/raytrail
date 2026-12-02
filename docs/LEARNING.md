@@ -36,7 +36,7 @@ The course is in English and in Spanish, in the editor's language (chosen in the
 | Geometry in 2D | Points and coordinates · Vectors · Adding and scaling vectors · Length and direction · The dot product · Lines, rays and segments · Circles · Where a ray meets a circle |
 | Space and transforms | Three dimensions · The cross product · What a matrix does · Rotation and scale · Translation · Local and world · From space to the screen |
 | Ray tracing | One ray per pixel · Surface normals · Many objects · Antialiasing · Diffuse surfaces · Metal · Glass · Placing the camera · Defocus blur |
-| Light | Shadows and direct light · Light that bounces |
+| Light | Shadows and direct light · How much light · The sky as a light · Light that bounces · The rendering equation |
 | Less noise | Noise · Importance sampling · Multiple importance sampling · Russian roulette |
 | Speed | The BVH |
 
@@ -65,6 +65,15 @@ Most of its lessons are in the lab, four of them on a scene of their own: a row 
 - look a camera along a direction;
 - focus so that a near ball and a far one blur alike.
 
+Light asks where a surface's light comes from, and answers it in the lab with figures beside it:
+- **Shadows and direct light:** a shadow ray toward each light; a shadow's edge, where the shadow ray grazes what is in the way; a lamp's soft edge, the share of it a point sees; and next event estimation, against bounces that seldom find a small light.
+- **How much light:** the cosine of Lambert's law, sunlight spread over a longer stretch as the sun goes down, and the square of the distance, the same light over four squares twice as far.
+- **The sky as a light:** a scene lit by an HDR sky alone; the sky as a map of directions, a direction's place on it, the sky turned; where its light is, a sun with half of it, and how much of the sky a row of the map covers; and the path tracer drawing its shadow rays toward the sky as its light comes.
+- **Light that bounces:** a room lit by one panel, bounce by bounce; a surface's colour times the light it sends on; and every bounce added up, a geometric series.
+- **The rendering equation:** everything before in one line; the integral as the light through a window; the light arriving as light leaving another point; and a path tracer's random directions, their average closing in on the sum.
+
+Its exercises: put a point at a shadow's edge, or where it sees so much of a lamp; turn the sun to give the ground a share of its light; move a screen until a square's light covers so many squares; find a direction on the sky's map; colour a wall to send a light on; set the albedo for a total of bounces; open a window so that a point gathers so much light.
+
 ## Where it is going
 
 The course should start from nothing a student doesn't have, and get to a path tracer, and to graphics programming in general, through pictures that move and exercises to practise on. In the order it's meant to be built:
@@ -72,9 +81,10 @@ The course should start from nothing a student doesn't have, and get to a path t
 1. **Geometry in 2D**: done. Next for it: more exercises, angles and trigonometry (sine and cosine as the unit circle), and reflection off a line.
 2. **Space and transforms**: done. Next for it: the same ideas on the scene's own objects (a lesson with a scene, where the Inspector's Transform moves a sphere and the figure shows its matrix), normals under a stretch (the inverse transpose), and quaternions.
 3. **Ray tracing**: done, in the order of *[Ray Tracing in One Weekend](https://raytracing.github.io/)* by Peter Shirley, Trevor David Black and Steve Hollasch (the series is public domain, CC0). Each lesson has its own words and figures, with a link to the book's section for anyone who wants to write the code. Next for it, *The Next Week*: motion blur, textures, lights and instances (the 3D part's matrices again), its BVH being the lesson *The BVH*. Then *The Rest of Your Life*: Monte Carlo and importance sampling, which *Less noise* starts on.
-4. **Path tracing**: the lessons there are now, light, bounces, noise and the techniques that clear it, the BVH.
-5. **Graphics programming**: how the rasterizer draws the same scene (projection, the depth buffer, shading), and small pieces of code to write and test, a ray-sphere intersection first.
-6. **Practice**: more exercises in every part, challenges that check a whole scene (light a room so the noise drops under a level within so many samples), and a record of what was practised.
+4. **Light**: done, with figures and exercises like the parts before it. Next for it: an area light's solid angle, and *The Next Week*'s lights, quads that glow, in a Cornell box built in a lesson.
+5. **Less noise** and **Speed**: the lessons there are now, noise and the techniques that clear it, and the BVH, still the lab lessons the course started with; to be remade like Light, in the order of *The Rest of Your Life*.
+6. **Graphics programming**: how the rasterizer draws the same scene (projection, the depth buffer, shading), and small pieces of code to write and test, a ray-sphere intersection first.
+7. **Practice**: more exercises in every part, challenges that check a whole scene (light a room so the noise drops under a level within so many samples), and a record of what was practised.
 
 Alongside the course, the tools that make it:
 

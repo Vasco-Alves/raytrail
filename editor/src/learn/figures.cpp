@@ -32,6 +32,8 @@ namespace editor {
 		// doesn't show them.
 		constexpr float kSamplesStart = 1.0f, kGammaStart = 0.5f, kFuzzStart = 0.3f, kIorStart = 1.5f;
 		constexpr float kFovStart = 50.0f, kRollStart = 0.0f, kApertureStart = 0.6f, kFocusStart = 6.0f;
+		// And the light figures'.
+		constexpr float kDistanceStart = 2.0f, kTurnStart = 0.0f, kAlbedoStart = 0.5f;
 
 	} // namespace
 
@@ -111,10 +113,35 @@ namespace editor {
 			m_Pitch = 0.4f;
 			break;
 		case Kind::Lens: m_Handles.clear(); m_Aperture = kApertureStart; m_Focus = kFocusStart; break;
+		case Kind::Shadow: m_Handles = { { 2.4f, -1.9f }, { -3.0f, 2.4f } }; break; // P on the ground, and the light
+		case Kind::Lambert: m_Handles.clear(); m_SunTilt = 0.6f; break;
+		case Kind::Falloff:
+			m_Handles.clear();
+			m_Distance = kDistanceStart;
+			m_Yaw = 0.7f; // the screens seen at a slant: their squares, and the rays between them
+			m_Pitch = 0.38f;
+			break;
+		case Kind::SkyMap:
+			m_Handles.clear();
+			m_SkyU = 0.62f;
+			m_SkyV = 0.36f;
+			m_SkyTurn = kTurnStart;
+			m_SkyDots.clear();
+			m_Yaw = -0.5f;
+			m_Pitch = 0.35f;
+			break;
+		case Kind::Bounce: m_Handles = { { -1.25f, 2.0f } }; break; // P on the ceiling
+		case Kind::Tint: m_Handles.clear(); m_Wall[0] = 0.8f, m_Wall[1] = 0.2f, m_Wall[2] = 0.2f; break;
+		case Kind::Series: m_Handles.clear(); m_Albedo = kAlbedoStart; break;
+		case Kind::Hemisphere: m_Handles.clear(); m_Window[0] = -0.35f, m_Window[1] = 0.55f; break;
 		}
 		m_Bounces.clear();
 		m_Counts.clear();
 		m_CountsMode = -1;
+		m_Spots.clear();
+		m_Gathered = {};
+		m_Gathers = 0;
+		m_GatherFrom = { FLT_MAX, FLT_MAX };
 	}
 
 	// What a step doesn't let the reader change is as the figure starts: an index left at
@@ -135,6 +162,9 @@ namespace editor {
 			if (!f.shows("aperture")) m_Aperture = kApertureStart;
 			if (!f.shows("focus") && f.goal != "balance") m_Focus = kFocusStart;
 			break;
+		case Kind::Falloff: if (!f.shows("distance") && f.goal != "spread") m_Distance = kDistanceStart; break;
+		case Kind::SkyMap: if (!f.shows("turn")) m_SkyTurn = kTurnStart; break;
+		case Kind::Series: if (!f.shows("albedo") && f.goal != "total") m_Albedo = kAlbedoStart; break;
 		default: break;
 		}
 	}
@@ -153,6 +183,7 @@ namespace editor {
 
 	void FigureView::pick_target() {
 		if (pick_ray_target()) return;
+		if (pick_light_target()) return;
 		const auto rnd = [&](int lo, int hi) { return static_cast<float>(std::uniform_int_distribution<int>(lo, hi)(m_Rng)); };
 		const auto h = [&](size_t i) { return i < m_Handles.size() ? m_Handles[i] : ImVec2(0.0f, 0.0f); };
 		// What the F's figure lets the reader change.
@@ -378,6 +409,13 @@ namespace editor {
 		if (f.kind == Kind::Closest) half = { 5.2f, 2.9f };
 		if (f.kind == Kind::Gamma) half = { 7.0f, 3.0f };
 		if (f.kind == Kind::Lens) half = { 7.0f, 3.2f };
+		if (f.kind == Kind::Shadow) half = { 6.0f, 3.3f };
+		if (f.kind == Kind::Lambert || f.kind == Kind::Bounce) half = { 4.6f, 2.6f };
+		if (f.kind == Kind::Falloff) half = { 6.0f, 3.3f };
+		if (f.kind == Kind::SkyMap) half = { 7.5f, 4.0f };
+		if (f.kind == Kind::Tint) half = { 7.0f, 3.2f };
+		if (f.kind == Kind::Series) half = { 7.0f, 3.0f };
+		if (f.kind == Kind::Hemisphere) half = { 5.0f, 2.75f };
 
 		FigureCanvas c;
 		c.s = ui::ui_scale();
@@ -425,6 +463,14 @@ namespace editor {
 		case Kind::Refract: draw_refract(c, f); break;
 		case Kind::Camera: draw_camera(c, f); break;
 		case Kind::Lens: draw_lens(c, f); break;
+		case Kind::Shadow: draw_shadow(c, f); break;
+		case Kind::Lambert: draw_lambert(c, f); break;
+		case Kind::Falloff: draw_falloff(c, f); break;
+		case Kind::SkyMap: draw_sky_map(c, f); break;
+		case Kind::Bounce: draw_bounce(c, f); break;
+		case Kind::Tint: draw_tint(c, f); break;
+		case Kind::Series: draw_series(c, f); break;
+		case Kind::Hemisphere: draw_hemisphere(c, f); break;
 		}
 		// The sliders, over the figure.
 		for (const auto& over : m_Overlay) over();

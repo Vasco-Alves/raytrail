@@ -4,6 +4,8 @@
 
 #include <imgui.h>
 
+#include <cfloat>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <random>
@@ -68,6 +70,15 @@ namespace editor {
 		void draw_refract(FigureCanvas& c, const lessons::Figure& f);
 		void draw_camera(FigureCanvas& c, const lessons::Figure& f);
 		void draw_lens(FigureCanvas& c, const lessons::Figure& f);
+		// Light (learn/figures_light.cpp).
+		void draw_shadow(FigureCanvas& c, const lessons::Figure& f);
+		void draw_lambert(FigureCanvas& c, const lessons::Figure& f);
+		void draw_falloff(FigureCanvas& c, const lessons::Figure& f);
+		void draw_sky_map(FigureCanvas& c, const lessons::Figure& f);
+		void draw_bounce(FigureCanvas& c, const lessons::Figure& f);
+		void draw_tint(FigureCanvas& c, const lessons::Figure& f);
+		void draw_series(FigureCanvas& c, const lessons::Figure& f);
+		void draw_hemisphere(FigureCanvas& c, const lessons::Figure& f);
 		// A 3D figure's view turned by dragging the figure where nothing else is.
 		void orbit(FigureCanvas& c);
 		// The ray of the ray tracing figures, as m_Origin and m_Angle: dragged by its
@@ -79,6 +90,8 @@ namespace editor {
 		void let_go(FigureCanvas& c, ImVec2 home, float home_angle);
 		// A random target for a ray tracing figure's goal; false for another figure's.
 		bool pick_ray_target();
+		// And for a light figure's.
+		bool pick_light_target();
 		// What the reader did to the figure since its exercise began, or since Another one.
 		void touched() { m_Touched = true; }
 
@@ -152,6 +165,25 @@ namespace editor {
 		std::vector<int> m_Counts;
 		int m_CountsMode = -1;
 		float m_BounceWait = 0.0f;
+
+		// Light's figures.
+		float m_SunTilt = 0.6f;                 // lambert: the sun's angle from the normal, in radians
+		float m_Distance = 2.0f;                // falloff: the screen's distance from the bulb
+		float m_SkyU = 0.62f, m_SkyV = 0.36f;   // sky_map: the direction, as its place on the map
+		float m_SkyTurn = 0.0f;                 // sky_map: the sky's turn, in degrees
+		uint32_t m_SkySeed = 1u;                // sky_map: its draws of directions
+		std::vector<ImVec2> m_SkyDots;          // sky_map: the directions drawn, as places on the map
+		float m_SkyDotsTurn = 0.0f;             // the turn they were drawn at
+		float m_Wall[3] = { 0.8f, 0.2f, 0.2f }; // tint: the wall's colour, its albedo
+		float m_Albedo = 0.5f;                  // series: the albedo
+		float m_Window[2] = { -0.35f, 0.55f };  // hemisphere: the window's edges, in radians from the normal
+		// bounce and hemisphere: the lamp's spot each bounce's shadow ray goes to, what the
+		// bounces or the random directions brought back, summed, how many, and what for
+		// (P, or the window) so that it starts again when that changes.
+		std::vector<float> m_Spots;
+		ImVec4 m_Gathered{};
+		int m_Gathers = 0;
+		ImVec2 m_GatherFrom{ FLT_MAX, FLT_MAX };
 
 		// The exercise.
 		std::string m_Goal;

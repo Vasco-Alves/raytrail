@@ -631,6 +631,57 @@ namespace {
 		check(kept.parts[0].title == english.parts[0].title, "and so do the parts, when the other course has other parts");
 	}
 
+	// Light's figures, the parts they show and the exercises they set.
+	void test_light_goals() {
+		std::string error;
+		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "steps": [
+			{ "title": "A", "text": "x", "task": "t", "figure": { "kind": "shadow", "show": [ "ray" ], "goal": { "edge": true } } },
+			{ "title": "B", "text": "x", "task": "t", "figure": { "kind": "shadow", "show": [ "size", "samples", "search" ], "goal": { "share": "random" } } },
+			{ "title": "C", "text": "x", "task": "t", "figure": { "kind": "lambert", "show": [ "spread", "dot" ], "goal": { "cosine": 0.5 } } },
+			{ "title": "D", "text": "x", "task": "t", "figure": { "kind": "falloff", "show": [ "squares", "distance" ], "goal": { "spread": 9 } } },
+			{ "title": "E", "text": "x", "task": "t", "figure": { "kind": "sky_map", "show": [ "direction", "formula", "turn", "sun", "solid_angle", "samples" ],
+				"goal": { "find": [ 0, 0, -1 ] } } },
+			{ "title": "F", "text": "x", "figure": { "kind": "bounce", "show": [ "direct", "path", "colour" ] } },
+			{ "title": "G", "text": "x", "task": "t", "figure": { "kind": "tint", "show": [ "second" ], "goal": { "tint": [ 0.8, 0.28, 0.3 ] } } },
+			{ "title": "H", "text": "x", "task": "t", "figure": { "kind": "series", "show": [ "albedo", "sum" ], "goal": { "total": "random" } } },
+			{ "title": "I", "text": "x", "task": "t", "figure": { "kind": "hemisphere", "show": [ "light", "cosine", "window", "recursion", "estimate" ],
+				"goal": { "gather": 0.5 } } }
+		] })"), error);
+		check(lesson.has_value(), "the light figures and their goals parse " + error);
+		if (lesson) {
+			const auto& s = lesson->steps;
+			check(s[0].figure && s[0].figure->kind == Figure::Kind::Shadow && s[0].figure->goal == "edge" && s[0].figure->target.empty(),
+				"a shadow's edge, a flag");
+			check(s[1].figure && s[1].figure->goal == "share" && s[1].figure->random && s[1].figure->shows("search"), "a random share of a lamp");
+			check(s[2].figure && s[2].figure->kind == Figure::Kind::Lambert && s[2].figure->target == std::vector<float>{ 0.5f }, "a share of sunlight");
+			check(s[3].figure && s[3].figure->kind == Figure::Kind::Falloff && s[3].figure->target == std::vector<float>{ 9 }, "squares to cover");
+			check(s[4].figure && s[4].figure->kind == Figure::Kind::SkyMap && s[4].figure->target.size() == 3 && s[4].figure->shows("solid_angle"),
+				"a direction to find on the sky's map");
+			check(s[5].figure && s[5].figure->kind == Figure::Kind::Bounce && s[5].figure->goal.empty(), "a room's bounces, no exercise");
+			check(s[6].figure && s[6].figure->kind == Figure::Kind::Tint && s[6].figure->target.size() == 3, "a light for a wall to send on");
+			check(s[7].figure && s[7].figure->kind == Figure::Kind::Series && s[7].figure->random, "a random total of bounces");
+			check(s[8].figure && s[8].figure->kind == Figure::Kind::Hemisphere && s[8].figure->target == std::vector<float>{ 0.5f }, "light to gather");
+		}
+
+		const struct {
+			const char* figure;
+			std::vector<const char*> says;
+		} mistakes[] = {
+			{ R"({ "kind": "bounce", "goal": { "share": 0.5 } })", { "\"bounce\"", "no exercise" } },
+			{ R"({ "kind": "tint", "goal": { "tint": [ 0.5, 0.5 ] } })", { "\"tint\"", "[r, g, b]" } },
+			{ R"({ "kind": "shadow", "goal": { "edge": 1 } })", { "\"edge\"", "true" } },
+			{ R"({ "kind": "sky_map", "show": [ "map" ] })", { "\"map\"", "\"direction\"", "\"samples\"" } },
+		};
+		for (const auto& m : mistakes) {
+			const std::string text = R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "task": "t", "figure": )" +
+				std::string(m.figure) + " } ] }";
+			const std::string e = error_of(text.c_str());
+			bool named = !e.empty();
+			for (const char* part : m.says) named = named && contains(e, part);
+			check(named, std::string("a mistake is caught and named: ") + m.figure + " -> " + e);
+		}
+	}
+
 	void test_setups_add_up() {
 		std::string error;
 		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "scene": "s.json", "steps": [
@@ -754,6 +805,7 @@ int main() {
 	test_exercises_and_media();
 	test_space_goals();
 	test_ray_tracing_goals();
+	test_light_goals();
 	test_setups_add_up();
 	test_course_format();
 	test_translation_format();

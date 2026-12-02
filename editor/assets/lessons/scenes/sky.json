@@ -1,0 +1,82 @@
+{
+    "version": 1,
+    "environment": {
+        "horizon": [1.0, 1.0, 1.0], "zenith": [0.5, 0.7, 1.0],
+        "map": "engine://demo/environments/kloofendal_48d_partly_cloudy_puresky_1k.hdr",
+        "rotation": 169.0, "intensity": 1.0, "ambient": 0.0
+    },
+    "entities": [
+        {
+            "id": 1,
+            "components": {
+                "Transform": {"x": 0.0, "y": 0.0, "z": 0.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 30.0, "sy": 1.0, "sz": 30.0, "parent": 0, "children": []},
+                "Tag": {"name": "Ground"},
+                "MeshRenderer": {"type": 2, "color_r": 205, "color_g": 203, "color_b": 196, "wireframe": false},
+                "Material": {"color_r": 205, "color_g": 203, "color_b": 196, "color_a": 255, "roughness": 0.9, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 2,
+            "components": {
+                "Transform": {"x": -4.4, "y": 1.0, "z": 0.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 1.0, "sy": 1.0, "sz": 1.0, "parent": 0, "children": []},
+                "Tag": {"name": "Glass Sphere"},
+                "MeshRenderer": {"type": 1, "color_r": 255, "color_g": 255, "color_b": 255, "wireframe": false},
+                "Material": {"color_r": 255, "color_g": 255, "color_b": 255, "color_a": 255, "roughness": 0.0, "metallic": 0.0, "emission_power": 0.0, "transmission": 1.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 3,
+            "components": {
+                "Transform": {"x": -2.2, "y": 1.0, "z": 0.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 1.0, "sy": 1.0, "sz": 1.0, "parent": 0, "children": []},
+                "Tag": {"name": "Matte Sphere"},
+                "MeshRenderer": {"type": 1, "color_r": 40, "color_g": 80, "color_b": 170, "wireframe": false},
+                "Material": {"color_r": 40, "color_g": 80, "color_b": 170, "color_a": 255, "roughness": 1.0, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 4,
+            "components": {
+                "Transform": {"x": 0.0, "y": 1.0, "z": 0.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 1.0, "sy": 1.0, "sz": 1.0, "parent": 0, "children": []},
+                "Tag": {"name": "Mirror Sphere"},
+                "MeshRenderer": {"type": 1, "color_r": 230, "color_g": 230, "color_b": 235, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 235, "color_a": 255, "roughness": 0.0, "metallic": 1.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 5,
+            "components": {
+                "Transform": {"x": 2.2, "y": 1.0, "z": 0.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 1.0, "sy": 1.0, "sz": 1.0, "parent": 0, "children": []},
+                "Tag": {"name": "Gold Sphere"},
+                "MeshRenderer": {"type": 1, "color_r": 220, "color_g": 170, "color_b": 70, "wireframe": false},
+                "Material": {"color_r": 220, "color_g": 170, "color_b": 70, "color_a": 255, "roughness": 0.3, "metallic": 1.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 6,
+            "components": {
+                "Transform": {"x": 4.4, "y": 1.0, "z": 0.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 1.0, "sy": 1.0, "sz": 1.0, "parent": 0, "children": []},
+                "Tag": {"name": "Copper Sphere"},
+                "MeshRenderer": {"type": 1, "color_r": 210, "color_g": 120, "color_b": 80, "wireframe": false},
+                "Material": {"color_r": 210, "color_g": 120, "color_b": 80, "color_a": 255, "roughness": 0.6, "metallic": 1.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 7,
+            "components": {
+                "Transform": {"x": -1.1, "y": 0.4, "z": 2.2, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.4, "sy": 0.4, "sz": 0.4, "parent": 0, "children": []},
+                "Tag": {"name": "Red Ball"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 8,
+            "components": {
+                "Transform": {"x": 1.1, "y": 0.4, "z": 2.2, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.4, "sy": 0.4, "sz": 0.4, "parent": 0, "children": []},
+                "Tag": {"name": "Green Ball"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 170, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 170, "color_b": 90, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        }
+    ]
+}

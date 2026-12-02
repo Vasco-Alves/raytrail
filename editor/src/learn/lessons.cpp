@@ -186,6 +186,17 @@ namespace editor::lessons {
 				{ { "bend", 1, "a number" }, { "critical", 0, "true" } } },
 			{ "camera", Figure::Kind::Camera, { "axes", "cross", "image", "fov", "roll" }, { { "look", 3, "[x, y, z]" } } },
 			{ "lens", Figure::Kind::Lens, { "rays", "objects", "aperture", "focus" }, { { "balance", 0, "true" } } },
+			{ "shadow", Figure::Kind::Shadow, { "ray", "size", "samples", "search" },
+				{ { "edge", 0, "true" }, { "share", 1, "a number" } } },
+			{ "lambert", Figure::Kind::Lambert, { "spread", "dot" }, { { "cosine", 1, "a number" } } },
+			{ "falloff", Figure::Kind::Falloff, { "squares", "distance" }, { { "spread", 1, "a number" } } },
+			{ "sky_map", Figure::Kind::SkyMap, { "direction", "formula", "turn", "sun", "solid_angle", "samples" },
+				{ { "find", 3, "[x, y, z]" } } },
+			{ "bounce", Figure::Kind::Bounce, { "direct", "path", "colour" }, {} },
+			{ "tint", Figure::Kind::Tint, { "second" }, { { "tint", 3, "[r, g, b]" } } },
+			{ "series", Figure::Kind::Series, { "sum", "albedo" }, { { "total", 1, "a number" } } },
+			{ "hemisphere", Figure::Kind::Hemisphere, { "light", "cosine", "window", "recursion", "estimate" },
+				{ { "gather", 1, "a number" } } },
 		};
 
 		// "a", "a or b", "a, b or c".

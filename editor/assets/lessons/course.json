@@ -44,8 +44,8 @@
         },
         {
             "title": "Light",
-            "summary": "Where a surface's light comes from: straight from the lights, and after bouncing around the scene.",
-            "lessons": [ "shadows_and_direct_light.json", "light_that_bounces.json" ]
+            "summary": "Where a surface's light comes from: straight from the lights, by their angle and distance, from the whole sky, after bouncing round the scene, and all of it in one equation.",
+            "lessons": [ "shadows_and_direct_light.json", "how_much_light.json", "the_sky_as_a_light.json", "light_that_bounces.json", "the_rendering_equation.json" ]
         },
         {
             "title": "Less noise",

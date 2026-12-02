@@ -1,0 +1,53 @@
+{
+	"title": "La ecuación de renderizado",
+	"summary": "Todas las lecciones hasta aquí en una línea: la luz que sale de un punto es la que da él mismo más la que le llega de cada dirección, por su coseno y su color. Y por qué un path tracer solo puede estimarla, una dirección cada vez.",
+	"steps": [
+		{
+			"title": "Todo en una línea",
+			"text": [
+				"Todo lo que ha encontrado esta parte cabe en una ecuación, la **ecuación de renderizado** de Kajiya (1986): $$L_o = L_e + \\int_{\\Omega} f \\, L_i \\cos\\theta \\, d\\omega$$ La luz que sale de un punto hacia el ojo, $L_o$, es la que da él mismo, $L_e$ (la de un emisor), más la luz que le llega de cada dirección $\\omega$ sobre él, $L_i$, cada una por el coseno de su ángulo con la normal (el de Lambert), y por cuánta de ella devuelve la superficie hacia el ojo, $f$. Para una superficie mate, $f$ es su color entre $\\pi$, igual en todas direcciones.",
+				"La integral, $\\int$, las suma todas: cada dirección de la semiesfera $\\Omega$ sobre el punto. La figura es un corte: $\\mathbf{P}$ bajo una semicircunferencia de direcciones, con luz que entra por una ventana, y tenue del resto. La curva es la luz de cada dirección por su coseno, y el área que encierra es la suma."
+			],
+			"try": [
+				"En la Vista de trayectorias, los rayos tenues que salen del punto marcado son sus muestras: direcciones de su semiesfera, y la luz que llega por cada una, sumada."
+			]
+		},
+		{
+			"title": "Luz por una ventana",
+			"text": [
+				"Sumar una cantidad sobre un intervalo, cada trozo por su anchura, es lo que hace una integral: el área bajo una curva. En el corte de la figura, la luz que entra solo por una ventana, 1 desde cada una de sus direcciones de $\\theta_0$ a $\\theta_1$ (ángulos desde la normal, por debajo de 0 a la izquierda), suma $$\\int_{\\theta_0}^{\\theta_1} \\cos\\theta \\, d\\theta = \\sin\\theta_1 - \\sin\\theta_0$$",
+				"Así que una ventana ancha da más luz que una estrecha, y una ventana encima más que otra igual de ancha abajo, cuya luz entra inclinada. Sobre la semiesfera de verdad la suma es doble, alrededor y hacia arriba, pero la idea es la misma."
+			],
+			"try": [
+				"Arrastra los bordes de la ventana por la semicircunferencia."
+			]
+		},
+		{
+			"title": "Te toca: reúne luz",
+			"text": [
+				"Ahora solo la luz de la ventana: $\\mathbf{P}$ reúne $\\sin\\theta_1 - \\sin\\theta_0$."
+			],
+			"task": "Mueve los bordes de la ventana para que $\\mathbf{P}$ reúna {k}."
+		},
+		{
+			"title": "La luz que llega es luz que sale",
+			"text": [
+				"$L_i$, la luz que llega a $\\mathbf{P}$ por una dirección $\\omega$, es la luz que sale del primer punto $\\mathbf{Q}$ que encuentra esa dirección, de vuelta hacia $\\mathbf{P}$: $$L_i(\\mathbf{P}, \\omega) = L_o(\\mathbf{Q}, -\\omega)$$ Y la luz de $\\mathbf{Q}$ viene de todo lo que lo rodea, por la misma ecuación. La incógnita está a los dos lados: la ecuación es recursiva, y cada rebote de un camino es una vuelta más de ella.",
+				"Junto a esta página, otra vez el camino de un píxel, de la cámara al techo, abajo al suelo y más allá: en cada punto que encuentra, una vuelta más de la ecuación."
+			],
+			"try": [
+				"Pulsa Reproducir en el Inspector de caminos para seguir el camino paso a paso."
+			]
+		},
+		{
+			"title": "Una dirección cada vez",
+			"text": [
+				"Ningún path tracer puede sumar todas las direcciones. Elige una al azar, y toma lo que encuentra ahí como si viniera de todas partes: la luz que llega por ella, por su coseno, entre la probabilidad de haber elegido esa dirección (aquí todas por igual, $1/\\pi$ en el corte). Cualquier estimación suelta se aleja mucho, pero su media se acerca a la suma, con un error que encoge como $1/\\sqrt{N}$ para $N$ estimaciones.",
+				"Ese es el grano de una imagen hecha con path tracing: la media de cada píxel, todavía de camino a la suma. La vista Ruido, junto a esta página, muestra cuánto le falta a cada píxel. La parte siguiente, *Menos ruido*, trata de estimar mejor."
+			],
+			"try": [
+				"Mira cómo la media de la figura da vueltas y luego se asienta en la suma."
+			]
+		}
+	]
+}
