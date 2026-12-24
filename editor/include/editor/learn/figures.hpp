@@ -79,6 +79,12 @@ namespace editor {
 		void draw_tint(FigureCanvas& c, const lessons::Figure& f);
 		void draw_series(FigureCanvas& c, const lessons::Figure& f);
 		void draw_hemisphere(FigureCanvas& c, const lessons::Figure& f);
+		// Less noise (learn/figures_noise.cpp).
+		void draw_monte_carlo(FigureCanvas& c, const lessons::Figure& f);
+		void draw_estimator(FigureCanvas& c, const lessons::Figure& f);
+		void draw_inverse_cdf(FigureCanvas& c, const lessons::Figure& f);
+		void draw_mis_weights(FigureCanvas& c, const lessons::Figure& f);
+		void draw_roulette(FigureCanvas& c, const lessons::Figure& f);
 		// A 3D figure's view turned by dragging the figure where nothing else is.
 		void orbit(FigureCanvas& c);
 		// The ray of the ray tracing figures, as m_Origin and m_Angle: dragged by its
@@ -92,6 +98,8 @@ namespace editor {
 		bool pick_ray_target();
 		// And for a light figure's.
 		bool pick_light_target();
+		// And for a figure of Less noise.
+		bool pick_noise_target();
 		// What the reader did to the figure since its exercise began, or since Another one.
 		void touched() { m_Touched = true; }
 
@@ -184,6 +192,19 @@ namespace editor {
 		ImVec4 m_Gathered{};
 		int m_Gathers = 0;
 		ImVec2 m_GatherFrom{ FLT_MAX, FLT_MAX };
+
+		// Less noise's figures.
+		float m_SamplesLog = 6.0f;      // monte_carlo: the samples of the exercise, as their log (base 2)
+		std::vector<ImVec2> m_Points;   // monte_carlo: the points thrown so far, in the square (-1 to 1)
+		std::vector<ImVec2> m_Estimates; // monte_carlo: the guess after each, (the log of how many, the guess)
+		uint32_t m_Seed = 1u;           // monte_carlo: which throw this is
+		std::vector<ImVec2> m_Even;     // monte_carlo: evenly spread guesses, (the log of how many, the guess)
+		uint32_t m_EvenSeed = 0u;       // the throw they were made for
+		float m_Shape = 0.0f;           // estimator: the density, from even (0) to f's own shape (1)
+		float m_U = 0.75f;              // inverse_cdf: the uniform number
+		float m_Aim = -0.45f;           // mis_weights: the direction marked, in radians from the normal
+		float m_Lobe = 0.12f;           // mis_weights: the lobe's width, in radians
+		float m_Weight = 1.0f;          // roulette: a path that goes on carries its light times this
 
 		// The exercise.
 		std::string m_Goal;

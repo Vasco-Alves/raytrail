@@ -1,6 +1,6 @@
 {
     "title": "Noise",
-    "summary": "Each pixel is an average of random paths: why the image starts out grainy, and how fast the grain clears.",
+    "summary": "Each pixel is an average of random paths: why the image starts out grainy, how fast the grain clears, and why samples spread evenly clear it sooner.",
     "scene": "scenes/room.json",
     "steps": [
         {
@@ -17,17 +17,37 @@
             }
         },
         {
+            "title": "Guessing by chance",
+            "text": [
+                "A simpler guess works the same way. A circle of radius 1 sits in a square of side 2, and covers $\\pi$ of its 4 units of area: a share of $\\pi/4$. Throw points at random all over the square and count those that land in the circle. Their share is a guess at $\\pi/4$, so four times it is a guess at $\\pi$.",
+                "With a few points the guess is rough, and each new one moves it; with thousands it is close. Working out an answer from random samples like this is the **Monte Carlo method**, named after the casino. A pixel is guessed the same way: its paths are the points, and the average of what they bring back is its colour."
+            ],
+            "try": [
+                "Watch the guess as the points come in. After 4096 the figure throws them again, and the guess goes another way."
+            ],
+            "figure": { "kind": "monte_carlo" }
+        },
+        {
             "title": "The average of many",
             "text": [
-                "Averaging guesses makes a better guess. With 16 samples each pixel is the mean of 16 paths, and the grain is a quarter of what it was. Working out an average from random samples like this is the Monte Carlo method, named after the casino.",
-                "The noise falls with the square root of the samples: four times the samples, half the noise. That is why the image clears fast at first and slowly after. Going from 100 samples to 400 takes three times as long as the first 100 did, for half the noise again."
+                "How fast does the guess get better? The graph follows it as the points come in, four times as many at each mark. One point alone says 4 or 0, off from $\\pi$ by about $\\sigma = 1.64$, its **standard deviation**: how far one guess typically is from the answer. The average of $N$ points is typically off by $$\\frac{\\sigma}{\\sqrt{N}}$$ as the band round $\\pi$ shows. Four times the points, half the error.",
+                "Beside the figure the image is at 16 samples now, each pixel the mean of 16 paths, its grain a quarter of what it was. The same law is why an image clears fast at first and slowly after: going from 100 samples to 400 takes three times as long as the first 100 did, for half the noise again."
             ],
             "try": [
                 "Raise Preview Samples (Raytracer Settings, Sampling) to 64, then to 256, and compare the grain."
             ],
+            "figure": { "kind": "monte_carlo", "show": [ "error" ] },
             "setup": {
                 "samples": 16
             }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "With 64 points the guess is typically off by $1.64/\\sqrt{64} \\approx 0.21$. The slider sets the number of points by its logarithm, $\\log_2 N$: each step along it doubles them."
+            ],
+            "task": "Set the number of points so that the guess is typically {k} times closer to $\\pi$ than with 64.",
+            "figure": { "kind": "monte_carlo", "show": [ "error" ], "goal": { "shrink": "random" } }
         },
         {
             "title": "Where the noise is",
@@ -60,6 +80,23 @@
                 "path_steps": 3,
                 "trail_view": true
             }
+        },
+        {
+            "title": "Samples spread evenly",
+            "text": [
+                "Random points clump in places and leave gaps in others, and part of the error comes from that. Put one point at random in each cell of a grid instead, a **stratified** pattern, and they cover the square evenly. The green dots are guesses made so, a few for each number of points from 16 on: they close in on $\\pi$ faster than the band narrows.",
+                "Raytrail spreads the spots where a pixel's samples cross it evenly too, with Halton's points (from *Antialiasing*), and its edges settle sooner for it. The ways its paths bounce are drawn at random, with fresh random numbers at every bounce."
+            ],
+            "figure": { "kind": "monte_carlo", "show": [ "error", "stratified" ] },
+            "setup": {
+                "inspect": false,
+                "trail_view": false
+            }
         }
+    ],
+    "references": [
+        { "title": "Monte Carlo method", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Monte_Carlo_method" },
+        { "title": "Ray Tracing: The Rest of Your Life: estimating pi, and stratified samples", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingTheRestOfYourLife.html" },
+        { "title": "Physically Based Rendering: Stratified Sampling", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Monte_Carlo_Integration/Improving_Efficiency#StratifiedSampling" }
     ]
 }

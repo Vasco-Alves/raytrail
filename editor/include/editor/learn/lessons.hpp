@@ -164,6 +164,27 @@
 //                  each direction's by its cosine, and their sum; "window": its edges,
 //                  dragged; "recursion": one direction's light, leaving another point;
 //                  "estimate": random directions, and their average closing in on the sum.
+//   "monte_carlo": points thrown at random into a square round a circle, and pi guessed
+//                  from how many land in the circle, the guess redone as more come in.
+//                  "error": the guesses against pi, and how far off they may be, sigma /
+//                  sqrt(N); "stratified": one point in each cell of a grid, and its
+//                  guesses; "samples": N fixed, on a slider (its log, base 2).
+//   "estimator":   a function f over 0 to 1, a dim light and a bright spot, its area the
+//                  sum wanted; samples x drawn with a density p, each saying f(x) / p(x),
+//                  and their average. "shape": p, from even to f's own shape, on a slider;
+//                  "spread": how far what one sample says may be from the sum.
+//   "inverse_cdf": a uniform number u, dragged up its axis, through the cosine's cumulative
+//                  curve to the bounce's angle theta, and the bounce itself. "pdf": the
+//                  density, cos(theta) / 2; "samples": bounces drawn so, as they come.
+//   "mis_weights": the directions from a point: the light's (shadow rays), flat across the
+//                  light, and a glossy surface's lobe (bounces), and a direction marked,
+//                  dragged across. "weights": each one's share of the light by the power
+//                  heuristic; "roughness": the lobe's width, on a slider.
+//   "roulette":    the light a path still carries, bounce by bounce. "chance": the chance
+//                  the roulette gives it to go on, from the fourth hit; "average": many
+//                  paths played out, what they bring back with and without the roulette;
+//                  "weight": the bet, going on with a chance q carrying w times the light,
+//                  as an area, q wide and w tall, and its average; w on a slider.
 //
 // A figure can set an exercise, its "goal", that it checks as the reader drags; the
 // step's "task" says what to do, in words. A goal's target is given, or "random":
@@ -215,6 +236,14 @@
 //   "series":      { "total": k }: set the albedo so that the direct light and every bounce
 //                  come to k times the direct light ({k})
 //   "hemisphere":  { "gather": k }: open the window so that P gathers k ({k})
+//   "monte_carlo": { "shrink": k }: set the samples so that the error is k times smaller
+//                  than with 64 ({k}; random: 2, 4 or 8)
+//   "inverse_cdf": { "send": degrees }: drag u so that the bounce leaves at that angle
+//                  ({k}; random: 30, 45 or 60 either way)
+//   "mis_weights": { "split": k }: mark a direction where the shadow rays' share is k
+//                  ({k}; random: 0.25, 0.5 or 0.75)
+//   "roulette":    { "fair": q }: a path goes on with the chance q: set w so that, on
+//                  average, it carries the light it had ({k}; random: one of a few)
 //
 // A step's setup holds only what it changes. Entering a step sets the lab up as
 // the lesson starts it (lesson_defaults) and then applies the setup of every step
@@ -334,7 +363,8 @@ namespace editor::lessons {
 		enum class Kind { Point, Vector, VectorSum, Length, Dot, Line, Circle, RayCircle, RaySphere,
 			Space, Cross, Matrix, Transform, Frames, Projection,
 			Normal, Closest, PixelSamples, Scatter, Gamma, Reflect, Refract, Camera, Lens,
-			Shadow, Lambert, Falloff, SkyMap, Bounce, Tint, Series, Hemisphere };
+			Shadow, Lambert, Falloff, SkyMap, Bounce, Tint, Series, Hemisphere,
+			MonteCarlo, Estimator, InverseCdf, MisWeights, Roulette };
 		Kind kind = Kind::Point;
 		std::vector<std::string> show;
 		std::string goal;          // the exercise ("place", "perpendicular", ...); "" for none

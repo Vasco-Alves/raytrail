@@ -1,17 +1,18 @@
 {
     "title": "Russian roulette",
-    "summary": "Stopping paths at random without changing the image: fewer bounces for the same answer.",
+    "summary": "Stopping paths at random without changing the image: a fair bet, and fewer bounces for the same answer.",
     "scene": "scenes/room.json",
     "steps": [
         {
             "title": "How long is a path?",
             "text": [
                 "A path could bounce on and on; Max Bounces stops it, here at 8. The Bounces view shows how many times the paths of each pixel bounce before they end, on average. With the roulette off, a path ends only when it escapes through the open front of the room, or at the limit: in the corners, where little escapes, most run all the way to 8.",
-                "Yet a path that has bounced five or six times carries little light: every surface it met kept a share. Those last bounces cost as much as the first ones and add next to nothing."
+                "Yet a path that has bounced five or six times carries little light: every surface it met kept a share. In the figure each bounce keeps 0.7 of it, and after six a path carries 0.12 of what it started with. Those last bounces cost as much as the first ones and add next to nothing."
             ],
             "try": [
                 "Hover over the image: the tooltip gives the average bounces of the pixel under the mouse."
             ],
+            "figure": { "kind": "roulette" },
             "setup": {
                 "camera": { "position": [ 0.0, 2.0, 7.6 ], "target": [ 0.0, 1.95, 0.0 ], "fov": 42 },
                 "sky": 0,
@@ -25,11 +26,27 @@
             "title": "Stop at random",
             "text": [
                 "The Russian roulette stops weak paths at random. From the fourth hit on, a path goes on with a chance as large as the light it still carries, and stops otherwise; one that goes on carries its light divided by that chance. On average it brings back exactly as much as without the roulette: the image doesn't change, only how long it takes.",
-                "In the view the paths are shorter now: most end well before 8."
+                "In the figure, the chance a path is still going after each bounce: 1 for the first three, then as small as the light it would carry. About one path in four gets past the fourth bounce, and it carries 1 where it would have carried 0.24. In the view the paths are shorter now: most end well before 8."
             ],
+            "figure": { "kind": "roulette", "show": [ "chance" ] },
             "setup": {
                 "techniques": { "roulette": true }
             }
+        },
+        {
+            "title": "On average, the same",
+            "text": [
+                "The figure plays out many paths, each picking up at every hit a quarter of the light it carries, as if every surface glowed a little. Each dot is what one path brought back with the roulette: most stop early and bring back less, a few go on and bring back more. Their average, the arrow, comes to the line, the average without the roulette, with far fewer bounces per path."
+            ],
+            "figure": { "kind": "roulette", "show": [ "average" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "A path that goes on with a chance $q$, and stops otherwise, brings back on average $q$ times the light it carries, $L$. To keep the average, a path that goes on has to carry more: $w$ times $L$. The figure draws it as an area, as wide as the chance to go on and as tall as the light carried; the line is how tall it stands spread over every path, those that stop too."
+            ],
+            "task": "A path goes on with a chance of {k}: set $w$ so that, on average, it carries the light it had.",
+            "figure": { "kind": "roulette", "show": [ "weight" ], "goal": { "fair": "random" } }
         },
         {
             "title": "The same image, sooner",
@@ -45,5 +62,10 @@
                 "samples": 100
             }
         }
+    ],
+    "references": [
+        { "title": "Physically Based Rendering: Russian Roulette", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Monte_Carlo_Integration/Improving_Efficiency#RussianRoulette" },
+        { "title": "Physically Based Rendering: A Better Path Tracer", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Light_Transport_I_Surface_Reflection/A_Better_Path_Tracer" },
+        { "title": "Robust Monte Carlo Methods for Light Transport Simulation, chapter 2", "by": "Eric Veach", "url": "https://graphics.stanford.edu/papers/veach_thesis/" }
     ]
 }

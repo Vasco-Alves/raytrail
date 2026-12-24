@@ -197,6 +197,11 @@ namespace editor::lessons {
 			{ "series", Figure::Kind::Series, { "sum", "albedo" }, { { "total", 1, "a number" } } },
 			{ "hemisphere", Figure::Kind::Hemisphere, { "light", "cosine", "window", "recursion", "estimate" },
 				{ { "gather", 1, "a number" } } },
+			{ "monte_carlo", Figure::Kind::MonteCarlo, { "error", "stratified", "samples" }, { { "shrink", 1, "a number" } } },
+			{ "estimator", Figure::Kind::Estimator, { "shape", "spread" }, {} },
+			{ "inverse_cdf", Figure::Kind::InverseCdf, { "pdf", "samples" }, { { "send", 1, "a number" } } },
+			{ "mis_weights", Figure::Kind::MisWeights, { "weights", "roughness" }, { { "split", 1, "a number" } } },
+			{ "roulette", Figure::Kind::Roulette, { "chance", "average", "weight" }, { { "fair", 1, "a number" } } },
 		};
 
 		// "a", "a or b", "a, b or c".

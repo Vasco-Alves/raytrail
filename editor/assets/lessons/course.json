@@ -49,7 +49,7 @@
         },
         {
             "title": "Less noise",
-            "summary": "Why a path-traced image starts out grainy, and the ways to make it clear sooner.",
+            "summary": "Why a path-traced image starts out grainy, how fast the grain clears, and the ways to clear it sooner: samples spread evenly, drawn where the light is, two ways weighed together, and paths stopped at random.",
             "lessons": [ "noise.json", "importance_sampling.json", "multiple_importance_sampling.json", "russian_roulette.json" ]
         },
         {

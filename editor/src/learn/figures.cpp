@@ -34,6 +34,8 @@ namespace editor {
 		constexpr float kFovStart = 50.0f, kRollStart = 0.0f, kApertureStart = 0.6f, kFocusStart = 6.0f;
 		// And the light figures'.
 		constexpr float kDistanceStart = 2.0f, kTurnStart = 0.0f, kAlbedoStart = 0.5f;
+		// And Less noise's.
+		constexpr float kSamplesLogStart = 6.0f, kShapeStart = 0.0f, kLobeStart = 0.12f, kWeightStart = 1.0f;
 
 	} // namespace
 
@@ -134,6 +136,16 @@ namespace editor {
 		case Kind::Tint: m_Handles.clear(); m_Wall[0] = 0.8f, m_Wall[1] = 0.2f, m_Wall[2] = 0.2f; break;
 		case Kind::Series: m_Handles.clear(); m_Albedo = kAlbedoStart; break;
 		case Kind::Hemisphere: m_Handles.clear(); m_Window[0] = -0.35f, m_Window[1] = 0.55f; break;
+		case Kind::MonteCarlo:
+			m_Handles.clear();
+			m_SamplesLog = kSamplesLogStart;
+			m_Points.clear();
+			m_Estimates.clear();
+			break;
+		case Kind::Estimator: m_Handles.clear(); m_Shape = kShapeStart; break;
+		case Kind::InverseCdf: m_Handles.clear(); m_U = 0.75f; break;
+		case Kind::MisWeights: m_Handles.clear(); m_Aim = -0.45f; m_Lobe = kLobeStart; break; // across the light, away from the lobe
+		case Kind::Roulette: m_Handles.clear(); m_Weight = kWeightStart; break;
 		}
 		m_Bounces.clear();
 		m_Counts.clear();
@@ -165,6 +177,10 @@ namespace editor {
 		case Kind::Falloff: if (!f.shows("distance") && f.goal != "spread") m_Distance = kDistanceStart; break;
 		case Kind::SkyMap: if (!f.shows("turn")) m_SkyTurn = kTurnStart; break;
 		case Kind::Series: if (!f.shows("albedo") && f.goal != "total") m_Albedo = kAlbedoStart; break;
+		case Kind::MonteCarlo: if (!f.shows("samples") && f.goal != "shrink") m_SamplesLog = kSamplesLogStart; break;
+		case Kind::Estimator: if (!f.shows("shape")) m_Shape = kShapeStart; break;
+		case Kind::MisWeights: if (!f.shows("roughness")) m_Lobe = kLobeStart; break;
+		case Kind::Roulette: if (!f.shows("weight") && f.goal != "fair") m_Weight = kWeightStart; break;
 		default: break;
 		}
 	}
@@ -184,6 +200,7 @@ namespace editor {
 	void FigureView::pick_target() {
 		if (pick_ray_target()) return;
 		if (pick_light_target()) return;
+		if (pick_noise_target()) return;
 		const auto rnd = [&](int lo, int hi) { return static_cast<float>(std::uniform_int_distribution<int>(lo, hi)(m_Rng)); };
 		const auto h = [&](size_t i) { return i < m_Handles.size() ? m_Handles[i] : ImVec2(0.0f, 0.0f); };
 		// What the F's figure lets the reader change.
@@ -416,6 +433,11 @@ namespace editor {
 		if (f.kind == Kind::Tint) half = { 7.0f, 3.2f };
 		if (f.kind == Kind::Series) half = { 7.0f, 3.0f };
 		if (f.kind == Kind::Hemisphere) half = { 5.0f, 2.75f };
+		if (f.kind == Kind::MonteCarlo) half = { 7.0f, 3.3f };
+		if (f.kind == Kind::Estimator) half = { 7.0f, 3.0f };
+		if (f.kind == Kind::InverseCdf) half = { 7.0f, 3.0f };
+		if (f.kind == Kind::MisWeights) half = { 6.6f, 2.7f };
+		if (f.kind == Kind::Roulette) half = { 7.0f, 3.0f };
 
 		FigureCanvas c;
 		c.s = ui::ui_scale();
@@ -471,6 +493,11 @@ namespace editor {
 		case Kind::Tint: draw_tint(c, f); break;
 		case Kind::Series: draw_series(c, f); break;
 		case Kind::Hemisphere: draw_hemisphere(c, f); break;
+		case Kind::MonteCarlo: draw_monte_carlo(c, f); break;
+		case Kind::Estimator: draw_estimator(c, f); break;
+		case Kind::InverseCdf: draw_inverse_cdf(c, f); break;
+		case Kind::MisWeights: draw_mis_weights(c, f); break;
+		case Kind::Roulette: draw_roulette(c, f); break;
 		}
 		// The sliders, over the figure.
 		for (const auto& over : m_Overlay) over();

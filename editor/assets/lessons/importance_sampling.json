@@ -1,21 +1,61 @@
 {
     "title": "Importance sampling",
-    "summary": "Sending more rays where more of the light comes from: the same image, with less noise.",
+    "summary": "Sending more samples where more of the light comes from: a sample weighed by how likely it was, a random number turned into a direction, and the same image with less noise.",
     "scene": "scenes/room.json",
     "steps": [
+        {
+            "title": "Weighed by how likely",
+            "text": [
+                "*The rendering equation* ended on one guess at a sum: pick a direction at random, take the light it brings, and divide by how likely that direction was. Here is that guess at its simplest. The yellow curve is a function $f$, a little light all along and a bright spot; the area under it is the sum wanted. A sample is a point $x$ drawn at random with a density $p$, here even: $p(x) = 1$ from 0 to 1.",
+                "Each sample says $f(x)/p(x)$: what it found, over how likely it was to land there. Most land where $f$ is dim and say little; the few that land on the spot say a lot. Their average, $$\\frac{1}{N} \\sum_{i=1}^{N} \\frac{f(x_i)}{p(x_i)}$$ comes to the sum, but it swings as they come: that swing is the noise."
+            ],
+            "figure": { "kind": "estimator" },
+            "setup": {
+                "camera": { "position": [ 0.0, 2.0, 7.6 ], "target": [ 0.0, 1.95, 0.0 ], "fov": 42 },
+                "sky": 0,
+                "ambient": 0
+            }
+        },
+        {
+            "title": "Drawn where the light is",
+            "text": [
+                "Now draw $x$ with a density shaped like $f$: more samples where $f$ is bright, fewer where it is dim. Each still says $f(x)/p(x)$, so a sample on the bright spot, where many land, says less, and one in the dim part, where few land, says more. They all say nearly the same, and the average settles sooner.",
+                "That is **importance sampling**: drawing samples where what is added up is large. The slider shapes the density from even to $f$'s own shape; the band is how far one sample typically is from the sum, its $\\sigma$. With $p = f/I$, $I$ the sum, every sample would say $I$ exactly. A tracer can't do that, since $I$ is what it is looking for, but any density closer to $f$'s shape helps."
+            ],
+            "try": [
+                "Move the slider from 0 to 1 and watch what the samples say, and their average."
+            ],
+            "figure": { "kind": "estimator", "show": [ "shape", "spread" ] }
+        },
+        {
+            "title": "From a random number to a direction",
+            "text": [
+                "How does a tracer draw a direction with a density it wants? It starts from what a computer gives, a random number $u$ between 0 and 1, every value alike. Bounces by the cosine, in the figure's slice, have the density $p(\\theta) = \\cos\\theta/2$, for angles from the normal of up to 90° either way. Added up from the left, it gives the **cumulative distribution**, the share of bounces up to each angle: $$u = \\frac{\\sin\\theta + 1}{2}$$",
+                "Read the curve backwards: from $u$ up the side, across to the curve, down to its angle, $\\theta = \\arcsin(2u - 1)$. Values of $u$ spread evenly become angles crowded round the normal, as many in each stretch as the cosine says. This is **inverse transform sampling**, and it works for any density that can be added up."
+            ],
+            "try": [
+                "Drag $u$ up and down: near the middle a change of $u$ turns the bounce a little, near the ends a lot."
+            ],
+            "figure": { "kind": "inverse_cdf", "show": [ "pdf", "samples" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "The bounce's angle is measured from the normal: to the right above 0, to the left below it."
+            ],
+            "task": "Find the $u$ that sends the bounce off at $\\theta = {k}$°.",
+            "figure": { "kind": "inverse_cdf", "show": [ "pdf" ], "goal": { "send": "random" } }
+        },
         {
             "title": "Where a bounce goes",
             "text": [
                 "When a path bounces off a matte surface, the tracer picks its new direction at random. Any direction above the surface would do, but they don't count alike: light falling straight onto the floor counts fully, light arriving at a grazing angle hardly at all (the cosine, from the lesson on direct light).",
-                "So the tracer picks directions by the cosine: more of them near the normal, fewer toward the horizon. The faint rays are 128 bounces from the marked point on the floor, with a dot on each, all as far from the point, showing where they go: crowded overhead, sparse low down."
+                "So the tracer picks directions by the cosine: more of them near the normal, fewer toward the horizon. The faint rays are 128 bounces from the marked point on the floor, with a dot on each, all as far from the point, showing where they go: crowded overhead, sparse low down. Raytrail draws them as *Diffuse surfaces* did, toward a random point on a sphere of radius 1 centred at $\\mathbf{P} + \\mathbf{n}$: in 3D that gives the cosine's density exactly, with no curve to read backwards."
             ],
             "try": [
                 "Drag in the Trail View to see the dots from the side."
             ],
             "setup": {
-                "camera": { "position": [ 0.0, 2.0, 7.6 ], "target": [ 0.0, 1.95, 0.0 ], "fov": 42 },
-                "sky": 0,
-                "ambient": 0,
                 "inspect": { "point": [ 0.45, 0.0, 1.0 ] },
                 "path_samples": 128,
                 "path_steps": 3,
@@ -69,5 +109,11 @@
                 "trail_view": true
             }
         }
+    ],
+    "references": [
+        { "title": "Importance sampling", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Importance_sampling" },
+        { "title": "Inverse transform sampling", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Inverse_transform_sampling" },
+        { "title": "Physically Based Rendering: Sampling Using the Inversion Method", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Monte_Carlo_Integration/Sampling_Using_the_Inversion_Method" },
+        { "title": "Ray Tracing: The Rest of Your Life: importance sampling, and cosine-weighted directions", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingTheRestOfYourLife.html" }
     ]
 }

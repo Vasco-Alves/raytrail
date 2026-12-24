@@ -6,7 +6,11 @@
 			"title": "Dos maneras de encontrar una luz",
 			"text": [
 				"Una superficie luminosa se puede encontrar de dos maneras. Un rayo de sombra puede apuntar a ella, como hace la estimación del siguiente evento; o un rayo de rebote, lanzado en una dirección sacada del lóbulo de la superficie, puede alcanzarla por casualidad. Cualquiera de las dos da la imagen correcta de media, con un ruido distinto.",
-				"Aquí, un suelo de metal pulido refleja dos luces grandes y dos pequeñas, iguales a los dos lados. Para una luz pequeña, el rayo de sombra es la mejor manera: como apunta a la luz, no puede fallar. Para una luz grande vista en un lóbulo estrecho, es mejor el rebote: la mayoría de los puntos a los que podría apuntar un rayo de sombra quedan fuera del lóbulo, donde el suelo no refleja casi nada."
+				"Aquí, un suelo de metal pulido refleja dos luces grandes y dos pequeñas, iguales a los dos lados. Para una luz pequeña, el rayo de sombra es la mejor manera: como apunta a la luz, no puede fallar. Para una luz grande vista en un lóbulo estrecho, es mejor el rebote: la mayoría de los puntos a los que podría apuntar un rayo de sombra quedan fuera del lóbulo, donde el suelo no refleja casi nada.",
+				"La figura es un corte de la escena: las direcciones por encima de un punto del suelo, de un horizonte al otro. Un rayo de sombra que apunta a la luz grande puede ir a cualquier sitio de ella, todos igual de probables (en amarillo); un rebote va donde está el lóbulo del suelo (en violeta), alrededor de la dirección de espejo. Donde una curva es más alta, esa manera manda más rayos."
+			],
+			"try": [
+				"Ensancha el lóbulo con el deslizador, como haría un suelo más rugoso: sus rebotes se reparten entre más direcciones, y van menos hacia cada una."
 			]
 		},
 		{
@@ -28,6 +32,23 @@
 			"try": [
 				"Arrastra la línea de la vista a través de un reflejo."
 			]
+		},
+		{
+			"title": "Partes que suman 1",
+			"text": [
+				"Para una dirección en la que las dos maneras pueden mandar un rayo, la heurística de potencia da al rayo de sombra la parte $$w_L = \\frac{p_L^2}{p_L^2 + p_B^2}$$ de la luz que se encuentra allí, y al rebote el resto, $w_B = 1 - w_L$: $p_L$ y $p_B$ son lo probable que era que cada manera fuera hacia allí. La banda bajo las curvas muestra las partes a lo ancho de la luz: en amarillo la de los rayos de sombra, en violeta la de los rebotes.",
+				"Donde el lóbulo es alto, los rebotes se llevan casi toda la luz, y un rayo de sombra que caiga allí por casualidad cuenta poco; lejos del lóbulo, al revés. Cada manera se queda con la luz que encuentra bien, y una dirección que pueden encontrar las dos se cuenta una sola vez."
+			],
+			"try": [
+				"Arrastra la dirección marcada a lo ancho de la luz, y lee en la esquina las dos densidades y la parte que corresponde allí."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Las densidades de la dirección marcada y la parte de su rayo de sombra están en la esquina de arriba a la izquierda."
+			],
+			"task": "Marca una dirección donde los rayos de sombra se lleven {k} de la luz."
 		},
 		{
 			"title": "La parte de cada manera",

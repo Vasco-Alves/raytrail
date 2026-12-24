@@ -682,6 +682,50 @@ namespace {
 		}
 	}
 
+	void test_noise_goals() {
+		std::string error;
+		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "steps": [
+			{ "title": "A", "text": "x", "task": "t", "figure": { "kind": "monte_carlo", "show": [ "error", "stratified", "samples" ], "goal": { "shrink": "random" } } },
+			{ "title": "B", "text": "x", "figure": { "kind": "estimator", "show": [ "shape", "spread" ] } },
+			{ "title": "C", "text": "x", "task": "t", "figure": { "kind": "inverse_cdf", "show": [ "pdf", "samples" ], "goal": { "send": -45 } } },
+			{ "title": "D", "text": "x", "task": "t", "figure": { "kind": "mis_weights", "show": [ "weights", "roughness" ], "goal": { "split": 0.5 } } },
+			{ "title": "E", "text": "x", "task": "t", "figure": { "kind": "roulette", "show": [ "chance", "average", "weight" ], "goal": { "fair": "random" } } }
+		] })"), error);
+		check(lesson.has_value(), "the figures of Less noise and their goals parse " + error);
+		if (lesson) {
+			const auto& s = lesson->steps;
+			check(s[0].figure && s[0].figure->kind == Figure::Kind::MonteCarlo && s[0].figure->goal == "shrink" && s[0].figure->random &&
+					s[0].figure->shows("stratified"),
+				"a random number of times closer to pi");
+			check(s[1].figure && s[1].figure->kind == Figure::Kind::Estimator && s[1].figure->goal.empty() && s[1].figure->shows("spread"),
+				"samples weighed by their density, no exercise");
+			check(s[2].figure && s[2].figure->kind == Figure::Kind::InverseCdf && s[2].figure->target == std::vector<float>{ -45.0f },
+				"an angle for a bounce to leave at");
+			check(s[3].figure && s[3].figure->kind == Figure::Kind::MisWeights && s[3].figure->target == std::vector<float>{ 0.5f },
+				"a share of the light for the shadow rays");
+			check(s[4].figure && s[4].figure->kind == Figure::Kind::Roulette && s[4].figure->goal == "fair" && s[4].figure->random,
+				"a random chance to make a fair bet of");
+		}
+
+		const struct {
+			const char* figure;
+			std::vector<const char*> says;
+		} mistakes[] = {
+			{ R"({ "kind": "estimator", "goal": { "shape": 1 } })", { "\"estimator\"", "no exercise" } },
+			{ R"({ "kind": "monte_carlo", "goal": { "shrink": [ 2, 4 ] } })", { "\"shrink\"", "a number" } },
+			{ R"({ "kind": "mis_weights", "goal": { "share": 0.5 } })", { "\"share\"", "\"split\"" } },
+			{ R"({ "kind": "roulette", "show": [ "bet" ] })", { "\"bet\"", "\"chance\"", "\"weight\"" } },
+		};
+		for (const auto& m : mistakes) {
+			const std::string text = R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "task": "t", "figure": )" +
+				std::string(m.figure) + " } ] }";
+			const std::string e = error_of(text.c_str());
+			bool named = !e.empty();
+			for (const char* part : m.says) named = named && contains(e, part);
+			check(named, std::string("a mistake is caught and named: ") + m.figure + " -> " + e);
+		}
+	}
+
 	void test_setups_add_up() {
 		std::string error;
 		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "scene": "s.json", "steps": [
@@ -806,6 +850,7 @@ int main() {
 	test_space_goals();
 	test_ray_tracing_goals();
 	test_light_goals();
+	test_noise_goals();
 	test_setups_add_up();
 	test_course_format();
 	test_translation_format();

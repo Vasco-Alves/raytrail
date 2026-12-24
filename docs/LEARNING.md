@@ -74,6 +74,14 @@ Light asks where a surface's light comes from, and answers it in the lab with fi
 
 Its exercises: put a point at a shadow's edge, or where it sees so much of a lamp; turn the sun to give the ground a share of its light; move a screen until a square's light covers so many squares; find a direction on the sky's map; colour a wall to send a light on; set the albedo for a total of bounces; open a window so that a point gathers so much light.
 
+Less noise asks why a path-traced image starts out grainy, and how it clears sooner, with figures beside the lab in the same way:
+- **Noise:** π guessed from random points, the Monte Carlo method; how far a guess typically is, σ / √N; and points spread evenly, one in each cell of a grid, as Raytrail spreads a pixel's samples.
+- **Importance sampling:** a sample weighed by how likely it was, f(x) / p(x); a density shaped like what is added up; a random number turned into a direction through the cumulative distribution; and the lab's bounces by the cosine, uniform ones and a glossy lobe.
+- **Multiple importance sampling:** shadow rays and bounces as two densities over the directions, and the power heuristic's shares across a light, adding up to 1.
+- **Russian roulette:** the light a path still carries, the chance it is still going, the same average with far fewer bounces, and the fair bet behind it.
+
+Its exercises: set the points for a guess so many times closer; find the random number that sends a bounce off at an angle; mark a direction where the shadow rays get a given share of the light; set the weight that makes the roulette's bet fair.
+
 ## Where it is going
 
 The course should start from nothing a student doesn't have, and get to a path tracer, and to graphics programming in general, through pictures that move and exercises to practise on. In the order it's meant to be built:
@@ -82,9 +90,10 @@ The course should start from nothing a student doesn't have, and get to a path t
 2. **Space and transforms**: done. Next for it: the same ideas on the scene's own objects (a lesson with a scene, where the Inspector's Transform moves a sphere and the figure shows its matrix), normals under a stretch (the inverse transpose), and quaternions.
 3. **Ray tracing**: done, in the order of *[Ray Tracing in One Weekend](https://raytracing.github.io/)* by Peter Shirley, Trevor David Black and Steve Hollasch (the series is public domain, CC0). Each lesson has its own words and figures, with a link to the book's section for anyone who wants to write the code. Next for it, *The Next Week*: motion blur, textures, lights and instances (the 3D part's matrices again), its BVH being the lesson *The BVH*. Then *The Rest of Your Life*: Monte Carlo and importance sampling, which *Less noise* starts on.
 4. **Light**: done, with figures and exercises like the parts before it. Next for it: an area light's solid angle, and *The Next Week*'s lights, quads that glow, in a Cornell box built in a lesson.
-5. **Less noise** and **Speed**: the lessons there are now, noise and the techniques that clear it, and the BVH, still the lab lessons the course started with; to be remade like Light, in the order of *The Rest of Your Life*.
-6. **Graphics programming**: how the rasterizer draws the same scene (projection, the depth buffer, shading), and small pieces of code to write and test, a ray-sphere intersection first.
-7. **Practice**: more exercises in every part, challenges that check a whole scene (light a room so the noise drops under a level within so many samples), and a record of what was practised.
+5. **Less noise**: done, with figures and exercises like Light. Next for it: mixture densities, as *The Rest of Your Life* builds them, and the bounces' random numbers spread evenly too.
+6. **Speed**: *The BVH*, still the lab lesson the course started with; to be remade like the parts before it.
+7. **Graphics programming**: how the rasterizer draws the same scene (projection, the depth buffer, shading), and small pieces of code to write and test, a ray-sphere intersection first.
+8. **Practice**: more exercises in every part, challenges that check a whole scene (light a room so the noise drops under a level within so many samples), and a record of what was practised.
 
 Alongside the course, the tools that make it:
 

@@ -18,7 +18,7 @@
 		},
 		{
 			"title": "Menos ruido",
-			"summary": "Por qué una imagen hecha con path tracing empieza granulada, y las maneras de que se aclare antes."
+			"summary": "Por qué una imagen hecha con path tracing empieza granulada, lo rápido que se le quita el grano y las maneras de quitárselo antes: muestras bien repartidas, elegidas donde está la luz, dos maneras ponderadas juntas y caminos cortados al azar."
 		},
 		{
 			"title": "Velocidad",

@@ -1,6 +1,6 @@
 {
 	"title": "Ruido",
-	"summary": "Cada píxel es una media de caminos aleatorios: por qué la imagen empieza granulada, y lo rápido que desaparece el grano.",
+	"summary": "Cada píxel es una media de caminos aleatorios: por qué la imagen empieza granulada, lo rápido que desaparece el grano y por qué unas muestras bien repartidas lo quitan antes.",
 	"steps": [
 		{
 			"title": "Un camino por píxel",
@@ -10,14 +10,31 @@
 			]
 		},
 		{
+			"title": "Estimar al azar",
+			"text": [
+				"Una estimación más sencilla funciona igual. Un círculo de radio 1 está dentro de un cuadrado de lado 2, y cubre $\\pi$ de sus 4 unidades de área: una fracción de $\\pi/4$. Lanza puntos al azar por todo el cuadrado y cuenta los que caen dentro del círculo. Su fracción es una estimación de $\\pi/4$, así que cuatro veces esa fracción es una estimación de $\\pi$.",
+				"Con pocos puntos la estimación es burda, y cada punto nuevo la mueve; con miles, se acerca mucho. Calcular un resultado a partir de muestras aleatorias, como aquí, es el **método de Monte Carlo**, llamado así por el casino. Un píxel se estima igual: sus caminos son los puntos, y la media de lo que traen es su color."
+			],
+			"try": [
+				"Fíjate en la estimación a medida que llegan los puntos. Al llegar a 4096, la figura vuelve a lanzarlos y la estimación sigue otro camino."
+			]
+		},
+		{
 			"title": "La media de muchos",
 			"text": [
-				"Promediar estimaciones da una estimación mejor. Con 16 muestras, cada píxel es la media de 16 caminos, y el grano es la cuarta parte de lo que era. Calcular así una media a partir de muestras aleatorias es el método de Monte Carlo, llamado así por el casino.",
-				"El ruido baja con la raíz cuadrada de las muestras: cuatro veces las muestras, la mitad de ruido. Por eso la imagen se aclara deprisa al principio y despacio después. Pasar de 100 muestras a 400 lleva el triple de tiempo que las 100 primeras, para reducir otra vez el ruido a la mitad."
+				"¿A qué ritmo mejora la estimación? La gráfica la sigue a medida que llegan los puntos, cuyo número se multiplica por cuatro en cada marca. Un punto solo dice 4 o 0, y se aleja de $\\pi$ alrededor de $\\sigma = 1.64$, su **desviación típica**: lo que suele alejarse una estimación del resultado. La media de $N$ puntos suele alejarse $$\\frac{\\sigma}{\\sqrt{N}}$$ como muestra la banda alrededor de $\\pi$. Cuatro veces los puntos, la mitad de error.",
+				"Junto a la figura, la imagen va ahora a 16 muestras: cada píxel es la media de 16 caminos, y su grano es la cuarta parte de lo que era. Por esa misma ley una imagen se aclara deprisa al principio y despacio después: pasar de 100 muestras a 400 lleva el triple de tiempo que las 100 primeras, para reducir otra vez el ruido a la mitad."
 			],
 			"try": [
 				"Sube las Muestras de la vista previa (Ajustes del trazador, Muestreo) a 64, luego a 256, y compara el grano."
 			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Con 64 puntos, la estimación suele alejarse $1.64/\\sqrt{64} \\approx 0.21$. El deslizador fija el número de puntos por su logaritmo, $\\log_2 N$: cada paso lo duplica."
+			],
+			"task": "Elige el número de puntos para que la estimación suela quedar {k} veces más cerca de $\\pi$ que con 64."
 		},
 		{
 			"title": "Dónde está el ruido",
@@ -37,6 +54,13 @@
 			],
 			"try": [
 				"Pasa el ratón sobre la gráfica: te dice la media tras cada número de muestras."
+			]
+		},
+		{
+			"title": "Muestras bien repartidas",
+			"text": [
+				"Los puntos aleatorios se amontonan en unos sitios y dejan huecos en otros, y parte del error viene de ahí. Si en cambio se pone un punto al azar en cada celda de una cuadrícula, un patrón **estratificado**, cubren el cuadrado por igual. Los puntos verdes son estimaciones hechas así, unas cuantas por cada número de puntos a partir de 16: se acercan a $\\pi$ más deprisa de lo que se estrecha la banda.",
+				"Raytrail también reparte por igual los sitios por donde las muestras de un píxel lo cruzan, con los puntos de Halton (de *Antialiasing*), y por eso sus bordes se estabilizan antes. Las direcciones en que rebotan sus caminos se eligen al azar, con números aleatorios nuevos en cada rebote."
 			]
 		}
 	]
