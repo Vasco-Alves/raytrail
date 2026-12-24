@@ -45,9 +45,9 @@ namespace raytrail::systems {
 				t->rotation.z * DEG2RAD
 			));
 		} else if (quat_changed) {
-			// Gizmo update: User rotated via Quaternion -> Update Euler for the Inspector
-			Vector3 euler = QuaternionToEuler(t->rotation_quat);
-			t->rotation = { euler.x * RAD2DEG, euler.y * RAD2DEG, euler.z * RAD2DEG };
+			// Gizmo update: User rotated via Quaternion -> Update Euler for the Inspector,
+			// the angles nearest those it had (no jump of x and z to 180).
+			t->rotation = raytrail::components::euler_near(t->rotation_quat, t->rotation);
 		}
 
 		// ==========================================

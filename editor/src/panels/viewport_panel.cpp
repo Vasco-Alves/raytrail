@@ -1,5 +1,6 @@
 #include "editor/panels/viewport_panel.hpp"
 #include "editor/panels/path_inspector_panel.hpp"
+#include "editor/core/picking.hpp"
 #include "editor/core/spawn.hpp"
 #include "editor/ui/toast.hpp"
 #include "editor/ui/ui.hpp"
@@ -49,8 +50,9 @@ namespace editor {
 				if (sz > 0) { rotMat.m2 /= sz; rotMat.m6 /= sz; rotMat.m10 /= sz; }
 
 				t.rotation_quat = QuaternionNormalize(QuaternionFromMatrix(rotMat));
-				Vector3 euler = QuaternionToEuler(t.rotation_quat);
-				t.rotation = { euler.x * RAD2DEG, euler.y * RAD2DEG, euler.z * RAD2DEG };
+				// The angles nearest those it had a moment ago: a turn about y past 90
+				// degrees stays a turn about y in the Inspector.
+				t.rotation = raytrail::components::euler_near(t.rotation_quat, t.rotation);
 				if (follow_pivot) t.position = position;
 			} else if (gizmo_type == ImGuizmo::SCALE) {
 				Vector3 right = { local.m0, local.m4, local.m8 };
@@ -584,36 +586,8 @@ namespace editor {
 				if (rel_mouse.x >= 0 && rel_mouse.x <= m_Bounds.x && rel_mouse.y >= 0 && rel_mouse.y <= m_Bounds.y) {
 					const Ray ray = mouse_ray({ viewportPos.x, viewportPos.y }, cam_transform, camera);
 
-					float closest_dist = FLT_MAX;
-					raytrail::entity::entity_id hit_entity = raytrail::entity::null;
-					auto& reg = raytrail::get_registry();
-
-					for (auto [e, t] : reg.view<raytrail::components::TransformComponent>()) {
-						bool is_clickable = reg.try_get_component<raytrail::components::Shape3DComponent>(e) ||
-							reg.try_get_component<raytrail::components::Model3DComponent>(e) ||
-							reg.try_get_component<raytrail::components::LightComponent>(e) ||
-							reg.try_get_component<raytrail::components::DirectionalLightComponent>(e) ||
-							reg.try_get_component<raytrail::components::CameraComponent>(e);
-
-						if (is_clickable) {
-							Vector3 world_pos = { t.model_matrix.m12, t.model_matrix.m13, t.model_matrix.m14 };
-
-							float world_scale_x = Vector3Length({ t.model_matrix.m0, t.model_matrix.m4, t.model_matrix.m8 });
-							float world_scale_y = Vector3Length({ t.model_matrix.m1, t.model_matrix.m5, t.model_matrix.m9 });
-							float world_scale_z = Vector3Length({ t.model_matrix.m2, t.model_matrix.m6, t.model_matrix.m10 });
-
-							BoundingBox box = {
-								{ world_pos.x - (world_scale_x * 0.75f), world_pos.y - (world_scale_y * 0.75f), world_pos.z - (world_scale_z * 0.75f) },
-								{ world_pos.x + (world_scale_x * 0.75f), world_pos.y + (world_scale_y * 0.75f), world_pos.z + (world_scale_z * 0.75f) }
-							};
-
-							RayCollision col = GetRayCollisionBox(ray, box);
-							if (col.hit && col.distance < closest_dist) {
-								closest_dist = col.distance;
-								hit_entity = e;
-							}
-						}
-					}
+					// What the click lands on: the nearest surface under it.
+					const raytrail::entity::entity_id hit_entity = pick_entity(raytrail::get_registry(), ray);
 					// Ctrl or Shift+click adds the object to the selection or
 					// removes it (clicking empty space then keeps the selection).
 					const ImGuiIO& io = ImGui::GetIO();

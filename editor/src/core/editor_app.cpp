@@ -775,15 +775,8 @@ namespace editor {
 				::Color c = dl.enabled ? ::Color{ dl.color.r, dl.color.g, dl.color.b, 255 } : off;
 				Vector3 pos = t.world_position();
 
-				// Calculate the exact forward direction based on rotation
-				float pitch = t.rotation.x * DEG2RAD;
-				float yaw = t.rotation.y * DEG2RAD;
-				Vector3 dir = {
-					std::cos(pitch) * std::sin(yaw),
-					-std::sin(pitch),
-					std::cos(pitch) * std::cos(yaw)
-				};
-				dir = Vector3Normalize(dir);
+				// The way it shines, as the views and the path tracer take it.
+				const Vector3 dir = t.world_forward();
 
 				// Draw the Sun origin and the line pointing out
 				DrawSphereWires(pos, 0.5f, 12, 12, c);

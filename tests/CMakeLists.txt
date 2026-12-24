@@ -52,6 +52,16 @@ target_link_libraries(debug_views_test PRIVATE engine raylib Jolt)
 
 add_test(NAME debug_views COMMAND debug_views_test)
 
+# Headless tests for rotations and picking: the Euler angles a rotation is shown
+# with stay near those it had, a light shines the way it is turned on all three
+# axes, and a click in the Scene View lands on what it should
+# (editor/core/picking.hpp, hence the extra include dir).
+add_executable(transforms_test transforms.cpp)
+target_include_directories(transforms_test PRIVATE "${CMAKE_SOURCE_DIR}/editor/include")
+target_link_libraries(transforms_test PRIVATE engine raylib Jolt)
+
+add_test(NAME transforms COMMAND transforms_test)
+
 # Headless tests for the BVH walk (raytracing/bvh_walk.hpp): a walk recorded as
 # the tracer's query runs finds what the query finds, counts what the BVH Cost
 # view counts and keeps the query's stack, in the scene and inside a model.

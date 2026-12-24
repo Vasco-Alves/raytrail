@@ -1693,9 +1693,10 @@ namespace raytrail::systems {
 			if (!dl.enabled) continue;
 			auto* lt = registry.try_get_component<raytrail::components::TransformComponent>(e);
 			if (!lt) continue;
-			float pitch = lt->rotation.x * DEG2RAD;
-			float yaw = lt->rotation.y * DEG2RAD;
-			Vector3 fwd = Vector3Normalize({ std::cos(pitch) * std::sin(yaw), -std::sin(pitch), std::cos(pitch) * std::cos(yaw) });
+			// The way the entity faces, all its angles in: with only pitch and yaw,
+			// a light turned to (180, 44, 180), the same as (0, 136, 0), shone the
+			// wrong way.
+			const Vector3 fwd = lt->world_forward();
 			raytrail::render::gpu::GPUDirLight gd{};
 			gd.direction = { -fwd.x, -fwd.y, -fwd.z }; // TOWARD the light
 			gd.cos_angular = std::cos(dl.angular_radius * DEG2RAD);

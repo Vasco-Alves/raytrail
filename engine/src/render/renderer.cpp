@@ -612,11 +612,9 @@ namespace raytrail::render {
 			if (!dl.enabled) continue;
 			const auto* t = reg.try_get_component<raytrail::components::TransformComponent>(e);
 			if (!t) return sun;
-			// Its direction from the entity's pitch and yaw (the path tracer's too).
-			const float pitch = t->rotation.x * DEG2RAD;
-			const float yaw = t->rotation.y * DEG2RAD;
+			// The way the entity faces, all its angles in (the path tracer's too).
 			sun.on = true;
-			sun.direction = Vector3Normalize({ std::cos(pitch) * std::sin(yaw), -std::sin(pitch), std::cos(pitch) * std::cos(yaw) });
+			sun.direction = t->world_forward();
 			sun.color = { dl.color.r / 255.0f, dl.color.g / 255.0f, dl.color.b / 255.0f };
 			sun.intensity = dl.intensity;
 			sun.cast_shadows = dl.cast_shadows;

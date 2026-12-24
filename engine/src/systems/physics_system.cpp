@@ -419,8 +419,8 @@ namespace raytrail::physics {
 				transform.position = { pos.GetX(), pos.GetY(), pos.GetZ() };
 
 				Quaternion ray_quat = { rot.GetX(), rot.GetY(), rot.GetZ(), rot.GetW() };
-				Vector3 euler = QuaternionToEuler(ray_quat);
-				transform.rotation = { euler.x * RAD2DEG, euler.y * RAD2DEG, euler.z * RAD2DEG };
+				// The angles nearest those it had: they turn smoothly as the body does.
+				transform.rotation = raytrail::components::euler_near(ray_quat, transform.rotation);
 
 				transform.is_dirty = true;
 			}
