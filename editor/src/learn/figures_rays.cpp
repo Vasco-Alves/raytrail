@@ -1233,6 +1233,7 @@ namespace editor {
 		const ImVec2 lo = c.lo(), hi = c.hi();
 		const float a = m_Aperture, F = m_Focus;
 		const float xf = kLensX + F;
+		constexpr float kImageW = 300.0f, kImageH = 96.0f; // the size the balls' image is drawn at, before the UI scale
 		// The axis, the camera behind its lens, and the plane in focus.
 		dashed(c, { kLensX, 0.0f }, { hi.x, 0.0f }, rgba(col::text_faint, 0.9f));
 		c.dl->AddRectFilled(c.screen({ kLensX - 0.9f, 0.55f }), c.screen({ kLensX - 0.05f, -0.55f }), rgba(col::text_faint, 0.5f), 3.0f * s);
@@ -1244,8 +1245,14 @@ namespace editor {
 			label_at(c, { kLensX, 0.0f }, -26.0f, -14.0f, tex_words("pinhole"), rgba(col::info, 1.0f), 1.0f, 0.85f);
 		}
 		if (xf < hi.x) {
-			dashed(c, { xf, lo.y + 0.3f }, { xf, hi.y - 0.3f }, rgba(col::success, 0.9f), 2.0f);
-			label_at(c, { xf, hi.y - 0.3f }, 8.0f, 16.0f, tex_words("in focus"), rgba(col::success, 1.0f), 1.0f, 0.85f);
+			// Up to the image over the corner (below) where it passes behind it, and
+			// then with no name, which the image would hide some of: the focus
+			// slider, in the same green, says it.
+			const bool covered = c.screen({ xf, 0.0f }).x + 8.0f * s < c.p0.x + 2.0f * 16.0f * s + kImageW * s;
+			const float named = covered ? 1.0f - objects : 1.0f;
+			const float top = covered && objects > 0.5f ? c.world(ImVec2(c.p0.x, c.p0.y + (16.0f + kImageH) * s + 2.9f * fs)).y : hi.y - 0.3f;
+			dashed(c, { xf, lo.y + 0.3f }, { xf, top }, rgba(col::success, 0.9f), 2.0f);
+			if (named > 0.0f) label_at(c, { xf, hi.y - 0.3f }, 8.0f, 16.0f, tex_words("in focus"), rgba(col::success, named), named, 0.85f);
 		}
 		// A pixel's rays: from all over the lens, through the one point in focus.
 		if (rays > 0.0f) {
@@ -1277,7 +1284,7 @@ namespace editor {
 				}
 			}
 			// On the image: each ball, sharp or blurred by its spread.
-			const float w = 300.0f * s, h = 96.0f * s;
+			const float w = kImageW * s, h = kImageH * s;
 			const ImVec2 b0(c.p0.x + 16.0f * s, c.p0.y + 16.0f * s + fs * 1.3f);
 			c.dl->AddRectFilled(ImVec2(b0.x - 8.0f * s, b0.y - fs * 1.4f), ImVec2(b0.x + w + 8.0f * s, b0.y + h + fs * 1.6f), rgba(col::chrome, 0.92f * objects), 6.0f * s);
 			c.dl->AddRectFilled(b0, ImVec2(b0.x + w, b0.y + h), ImGui::GetColorU32(col::field), 4.0f * s);

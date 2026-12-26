@@ -59,6 +59,10 @@ uniform vec3  sky_fill_up;
 // The tone curve's exposure, the path tracer's.
 uniform float exposure;
 
+// A light of the view's own, at the viewer's eye (render_world's view_light): 0
+// but in the editor's Trail View.
+uniform float view_light;
+
 // The GGX lobe's albedo table (raytracing::create_specular_albedo_texture).
 uniform sampler2D specular_albedo_lut;
 
@@ -295,5 +299,11 @@ void main() {
     color += s.diffuse * (sky_irradiance(N) + sky_fill + sky_fill_up * N.y)
            + s.spec_albedo * sky_irradiance(reflect(-V, N));
 
-    finalColor = vec4(tone_curve(color * exposure), 1.0);
+    // ── The view's own light ────────────────────────────────
+    // Where it outshines the scene's: a room with no light the rasterizer has
+    // (what glows lights nothing here) shows its shapes, and a lit scene stays
+    // as it is.
+    vec3 own = (s.diffuse + s.spec_albedo) * view_light * max(dot(N, V), 0.0);
+
+    finalColor = vec4(tone_curve(max(color * exposure, own)), 1.0);
 }

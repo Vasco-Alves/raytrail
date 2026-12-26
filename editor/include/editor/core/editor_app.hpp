@@ -369,6 +369,7 @@ namespace editor {
 		bool m_FlyingTrailView = false;
 		Vector2 m_FlyCursor{};
 		const char* m_FocusWindow = nullptr; // a window to focus in the next UI frame
+		const char* m_FocusAfter = nullptr;  // and one to focus in the frame after it
 		// The right button held over a view flies its camera: the mouse is the
 		// camera's until it is let go (see begin_fly).
 		void begin_fly(bool trail_view);

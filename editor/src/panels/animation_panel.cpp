@@ -393,13 +393,15 @@ namespace editor {
 		if (ui::button(tr("Fit"), ui::Kind::Ghost)) m_Zoom = 1.0f;
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Reset timeline zoom (Ctrl+scroll over the timeline zooms)"));
 
-		// Render button, right-aligned.
-		bool can_render = anim.is_renderable() && in_render_mode;
-		float render_w = 190.0f;
-		ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 10.0f,
-			ImGui::GetWindowContentRegionMax().x - render_w));
+		// Render button, right-aligned: as wide as its words, in any language and at
+		// any UI scale, and after the ones before it where there's no room for all.
+		const bool can_render = anim.is_renderable() && in_render_mode;
+		const char* render_label = tr(ICON_FA_FILM, "Render Animation...");
+		const float render_w = ImGui::CalcTextSize(render_label).x + ImGui::GetStyle().FramePadding.x * 4.0f;
+		ImGui::SameLine();
+		ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - render_w));
 		if (!can_render) ImGui::BeginDisabled();
-		if (ui::button(tr(ICON_FA_FILM, "Render Animation..."), ui::Kind::Primary, ImVec2(render_w, 0))) {
+		if (ui::button(render_label, ui::Kind::Primary, ImVec2(render_w, 0))) {
 			m_Previewing = false;
 			request_render();
 		}

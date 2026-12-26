@@ -334,7 +334,11 @@ namespace editor {
 		std::vector<Dot> dots;
 		std::vector<Marker> markers; // the vertices the path has reached
 		std::vector<Label> labels;
-		std::vector<Vector3> vertices; // where the path lands, however much of it shows: what a view frames
+		// What a view frames: where the path lands, however much of it shows,
+		// and the spots its first vertex's shadow rays aim at, on the lights that
+		// are somewhere (not a directional one or the sky).
+		std::vector<Vector3> vertices;
+		std::vector<Vector3> lights;
 		bool pixel = false;          // a pixel is picked, at `uv` of the image (0..1)
 		Vector2 uv{};
 		uint32_t pick = 0;           // changes with every new pixel or point picked
@@ -499,6 +503,10 @@ namespace editor {
 
 		for (const PathVertex& v : rec.vertices)
 			if (v.hit != PathVertex::Hit::Sky) o.vertices.push_back(v.position);
+		if (!rec.vertices.empty())
+			for (const ShadowSample& sh : rec.vertices.front().shadows)
+				if (sh.light == ShadowSample::Light::Point || sh.light == ShadowSample::Light::Emitter)
+					o.lights.push_back(Vector3Add(sh.origin, Vector3Scale(sh.direction, sh.length)));
 
 		// The ray of the step on screen while playing back: the one growing in,
 		// or, at a vertex's shadow rays, the ray that reached it.
@@ -713,29 +721,78 @@ namespace editor {
 		return o;
 	}
 
-	// The box the Trail View frames: the render camera's eye and the path's
-	// first vertex (the surface of the picked pixel, or the picked point), with
-	// the rest of the path where it stays within twice the eye's distance of
-	// that vertex. A bounce that lands far away (a grazing ray across a floor,
-	// an infinite plane to the tracer) would otherwise push the camera back
-	// until the scene is a dot; it is still drawn, past the edge of the frame.
-	// `vertices` as PathOverlay's; with none (a pixel of sky), a point a few
+	// A point the Trail View keeps in its frame, with the scene `around` it.
+	struct FramedPoint {
+		Vector3 p{};
+		float around = 0.0f;
+	};
+
+	// What the Trail View frames: the render camera's eye, first, and the path's
+	// first vertex (the surface of the picked pixel, or the picked point) with
+	// some of the scene around it; then the rest of the path and the lights that
+	// vertex looks for, where they stay within twice the eye's distance of it.
+	// A bounce that lands far away (a grazing ray across a floor, an infinite
+	// plane to the tracer) would otherwise push the camera back until the scene
+	// is a dot; it is still drawn, past the edge of the frame. `vertices` and
+	// `lights` as PathOverlay's; with no vertices (a pixel of sky), a point a few
 	// units along `forward` stands for them.
-	inline void framed_bounds(const Vector3& eye, const Vector3& forward, const std::vector<Vector3>& vertices,
-		Vector3& lo, Vector3& hi) {
-		lo = hi = eye;
-		const auto grow = [&](const Vector3& p) {
-			lo = Vector3Min(lo, p);
-			hi = Vector3Max(hi, p);
-		};
-		if (vertices.empty()) {
-			grow(Vector3Add(eye, Vector3Scale(forward, 5.0f)));
-			return;
-		}
+	inline std::vector<FramedPoint> framed_points(const Vector3& eye, const Vector3& forward, const std::vector<Vector3>& vertices,
+		const std::vector<Vector3>& lights) {
+		if (vertices.empty()) return { { eye }, { Vector3Add(eye, Vector3Scale(forward, 5.0f)) } };
 		const Vector3& first = vertices.front();
-		const float reach = 2.0f * Vector3Distance(eye, first);
-		for (const Vector3& v : vertices)
-			if (Vector3Distance(v, first) <= reach) grow(v);
+		const float away = Vector3Distance(eye, first);
+		std::vector<FramedPoint> points = { { eye }, { first, 0.15f * away } };
+		const auto add = [&](const Vector3& p) {
+			if (Vector3Distance(p, first) <= 2.0f * away) points.push_back({ p });
+		};
+		for (size_t i = 1; i < vertices.size(); ++i) add(vertices[i]);
+		for (const Vector3& p : lights) add(p);
+		return points;
+	}
+
+	// The Trail View's camera on `points`, from where `yaw` and `pitch` put it
+	// (as OrbitCamera's), in a view of `fov` degrees from top to bottom, `aspect`
+	// times as wide as it is high: near enough to see them well, and as much
+	// further back as it takes to have them all in view, which in a view
+	// narrower than it is high can be a lot.
+	inline OrbitCamera framing_orbit(const std::vector<FramedPoint>& points, float yaw, float pitch, float fov, float aspect) {
+		OrbitCamera o;
+		o.yaw = yaw;
+		o.pitch = pitch;
+		if (points.empty()) return o;
+		const Vector3 into = Vector3Normalize(Vector3Subtract(o.target, o.eye()));
+		const Vector3 across = Vector3Normalize(Vector3CrossProduct(into, { 0.0f, 1.0f, 0.0f }));
+		const Vector3 up = Vector3CrossProduct(across, into);
+
+		Vector3 lo = points.front().p, hi = lo;
+		for (const FramedPoint& f : points) {
+			lo = Vector3Min(lo, f.p);
+			hi = Vector3Max(hi, f.p);
+		}
+		const float middle = 0.5f * Vector3DotProduct(Vector3Add(lo, hi), into); // how deep the target is
+		const float radius = std::max(0.5f, 0.5f * Vector3Distance(lo, hi));
+		const float half = fov * 0.5f * DEG2RAD;
+
+		// Along one of the view's axes, how deep the camera can stand (`into`
+		// grows away from it) for every point to show at most `t` times its
+		// depth to either side of the centre, and where along the axis that is.
+		const auto fit = [&](const Vector3& axis, float t, float& centre) {
+			float low = std::numeric_limits<float>::max(), high = -low;
+			for (const FramedPoint& f : points) {
+				const float at = Vector3DotProduct(f.p, axis), spread = t * Vector3DotProduct(f.p, into);
+				const float around = f.around * std::sqrt(1.0f + t * t);
+				low = std::min(low, at - around + spread);
+				high = std::max(high, at + around - spread);
+			}
+			centre = 0.5f * (low + high);
+			return (low - high) / (2.0f * t);
+		};
+		// Short of the edges, and of the toolbar and the help along two of them.
+		float x = 0.0f, y = 0.0f;
+		const float depth = std::min(fit(across, 0.92f * std::tan(half) * aspect, x), fit(up, 0.82f * std::tan(half), y));
+		o.target = Vector3Add(Vector3Add(Vector3Scale(across, x), Vector3Scale(up, y)), Vector3Scale(into, middle));
+		o.distance = std::max(middle - depth, 0.9f * radius / std::sin(half));
+		return o;
 	}
 
 } // namespace editor

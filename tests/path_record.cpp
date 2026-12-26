@@ -533,6 +533,12 @@ int main() {
 			check(first.lines.size() == 1 && near(first.lines[0].a, r.vertices[0].ray_origin) && first.markers.size() == 1
 				&& first.markers[0].hot, "its first step: the camera ray alone, and its vertex in bold");
 			check(first.vertices.size() == surfaces, "a view knows where the whole path lands, whatever the playback shows");
+			size_t placed = 0;
+			for (const ShadowSample& sh : r.vertices[0].shadows)
+				if (sh.light == ShadowSample::Light::Point || sh.light == ShadowSample::Light::Emitter) ++placed;
+			bool at_lamp = false;
+			for (const Vector3& p : first.lights) at_lamp = at_lamp || Vector3Distance(p, { 2.0f, 4.0f, 2.0f }) < 0.6f;
+			check(first.lights.size() == placed && at_lamp, "and where the lights its first vertex looks for are");
 
 			// Halfway through the bounce to the second vertex: half of that ray.
 			int bounce = 0;
@@ -820,15 +826,48 @@ int main() {
 			"looking down further than an orbit goes keeps to its pitch, the eye where it was");
 
 		// What it frames: the render camera's eye and the path near the picked
-		// surface; a bounce that lands far off stays out of the frame.
-		Vector3 lo, hi;
+		// surface, with some of the scene around that, and the lights near it; a
+		// bounce that lands far off, or a light there, stays out of the frame.
 		const Vector3 framing_eye = { 0.0f, 2.0f, 6.0f };
-		editor::framed_bounds(framing_eye, { 0.0f, 0.0f, -1.0f },
-			{ { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.5f, -1.0f }, { 2.0f, 0.0f, -60.0f } }, lo, hi);
-		check(near(lo, { 0.0f, 0.0f, -1.0f }) && near(hi, { 1.0f, 2.0f, 6.0f }),
+		const std::vector<editor::FramedPoint> framed = editor::framed_points(framing_eye, { 0.0f, 0.0f, -1.0f },
+			{ { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.5f, -1.0f }, { 2.0f, 0.0f, -60.0f } }, { { -2.0f, 4.0f, -1.0f }, { 0.0f, 80.0f, 0.0f } });
+		check(framed.size() == 4 && near(framed[0].p, framing_eye) && near(framed[1].p, {}) && near(framed[2].p, { 1.0f, 0.5f, -1.0f }),
 			"the Trail View frames the eye and the path near the picked surface, not a bounce far off");
-		editor::framed_bounds(framing_eye, { 0.0f, 0.0f, -1.0f }, {}, lo, hi);
-		check(near(lo, { 0.0f, 2.0f, 1.0f }) && near(hi, framing_eye), "and for a pixel of sky, the eye and a few units ahead");
+		check(framed.size() == 4 && near(framed[3].p, { -2.0f, 4.0f, -1.0f }), "and the lights near that surface, not one far off");
+		check(framed.size() == 4 && framed[0].around == 0.0f && framed[1].around > 0.5f && framed[2].around == 0.0f,
+			"with some of the scene around it");
+		const std::vector<editor::FramedPoint> ahead = editor::framed_points(framing_eye, { 0.0f, 0.0f, -1.0f }, {}, {});
+		check(ahead.size() == 2 && near(ahead[0].p, framing_eye) && near(ahead[1].p, { 0.0f, 2.0f, 1.0f }),
+			"and for a pixel of sky, the eye and a few units ahead");
+
+		// And from where: whatever the view's shape, they all show inside it.
+		float widest = 0.0f, last_distance = 0.0f;
+		for (const float aspect : { 3.0f, 1.6f, 1.0f, 0.7f, 0.4f }) {
+			const editor::OrbitCamera o = editor::framing_orbit(framed, 1.2f, 0.5f, 45.0f, aspect);
+			TransformComponent from_t;
+			CameraComponent from_c;
+			from_t.position = o.eye();
+			from_c.target = { o.target.x, o.target.y, o.target.z };
+			from_c.fov = 45.0f;
+			const Vector2 size = { 1000.0f * aspect, 1000.0f };
+			const editor::PathProjector seen(from_c, from_t, { 0.0f, 0.0f }, size);
+			const Vector3 into = Vector3Normalize(Vector3Subtract(o.target, o.eye()));
+			const Vector3 across = Vector3Normalize(Vector3CrossProduct(into, { 0.0f, 1.0f, 0.0f }));
+			const Vector3 up = Vector3CrossProduct(across, into);
+			bool inside = true;
+			for (const editor::FramedPoint& p : framed) {
+				for (const Vector3& side : { across, up, Vector3Negate(across), Vector3Negate(up) }) {
+					const Vector3 edge = Vector3Add(p.p, Vector3Scale(side, p.around));
+					const Vector2 at = seen.screen(edge);
+					inside = inside && seen.depth(edge) > 0.0f && at.x > 0.0f && at.x < size.x && at.y > 0.0f && at.y < size.y;
+				}
+			}
+			check(inside, "what the Trail View frames is inside a view of any shape");
+			if (widest == 0.0f) widest = o.distance;
+			check(o.distance >= last_distance, "a narrower view stands no nearer");
+			last_distance = o.distance;
+		}
+		check(last_distance > 1.5f * widest, "and a narrow one, further back");
 	}
 
 	// What samples say about their mean (Monte Carlo).

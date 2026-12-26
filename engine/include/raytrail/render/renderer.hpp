@@ -53,8 +53,13 @@ namespace raytrail::render {
 	// same `exposure` as draw_sky, the path tracer's: the world then has the
 	// brightness and the colours of a traced image, but for what takes
 	// following rays (light between objects, mirrors, glass).
+	// `view_light` is a light of the view's own, at the viewer's eye, for a view
+	// that must show the scene's shapes however little light the scene has (the
+	// editor's Trail View): what a white surface facing it sends the tone curve,
+	// whatever the exposure. It shows where it outshines the scene's light, and
+	// leaves the rest as it is; 0 is none.
 	void render_world(const raytrail::components::TransformComponent* override_transform, const raytrail::components::CameraComponent* override_cam,
-		float exposure);
+		float exposure, float view_light = 0.0f);
 
 	// Makes the bound target opaque over `width` x `height`: what is blended into it
 	// (glass, see-through lines) leaves its alpha below 1, which would show through

@@ -85,8 +85,8 @@ namespace editor::ui {
 			std::string text;   // Text: UTF-8
 			Face face;          // Text
 			float gap = 0.0f;   // Text: space each side, in ems (an operator); Space: its width, in ems
-			float after = 0.0f; // Text: space after it, in ems (a comma)
-			float before = 0.0f; // Text: space before it, in ems (an operator's name, such as sin, after a symbol)
+			float after = 0.0f; // Text and Scripts: space after it, in ems (a comma)
+			float before = 0.0f; // Text and Scripts: space before it, in ems (an operator's name, such as sin, after a symbol)
 			bool twice = false; // Bars: a double bar (a norm)
 			int cols = 0;       // Matrix: its columns (its kids are its cells, row by row; its text, "pmatrix" or "bmatrix")
 			std::vector<std::unique_ptr<Node>> kids; // Row: items; Frac: num, den; Sqrt: body; Scripts: base, sup, sub (null when absent)
@@ -174,6 +174,9 @@ namespace editor::ui {
 						s->kids.resize(3);
 						s->kids[0] = r.kids.empty() ? make(Node::Kind::Row) : std::move(r.kids.back());
 						if (!r.kids.empty()) r.kids.pop_back();
+						// The spaces round an operator's name go round its scripts too: log_2 N.
+						std::swap(s->before, s->kids[0]->before);
+						std::swap(s->after, s->kids[0]->after);
 						r.kids.push_back(std::move(s));
 					}
 					r.kids.back()->kids[sup ? 1 : 2] = std::move(script);
@@ -361,7 +364,7 @@ namespace editor::ui {
 			if (n.kind == Node::Kind::Row) {
 				for (size_t i = 0; i < n.kids.size(); ++i) {
 					Node& k = *n.kids[i];
-					if (k.kind != Node::Kind::Text) continue;
+					if (k.kind != Node::Kind::Text && k.kind != Node::Kind::Scripts) continue;
 					const bool after_nothing = i == 0 ||
 						(n.kids[i - 1]->kind == Node::Kind::Text && (n.kids[i - 1]->gap > 0.0f || n.kids[i - 1]->text == "(" ||
 						n.kids[i - 1]->text == ","));
@@ -469,11 +472,13 @@ namespace editor::ui {
 				if (n.kids[2]) {
 					Node& sub = *n.kids[2];
 					measure(sub, s, base);
-					n.sub_shift = std::max(size * 0.2f, base_node.box.descent + sub.box.ascent * 0.2f);
+					// Beside letters, as low as a letter's tail reaches: any lower, and a comma
+					// after it looks like an apostrophe. Beside something taller, at its foot.
+					n.sub_shift = std::max(size * 0.2f, base_node.box.descent - size * 0.02f);
 					b.descent = std::max(b.descent, n.sub_shift + sub.box.descent);
 					scripts_w = std::max(scripts_w, sub.box.width);
 				}
-				b.width = base_node.box.width + scripts_w + size * 0.05f;
+				b.width = (n.before + n.after) * size + base_node.box.width + scripts_w + size * 0.08f;
 				break;
 			}
 			}
@@ -567,6 +572,7 @@ namespace editor::ui {
 			}
 			case Node::Kind::Scripts: {
 				const Node& base_node = *n.kids[0];
+				x += n.before * size;
 				draw(base_node, dl, x, baseline, col);
 				const float sx = x + base_node.box.width + size * 0.03f;
 				if (n.kids[1]) draw(*n.kids[1], dl, sx, baseline - n.sup_shift, col);

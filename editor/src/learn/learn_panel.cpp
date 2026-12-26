@@ -27,8 +27,9 @@ namespace editor {
 		}
 
 		// A lesson's mark on the map: a ring that fills as its steps are reached, and
-		// a tick once it is finished.
-		void progress_mark(ImDrawList* dl, ImVec2 centre, float r, float fraction, bool done) {
+		// a tick once it is finished. `lit`: on a row under the mouse, whose highlight
+		// would hide the ring's own colour.
+		void progress_mark(ImDrawList* dl, ImVec2 centre, float r, float fraction, bool done, bool lit) {
 			const float s = ui::ui_scale();
 			if (done) {
 				dl->AddCircleFilled(centre, r, ImGui::GetColorU32(col::success), 32);
@@ -38,7 +39,7 @@ namespace editor {
 				ImGui::PopFont();
 				return;
 			}
-			dl->AddCircle(centre, r, ImGui::GetColorU32(col::border), 32, 2.0f * s);
+			dl->AddCircle(centre, r, ImGui::GetColorU32(lit ? col::text_faint : col::border), 32, 2.0f * s);
 			if (fraction > 0.0f) {
 				constexpr float kPi = 3.14159265358979f;
 				const float a0 = -kPi * 0.5f; // from the top, clockwise
@@ -314,11 +315,11 @@ namespace editor {
 				const ImVec2 p0 = ImGui::GetCursorScreenPos();
 				if (ImGui::Selectable("##Lesson", false, ImGuiSelectableFlags_None, ImVec2(w, row_h)) && on_start)
 					on_start(i, at);
-				if (ImGui::IsItemHovered())
-					tooltip(finished ? tr("Take it again") : started ? tr("Go on where you left it") : tr("Start this lesson"));
+				const bool hovered = ImGui::IsItemHovered();
+				if (hovered) tooltip(finished ? tr("Take it again") : started ? tr("Go on where you left it") : tr("Start this lesson"));
 
 				progress_mark(dl, ImVec2(p0.x + 8.0f * s + mark_r, p0.y + pad + line * 0.5f), mark_r,
-					steps > 1 && started ? static_cast<float>(at) / static_cast<float>(steps - 1) : 0.0f, finished);
+					steps > 1 && started ? static_cast<float>(at) / static_cast<float>(steps - 1) : 0.0f, finished, hovered);
 				char title[256];
 				std::snprintf(title, sizeof(title), "%d.%d   %s", p + 1, k + 1, lesson.title.c_str());
 				dl->AddText(ImVec2(p0.x + text_x, p0.y + pad), ImGui::GetColorU32(col::text), title);
@@ -701,6 +702,7 @@ namespace editor {
 			const float row_h = pad + font->CalcTextSizeA(fs, FLT_MAX, wrap_w, title).y + pad;
 			ImGui::PushID(i);
 			const ImVec2 p0 = ImGui::GetCursorScreenPos();
+			bool hovered = false;
 			if (current) {
 				ImGui::Dummy(ImVec2(w, row_h));
 			} else {
@@ -709,12 +711,13 @@ namespace editor {
 					on_start(i, at);
 					return false;
 				}
-				if (ImGui::IsItemHovered()) tooltip(finished ? tr("Take it again") : started ? tr("Go on where you left it") : tr("Start this lesson"));
+				hovered = ImGui::IsItemHovered();
+				if (hovered) tooltip(finished ? tr("Take it again") : started ? tr("Go on where you left it") : tr("Start this lesson"));
 			}
 			const int reached_step = current ? m_Step : at;
 			const float fraction = steps > 1 && (current || started) ? static_cast<float>(reached_step) / static_cast<float>(steps - 1) : 0.0f;
 			const ImVec2 mark(p0.x + mark_x, p0.y + pad + line * 0.5f);
-			progress_mark(dl, mark, mark_r, fraction, finished);
+			progress_mark(dl, mark, mark_r, fraction, finished, hovered);
 			dl->AddText(font, fs, ImVec2(p0.x + text_x, p0.y + pad), ImGui::GetColorU32(current ? col::text : col::text_dim), title,
 				nullptr, wrap_w);
 			ImGui::PopID();

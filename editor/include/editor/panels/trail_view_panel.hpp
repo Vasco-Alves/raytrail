@@ -89,12 +89,14 @@ namespace editor {
 		// picks no longer frame it (until Frame).
 		void take_camera();
 		void observer(raytrail::components::CameraComponent& camera, raytrail::components::TransformComponent& transform) const;
-		// Aims the camera at what the inspector shows and the render camera, from their side.
+		// Aims the camera at what the inspector shows and the render camera, from
+		// their side, for a view `aspect` times as wide as it is high.
 		void frame(const PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
-			const raytrail::components::TransformComponent& cam_transform);
-		// Frames a new pick, and moves a following camera on by dt.
+			const raytrail::components::TransformComponent& cam_transform, float aspect);
+		// Frames a new pick, and what it shows again when the view's shape
+		// changes; and moves a following camera on by dt.
 		void update_camera(const PathInspectorPanel& inspector, const raytrail::components::CameraComponent& camera,
-			const raytrail::components::TransformComponent& cam_transform, float dt);
+			const raytrail::components::TransformComponent& cam_transform, float aspect, float dt);
 		// The view into `target` (w x h): the scene, the paths, the render camera,
 		// and for an export the overlay's 2D parts, which the window draws with ImGui.
 		void draw(RenderTexture2D& target, int w, int h, float line_scale, bool overlay_2d, const PathInspectorPanel& inspector,
@@ -109,13 +111,14 @@ namespace editor {
 		bool m_Hovered = false;      // the window, last frame
 		bool m_Focused = false;
 		OrbitCamera m_Orbit{};
-		// The view frames itself when it first shows and on every new pick,
-		// until the user moves its camera (or the animation drives it); Frame
-		// frames it again and hands it back to the picks.
+		// The view frames itself when it first shows, on every new pick and when
+		// its shape changes, until the user moves its camera (or the animation
+		// drives it); Frame frames it again and hands it back to the picks.
 		bool m_Framed = false;
 		bool m_FrameRequest = false;
 		bool m_UserMoved = false;
 		uint32_t m_FramedPick = 0;
+		float m_FramedAspect = 1.0f; // the shape it was framed for
 		bool m_Follow = false;       // the camera follows the ray a playback is on
 		bool m_OnKeys = true;        // the Trail View track's keys move it (when it has any)
 		bool m_XRay = true;          // the paths, faintly, through the scene

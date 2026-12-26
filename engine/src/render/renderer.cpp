@@ -52,6 +52,7 @@ namespace raytrail::render {
 
 	// The tone curve's exposure, and the BRDF's table (its specular lobe's albedo).
 	static int s_ExposureLoc = -1;
+	static int s_ViewLightLoc = -1;
 	static int s_SpecularLutLoc = -1;
 	static unsigned int s_SpecularLut = 0;
 
@@ -461,6 +462,7 @@ namespace raytrail::render {
 		s_SkyFillLoc = GetShaderLocation(s_LightingShader, "sky_fill");
 		s_SkyFillUpLoc = GetShaderLocation(s_LightingShader, "sky_fill_up");
 		s_ExposureLoc = GetShaderLocation(s_LightingShader, "exposure");
+		s_ViewLightLoc = GetShaderLocation(s_LightingShader, "view_light");
 		s_SpecularLutLoc = GetShaderLocation(s_LightingShader, "specular_albedo_lut");
 		s_SpecularLut = raytrail::raytracing::create_specular_albedo_texture();
 
@@ -728,7 +730,7 @@ namespace raytrail::render {
 	}
 
 	void render_world(const raytrail::components::TransformComponent* override_transform, const raytrail::components::CameraComponent* override_cam,
-		float exposure) {
+		float exposure, float view_light) {
 		auto& reg = raytrail::get_registry();
 
 		Camera3D rayCam = { 0 };
@@ -770,6 +772,7 @@ namespace raytrail::render {
 			Vector3 viewPos = rayCam.position;
 			SetShaderValue(s_LightingShader, s_ViewPosLoc, &viewPos, SHADER_UNIFORM_VEC3);
 			SetShaderValue(s_LightingShader, s_ExposureLoc, &exposure, SHADER_UNIFORM_FLOAT);
+			SetShaderValue(s_LightingShader, s_ViewLightLoc, &view_light, SHADER_UNIFORM_FLOAT);
 
 			// --- A. Point Lights ---
 			int active_lights = 0;

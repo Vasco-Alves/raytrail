@@ -259,8 +259,11 @@ namespace editor {
 				m_PathInspectorPanel.clear();
 			} else {
 				m_PanelsLearn.path_inspector = true;
-				// In front of the tabs docked with it: the step talks about what it shows.
+				// In front of the tabs docked with it: the step talks about what it
+				// shows. Then back to the lesson, which this window and the Trail View,
+				// if it opens now, would take the keyboard from: its arrow keys change step.
 				m_FocusWindow = "Path Inspector";
+				m_FocusAfter = "Learn";
 				if (s.inspect->kind == Kind::Pixel) m_PathInspectorPanel.inspect_world(s.inspect->at);
 				else m_PathInspectorPanel.inspect_world_point(s.inspect->at);
 				m_PathInspectorPanel.request_steps(s.path_steps.value_or(0));

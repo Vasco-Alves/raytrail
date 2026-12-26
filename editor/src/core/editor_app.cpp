@@ -543,7 +543,8 @@ namespace editor {
 		// (ImGui doesn't see the right button that began it: see begin_fly).
 		if (m_FocusWindow) {
 			ImGui::SetWindowFocus(m_FocusWindow);
-			m_FocusWindow = nullptr;
+			m_FocusWindow = m_FocusAfter;
+			m_FocusAfter = nullptr;
 		}
 
 		// ==========================================
@@ -1492,6 +1493,7 @@ namespace editor {
 		m_FlyingTrailView = trail_view;
 		m_FlyCursor = GetMousePosition();
 		m_FocusWindow = trail_view ? "###Trail View" : "###Scene View";
+		m_FocusAfter = nullptr;
 		raytrail::input::lock_cursor();
 		ImGui::GetIO().ConfigFlags |= kFlyingImGuiFlags;
 	}
@@ -2482,9 +2484,10 @@ namespace editor {
 					"it sees. Bounce 1 is what the first bounce ray brings back from where it lands, and so on up "
 					"to Max Bounces: the image is all of them added up. Up to a bounce, the image builds up as "
 					"each one is added; a bounce alone shows what it adds: reflections, light in the shadows, "
-					"colour bleeding off the walls. Only bounce rays find the sky, so its light on the surfaces "
-					"comes with bounce 1. Each bounce adds less than the one before, as every surface absorbs part "
-					"of the light.") },
+					"colour bleeding off the walls. Only bounce rays find a gradient sky, so its light on the "
+					"surfaces comes with bounce 1. Shadow rays aim at an HDR sky too: the light its sun casts "
+					"comes with bounce 0, and most of the rest with bounce 1. Each bounce adds less than the one "
+					"before, as every surface absorbs part of the light.") },
 				{ N_("Noise"), N_("How uncertain each pixel still is, as the image accumulates: its standard error (how far "
 					"one sample strays, over the square root of the samples) over its mean. Bright pixels need more "
 					"samples, dark ones have converged; the error halves each time the samples quadruple. Glass, "
@@ -2695,12 +2698,15 @@ namespace editor {
 			}
 			// What to look for.
 			const char* about = tr("How the image is estimated, not what it shows: each way converges to the same image, with "
-				"another noise or speed. Compare splits the view to see a technique both ways at once.");
+				"another noise or speed (without next event estimation, some lights can be missing). Compare splits the view "
+				"to see a technique both ways at once.");
 			switch (m_Raytracer.compare) {
 			case Compare::Nee:
 				about = tr("Without next event estimation, the point and directional lights light nothing: no ray can hit them. "
 					"The emitters and the sky still light the scene, but only when a bounce happens to find them: the same "
-					"light, far noisier.");
+					"light, far noisier. An HDR sky's sun is found so rarely, and so bright, that the Firefly Clamp (Camera & "
+					"Lens) cuts most of its light as noise: the image comes out darker. With the clamp at 0 the light is the "
+					"same, in bright specks.");
 				break;
 			case Compare::Cosine:
 				about = tr("Uniform bounces send as many rays to grazing angles, where a surface takes little light, as toward "
