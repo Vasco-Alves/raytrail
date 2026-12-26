@@ -55,6 +55,10 @@ add_subdirectory(vendor/raylib)
 # an HDR map (scene/environment.hpp). stb_image, already built into raylib for PNG,
 # reads them as floats.
 target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_HDR=1)
+# GCC 15's jump threading (on from -O2) breaks stb_image's reading of an .hdr that isn't
+# compressed: the rows after the first come out wrong. (tests/path_record.cpp reads one.)
+set_source_files_properties(vendor/raylib/src/rtextures.c TARGET_DIRECTORY raylib
+    PROPERTIES COMPILE_OPTIONS "$<$<C_COMPILER_ID:GNU>:-fno-thread-jumps>")
 
 # nlohmann_json
 set(JSON_BuildTests OFF CACHE INTERNAL "")
