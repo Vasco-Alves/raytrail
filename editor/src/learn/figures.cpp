@@ -36,6 +36,8 @@ namespace editor {
 		constexpr float kDistanceStart = 2.0f, kTurnStart = 0.0f, kAlbedoStart = 0.5f;
 		// And Less noise's.
 		constexpr float kSamplesLogStart = 6.0f, kShapeStart = 0.0f, kLobeStart = 0.12f, kWeightStart = 1.0f;
+		// Speed's cut starts with half its shapes on each side: never the cheapest.
+		constexpr int kCutStart = 5;
 
 	} // namespace
 
@@ -146,7 +148,30 @@ namespace editor {
 		case Kind::InverseCdf: m_Handles.clear(); m_U = 0.75f; break;
 		case Kind::MisWeights: m_Handles.clear(); m_Aim = -0.45f; m_Lobe = kLobeStart; break; // across the light, away from the lobe
 		case Kind::Roulette: m_Handles.clear(); m_Weight = kWeightStart; break;
+		case Kind::Slabs:
+			m_Handles.clear();
+			m_Origin = { -4.7f, -0.3f };
+			m_Angle = 0.33f;
+			m_Aimed = false;
+			break;
+		case Kind::Box3d: // from a little to the right and above: three faces seen, one of each pair
+			m_Handles.clear();
+			m_Yaw = 0.62f;
+			m_Pitch = 0.42f;
+			break;
+		case Kind::Bvh: m_Handles.clear(); m_Aimed = false; break; // its ray is where the figure has it
+		case Kind::Growth: m_Handles.clear(); m_Aimed = false; m_Mark = 0; break;
+		case Kind::BoxChance: m_Handles = { { -5.0f, -1.0f }, { -2.5f, 1.0f } }; m_Thrown = 0.0f; break; // the small box's corners
+		case Kind::Cut: m_Handles.clear(); m_Aimed = false; m_Mark = kCutStart; break;
+		case Kind::Copies: // the world's ray; and, for the exercise, the start and the tip of the model's
+			m_Handles = { { -2.0f, 1.5f }, { -1.0f, 1.5f } };
+			m_Origin = { -4.6f, -2.6f };
+			m_Angle = 0.62f;
+			m_Aimed = false;
+			break;
 		}
+		m_Play = 0.0f;
+		m_Marked = 0u;
 		m_Bounces.clear();
 		m_Counts.clear();
 		m_CountsMode = -1;
@@ -192,8 +217,14 @@ namespace editor {
 		m_Goal = f.goal;
 		m_Random = f.random;
 		m_Target = target;
+		begin_exercise();
+	}
+
+	void FigureView::begin_exercise() {
 		m_Exercise.done = false;
 		m_Touched = false;
+		m_Marked = 0u;
+		if (m_Goal == "cheapest") m_Mark = kCutStart;
 		if (m_Random) pick_target();
 	}
 
@@ -201,6 +232,7 @@ namespace editor {
 		if (pick_ray_target()) return;
 		if (pick_light_target()) return;
 		if (pick_noise_target()) return;
+		if (pick_speed_target()) return;
 		const auto rnd = [&](int lo, int hi) { return static_cast<float>(std::uniform_int_distribution<int>(lo, hi)(m_Rng)); };
 		const auto h = [&](size_t i) { return i < m_Handles.size() ? m_Handles[i] : ImVec2(0.0f, 0.0f); };
 		// What the F's figure lets the reader change.
@@ -279,10 +311,7 @@ namespace editor {
 	}
 
 	void FigureView::another() {
-		if (!m_Random) return;
-		pick_target();
-		m_Exercise.done = false;
-		m_Touched = false;
+		if (m_Random) begin_exercise();
 	}
 
 	std::string FigureView::task_words(const std::string& task) const {
@@ -413,6 +442,7 @@ namespace editor {
 		set_goal(f);
 		m_Exercise.active = !f.goal.empty();
 		m_Exercise.random = f.random;
+		m_Exercise.clicks = f.goal == "walk";
 		m_Exercise.solved = false;
 
 		// How much of the plane the figure shows, each side of its centre.
@@ -438,6 +468,11 @@ namespace editor {
 		if (f.kind == Kind::InverseCdf) half = { 7.0f, 3.0f };
 		if (f.kind == Kind::MisWeights) half = { 6.6f, 2.7f };
 		if (f.kind == Kind::Roulette) half = { 7.0f, 3.0f };
+		if (f.kind == Kind::Slabs || f.kind == Kind::Box3d || f.kind == Kind::Copies) half = { 7.0f, 3.6f };
+		if (f.kind == Kind::Bvh) half = { 7.0f, 3.9f };
+		if (f.kind == Kind::Growth) half = { 7.0f, 3.5f };
+		if (f.kind == Kind::BoxChance) half = { 7.0f, 3.0f };
+		if (f.kind == Kind::Cut) half = { 7.0f, 3.9f };
 
 		FigureCanvas c;
 		c.s = ui::ui_scale();
@@ -498,6 +533,13 @@ namespace editor {
 		case Kind::InverseCdf: draw_inverse_cdf(c, f); break;
 		case Kind::MisWeights: draw_mis_weights(c, f); break;
 		case Kind::Roulette: draw_roulette(c, f); break;
+		case Kind::Slabs: draw_slabs(c, f); break;
+		case Kind::Box3d: draw_box_3d(c, f); break;
+		case Kind::Bvh: draw_bvh(c, f); break;
+		case Kind::Growth: draw_growth(c, f); break;
+		case Kind::BoxChance: draw_box_chance(c, f); break;
+		case Kind::Cut: draw_cut(c, f); break;
+		case Kind::Copies: draw_copies(c, f); break;
 		}
 		// The sliders, over the figure.
 		for (const auto& over : m_Overlay) over();

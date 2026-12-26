@@ -37,8 +37,6 @@ namespace editor {
 			return "\\begin{bmatrix} " + num(a) + " & " + num(b) + " \\\\ " + num(cc) + " & " + num(d) + " \\end{bmatrix}";
 		}
 
-		float rounded(float v) { return std::round(v * 100.0f) / 100.0f; }
-
 		// Two angles the same, in degrees, whichever turn they are on.
 		bool same_angle(float a, float b) { return std::abs(std::fmod(a - b + 540.0f, 360.0f) - 180.0f) < 0.5f; }
 

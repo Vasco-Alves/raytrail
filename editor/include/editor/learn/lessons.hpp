@@ -185,6 +185,26 @@
 //                  paths played out, what they bring back with and without the roulette;
 //                  "weight": the bet, going on with a chance q carrying w times the light,
 //                  as an area, q wide and w tall, and its average; w on a slider.
+//   "slabs":       a box and a ray aimed at it, and under them the times t it is between
+//                  the box's sides (it sweeps by itself until dragged). "shape": a shape of
+//                  triangles in the box, and what is tested; "slab": between the left and
+//                  right sides alone; "slabs": that and between the lower and upper ones,
+//                  and the times in both at once.
+//   "box_3d":      3D, the same with a box in space, its three pairs of sides coloured as
+//                  the axes, and a ray that sweeps over it.
+//   "bvh":         twelve shapes and a ray dragged among them, each shape tested in turn.
+//                  "tree": boxes round them, in two and in two again, and the tree they
+//                  make, a level at a time; "walk": the ray's walk down it, move by move.
+//   "growth":      how many tests a ray takes as the shapes grow from 16 to 65536, one by
+//                  one and with the tree, as measured; a mark dragged along.
+//   "box_chance":  random rays across a box, and a smaller box in it, dragged by two
+//                  corners: how many cross that one too, and its border against the big one's.
+//   "cut":         a row of twelve shapes cut in two, the cut dragged along, and the boxes
+//                  of its two sides. "cost": what each cut costs, the share S_L / S of the
+//                  border times the shapes, for each side, against testing them all.
+//   "copies":      the world, with three copies of a model and a ray to drag among them,
+//                  and the model's own space, with its one tree and the ray as each copy
+//                  whose box it crosses sees it.
 //
 // A figure can set an exercise, its "goal", that it checks as the reader drags; the
 // step's "task" says what to do, in words. A goal's target is given, or "random":
@@ -244,6 +264,16 @@
 //                  ({k}; random: 0.25, 0.5 or 0.75)
 //   "roulette":    { "fair": q }: a path goes on with the chance q: set w so that, on
 //                  average, it carries the light it had ({k}; random: one of a few)
+//   "slabs":       { "through": k }: aim the ray so that it is in the box for k units ({k};
+//                  random: 1 to 3, by halves)
+//   "bvh":         { "walk": k }: for the k-th of twelve rays, click the leaves whose shapes
+//                  get tested
+//   "box_chance":  { "chance": k }: size the small box so that k of the rays that cross the
+//                  big one cross it too ({k}; random: 0.3 to 0.7)
+//   "cut":         { "cheapest": k }: cut the k-th of many rows where it costs least; a
+//                  cut's cost is told as it is let go
+//   "copies":      { "take": k }: one copy, placed by a turn, a scale and a move, and a ray,
+//                  the k-th of nine such: drag the ray to where the model sees it
 //
 // A step's setup holds only what it changes. Entering a step sets the lab up as
 // the lesson starts it (lesson_defaults) and then applies the setup of every step
@@ -364,7 +394,8 @@ namespace editor::lessons {
 			Space, Cross, Matrix, Transform, Frames, Projection,
 			Normal, Closest, PixelSamples, Scatter, Gamma, Reflect, Refract, Camera, Lens,
 			Shadow, Lambert, Falloff, SkyMap, Bounce, Tint, Series, Hemisphere,
-			MonteCarlo, Estimator, InverseCdf, MisWeights, Roulette };
+			MonteCarlo, Estimator, InverseCdf, MisWeights, Roulette,
+			Slabs, Box3d, Bvh, Growth, BoxChance, Cut, Copies };
 		Kind kind = Kind::Point;
 		std::vector<std::string> show;
 		std::string goal;          // the exercise ("place", "perpendicular", ...); "" for none

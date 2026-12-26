@@ -13,8 +13,8 @@
 // spaces them; a^{b} a_{b} \frac{a}{b} \sqrt{x} \mathbf{x} (bold, upright: a
 // vector) \text{words} \cdot \pm \times \leq \geq \neq \approx \to \infty \int \sum
 // \lVert x \rVert (a norm) \, \; \quad (spaces), \sin \cos \tan \log \exp \arccos \arcsin
-// (upright), matrices (\begin{bmatrix} a & b \\ c & d \end{bmatrix}, in square
-// brackets; pmatrix, in round ones), and the Greek letters (\alpha ... \omega,
+// \max \min (upright), matrices (\begin{bmatrix} a & b \\ c & d \end{bmatrix}, in
+// square brackets; pmatrix, in round ones), and the Greek letters (\alpha ... \omega,
 // \Delta ...). A formula on a line of its own too wide for it is set smaller.
 
 #include <imgui.h>

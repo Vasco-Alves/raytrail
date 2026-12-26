@@ -322,7 +322,8 @@ namespace editor::ui {
 					braced();
 					return nullptr;
 				}
-				if (name == "sin" || name == "cos" || name == "tan" || name == "log" || name == "exp" || name == "arccos" || name == "arcsin") {
+				if (name == "sin" || name == "cos" || name == "tan" || name == "log" || name == "exp" || name == "arccos" || name == "arcsin" ||
+					name == "max" || name == "min") {
 					NodePtr fn = text_node(name, {});
 					fn->before = 0.17f; // kept only after a symbol (see unary_signs)
 					fn->after = 0.17f;
@@ -792,11 +793,16 @@ namespace editor::ui {
 				++line.first; // nothing starts with a space
 				continue;
 			}
-			// A piece with no space before it (a comma after a formula) stays
-			// with what it follows.
+			// Pieces with no space between them (a bracket and the italics it opens on, a
+			// formula and its comma) are one word: it goes on the line whole, or on the next.
 			const bool has_content = line.last > line.first;
 			const bool glued = i > 0 && pieces[i - 1].kind != Piece::Kind::Space;
-			if (p.kind != Piece::Kind::Space && has_content && !glued && line.width + p.width > width) close_line(i);
+			if (p.kind != Piece::Kind::Space && has_content && !glued) {
+				float word = 0.0f;
+				for (size_t k = i; k < pieces.size() && pieces[k].kind != Piece::Kind::Space && pieces[k].kind != Piece::Kind::Display; ++k)
+					word += pieces[k].width;
+				if (line.width + word > width) close_line(i);
+			}
 			line.width += p.width;
 			line.ascent = std::max(line.ascent, p.ascent);
 			line.descent = std::max(line.descent, p.descent);

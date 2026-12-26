@@ -27,30 +27,6 @@ namespace editor {
 
 	namespace {
 
-		float degrees(float radians) { return radians * 180.0f / kPi; }
-		float radians(float degrees_) { return degrees_ * kPi / 180.0f; }
-		float rounded(float v, float step = 0.01f) { return std::round(v / step) * step; }
-		void words_at(const FigureCanvas& c, ImVec2 at, const std::string& text, ImU32 colour) { c.dl->AddText(at, colour, text.c_str()); }
-		void words_centred(const FigureCanvas& c, ImVec2 at, const std::string& text, ImU32 colour) {
-			const ImVec2 size = ImGui::CalcTextSize(text.c_str());
-			c.dl->AddText(ImVec2(at.x - size.x * 0.5f, at.y), colour, text.c_str());
-		}
-		void small_words(const FigureCanvas& c, ImVec2 at, const std::string& text, ImU32 colour, bool centred = false) {
-			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
-			if (centred) words_centred(c, at, text, colour);
-			else words_at(c, at, text, colour);
-			ImGui::PopFont();
-		}
-		// Words that end at `end`, half a line above it and half below: kept inside the
-		// figure's left edge.
-		void small_words_to(const FigureCanvas& c, ImVec2 end, const std::string& text, ImU32 colour) {
-			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
-			const ImVec2 size = ImGui::CalcTextSize(text.c_str());
-			words_at(c, ImVec2(std::max(end.x - size.x, c.p0.x + 8.0f * c.s), end.y - size.y * 0.5f), text, colour);
-			ImGui::PopFont();
-		}
-
-		float mix(float a, float b, float t) { return a + (b - a) * t; }
 		void curve_line(const FigureCanvas& c, const std::vector<ImVec2>& curve, ImU32 colour, float thickness) {
 			c.dl->AddPolyline(curve.data(), static_cast<int>(curve.size()), colour, thickness * c.s);
 		}
@@ -72,8 +48,6 @@ namespace editor {
 			for (const ImVec2 p : curve) floor.push_back(ImVec2(p.x, base));
 			fill_between(c, curve, floor, colour);
 		}
-
-		constexpr ImVec4 kLight{ 1.0f, 0.84f, 0.35f, 1.0f };
 
 		// A number from 0 to 1, the same every time for the same two.
 		float hash01(uint32_t a, uint32_t b) {

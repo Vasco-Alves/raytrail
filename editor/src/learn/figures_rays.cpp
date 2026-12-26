@@ -27,20 +27,11 @@ namespace editor {
 		// As Raytrail's path tracer: a hit nearer than this doesn't count.
 		constexpr float kTMin = 0.001f;
 
-		ImVec2 unit(float angle) { return { std::cos(angle), std::sin(angle) }; }
-		ImVec2 normalized(ImVec2 v) {
-			const float l = length(v);
-			return l > 1e-6f ? mul(v, 1.0f / l) : v;
-		}
-		float degrees(float radians) { return radians * 180.0f / kPi; }
-		float rounded(float v, float step = 0.01f) { return std::round(v / step) * step; }
 		ImVec2 snap(ImVec2 p, float step) { return { std::round(p.x / step) * step, std::round(p.y / step) * step }; }
 		ImU32 grey(float g, float alpha = 1.0f) {
 			g = std::clamp(g, 0.0f, 1.0f);
 			return ImGui::GetColorU32(ImVec4(g, g, g, alpha));
 		}
-		// Words drawn on the figure, not in a formula.
-		void words_at(const FigureCanvas& c, ImVec2 at, const char* text, ImU32 colour) { c.dl->AddText(at, colour, text); }
 
 		// Where a ray from o along the unit vector d meets a circle: the nearer t at or
 		// past kTMin, if any, and both roots of the line.
@@ -247,11 +238,15 @@ namespace editor {
 	// THE RAY, AIMED
 	// ====================================================================
 
-	void FigureView::aim_ray(FigureCanvas& c, bool origin, float rest, float sweep) {
+	void FigureView::aim_ray(FigureCanvas& c, bool origin, float rest, float sweep, bool whole) {
 		const ImVec2 o_screen = c.screen(m_Origin), tip_screen = c.screen(add(m_Origin, unit(m_Angle)));
 		const float grab = 13.0f * c.s;
 		const bool over_origin = origin && c.hovered && length(sub(c.mouse, o_screen)) < grab;
-		const bool over_tip = c.hovered && !over_origin && length(sub(c.mouse, tip_screen)) < grab;
+		bool over_tip = c.hovered && !over_origin && length(sub(c.mouse, tip_screen)) < grab;
+		if (whole && c.hovered && !over_origin) {
+			const ImVec2 out = normalized(sub(tip_screen, o_screen)), to = sub(c.mouse, o_screen);
+			over_tip = over_tip || (dot(to, out) > 0.0f && std::abs(cross(to, out)) < 0.6f * grab);
+		}
 		m_RayHot = over_origin ? 0 : over_tip ? 1 : -1;
 		if (c.pressed && !c.taken && m_RayHot >= 0) {
 			m_Drag = m_RayHot;

@@ -382,6 +382,7 @@ namespace editor {
 		ImGui::PushFont(nullptr, ui::kFontSizeSmall);
 		const char* status = ex.solved ? tr("That's it.")
 			: ex.done ? tr("Solved before: it's checked again as you let go.")
+			: ex.clicks ? tr("Click in the figure: it checks with each click.")
 			: tr("Drag in the figure: it checks as you let go.");
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextColored(ex.solved ? col::success : col::text_dim, "%s", status);

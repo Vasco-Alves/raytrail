@@ -1,0 +1,93 @@
+{
+    "title": "Trees in trees",
+    "summary": "Ten dragons of a hundred thousand triangles, and only one in memory: a tree for the model, another for the scene, and a ray that goes from one down into the other.",
+    "scene": "scenes/dragons.json",
+    "steps": [
+        {
+            "title": "A million triangles",
+            "text": [
+                "A ball or a box is a single test. A detailed model isn't: it is made of triangles, and each of these dragons has a hundred thousand. The way out is the same as for a scene. Its triangles go in boxes, and the boxes in boxes: the model has a BVH of its own, and a ray finds the triangle it hits, among a hundred thousand, after some thirty tests.",
+                "But there are ten dragons here, a million triangles. Do they all have to be stored, and sorted into boxes? Look closer: they are one dragon, ten times over. Only its place, its turn, its size and its colour change."
+            ],
+            "try": [
+                "Hold the right mouse button over the view, fly round the dragons with W, A, S and D, and compare them: the scales on their backs are the very same."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.0, 3.7, 9.6 ], "target": [ 0.0, 0.75, 0.0 ], "fov": 40 }
+            }
+        },
+        {
+            "title": "One tree, many copies",
+            "text": [
+                "So Raytrail keeps the dragon once, with its tree, and ten **copies** of it that hold no triangles at all: only a matrix $M$, which says where the copy stands, and a material. In the figure the model is a fish of 13 triangles. On the left is the world, with three copies of it; on the right, the model's own space, with the one fish there is, the right way up in its boxes.",
+                "Those boxes only fit the fish there. So the copy stays as it is, and the ray moves. The inverse of the copy's matrix takes it into the model's space, as it took points in *Local and world*: $$\\mathbf{O}_{\\text{local}} = M^{-1}\\,\\mathbf{O}, \\quad \\mathbf{D}_{\\text{local}} = M^{-1}\\,\\mathbf{D}$$ There it goes down the one tree, and the $t$ of what it hits is the same as in the world. So hits on different copies can be compared, and the nearest kept."
+            ],
+            "try": [
+                "Drag the ray across two copies: on the right it becomes two rays, each as one copy sees it."
+            ],
+            "figure": { "kind": "copies" }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Undo $M = T\\,R\\,S$ from the outside in: take the move away, turn back, and divide by the scale. $\\mathbf{O}$ is a point, and goes through all three. $\\mathbf{D}$ is a direction, which moving doesn't change (*Translation*): it only turns back, and is divided by the scale.",
+                "To check your ray, look at the triangle lit on the left: on the right it has to meet that one too."
+            ],
+            "task": "Put the ray where the model sees it: drag $\\mathbf{O}_{\\text{local}}$ into place, and then the tip of $\\mathbf{D}_{\\text{local}}$.",
+            "figure": { "kind": "copies", "goal": { "take": "random" } }
+        },
+        {
+            "title": "Down into a dragon",
+            "text": [
+                "The scene has its own tree, the one from the last lessons, and in it each copy is one shape, with a box round it. So a ray goes down two trees. The scene's leads it to the few dragons near its way; then, in the model's space, the dragon's leads it to a few triangles. Graphics cards that trace rays work this way too: they call the scene's a **top-level** acceleration structure, and each model's a **bottom-level** one.",
+                "The marked ray lands on the big dragon. Follow its walk in the Path Inspector: first the scene's boxes, and then, in violet, the dragon's own, turned as it is. Some twenty boxes and a couple of triangles later, it has its hit. With no tree at all, it would have had a million triangles to test."
+            ],
+            "try": [
+                "Pause the walk where it goes into the dragon, and step on from there with the arrows."
+            ],
+            "setup": {
+                "inspect": { "at": [ -0.115, 1.518, -1.078 ] },
+                "path_steps": 1,
+                "walk_bvh": true,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "What it costs",
+            "text": [
+                "In the BVH Cost view, the dragons are drawn by their own boxes. The fine net over them is where one box ends and the next begins, and a ray has to look into both. The brightest lines are the outlines and the folds: a ray that grazes a dragon goes into box after box before it finds a triangle, or finds none. One that lands on a dragon takes some 37 tests on average.",
+                "The two trees save work before the rays, too. The dragon's is the slow one to build, but it is built only once, when the model is loaded. The scene's is built again every time something moves, and that is nothing: eleven shapes. So a dragon can walk about the scene, and no triangle has to be sorted again.",
+                "And they save memory. On the graphics card, the dragon's triangles and its tree take almost nine megabytes, once. Each copy adds two hundred bytes."
+            ],
+            "try": [
+                "Hover over the outline of a dragon, and then over its belly, and compare the counts."
+            ],
+            "setup": {
+                "inspect": false,
+                "walk_bvh": false,
+                "trail_view": false,
+                "view": "bvh_cost",
+                "cost_scale": 100
+            }
+        },
+        {
+            "title": "The whole path",
+            "text": [
+                "Back to the image, and to one pixel's whole path, played from its start. The camera sends a ray through the pixel (*One ray per pixel*), and two trees find what it hits. There, shadow rays ask the lights what reaches that point (*Shadows and direct light*), and a bounce ray, drawn toward where the light matters most (*Importance sampling*), goes on to the next surface (*Light that bounces*), until the path leaves the scene or the roulette stops it (*Russian roulette*). The average of many such paths is the pixel's colour (*Noise*).",
+                "That is a path tracer from end to end, and you have seen every part of it at work. Raytrail's is in `raytracer.comp`, which runs on the graphics card, and its trees are in `bvh.hpp`: there isn't much in them now that you don't know."
+            ],
+            "setup": {
+                "view": "image",
+                "inspect": { "at": [ 0.073, 0.405, 2.641 ] },
+                "path_steps": 0,
+                "play": true,
+                "trail_view": true
+            }
+        }
+    ],
+    "references": [
+        { "title": "How to build a BVH, part 5: TLAS & BLAS", "by": "Jacco Bikker", "url": "https://jacco.ompf2.com/2022/05/07/how-to-build-a-bvh-part-5-tlas-blas/" },
+        { "title": "Physically Based Rendering: Object Instancing and Primitives in Motion", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Primitives_and_Intersection_Acceleration/Primitive_Interface_and_Geometric_Primitives#ObjectInstancingandPrimitivesinMotion" },
+        { "title": "The Stanford 3D Scanning Repository, where the dragon comes from", "by": "Stanford Computer Graphics Laboratory", "url": "https://graphics.stanford.edu/data/3Dscanrep/" }
+    ]
+}

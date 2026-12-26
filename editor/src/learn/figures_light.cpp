@@ -31,15 +31,9 @@ namespace editor {
 
 	namespace {
 
-		ImVec2 normalized(ImVec2 v) {
-			const float l = length(v);
-			return l > 1e-6f ? mul(v, 1.0f / l) : v;
-		}
 		// The direction `a` radians from straight up, turned toward +x: these figures
 		// measure a direction from a surface's normal, which points up.
 		ImVec2 from_up(float a) { return { std::sin(a), std::cos(a) }; }
-		float degrees(float radians) { return radians * 180.0f / kPi; }
-		float rounded(float v, float step = 0.01f) { return std::round(v / step) * step; }
 		float luminance(const Vector3& v) { return 0.2126f * v.x + 0.7152f * v.y + 0.0722f * v.z; }
 		// Light as worked out, as the screen is given it: squeezed into 0 to 1, then
 		// square-rooted, as the path tracer's image is (gamma).
@@ -50,12 +44,6 @@ namespace editor {
 		ImVec4 shown(const ImVec4& light) { return ImVec4(shown(light.x), shown(light.y), shown(light.z), 1.0f); }
 		ImVec4 times(const ImVec4& a, float k) { return ImVec4(a.x * k, a.y * k, a.z * k, a.w); }
 
-		// Words on the figure, not in a formula: at a point, or centred on it.
-		void words_at(const FigureCanvas& c, ImVec2 at, const std::string& text, ImU32 colour) { c.dl->AddText(at, colour, text.c_str()); }
-		void words_centred(const FigureCanvas& c, ImVec2 at, const std::string& text, ImU32 colour) {
-			const ImVec2 size = ImGui::CalcTextSize(text.c_str());
-			c.dl->AddText(ImVec2(at.x - size.x * 0.5f, at.y), colour, text.c_str());
-		}
 		// Words against the figure's right edge, at height y.
 		void words_right(const FigureCanvas& c, float y, const std::string& text, ImU32 colour) {
 			const ImVec2 size = ImGui::CalcTextSize(text.c_str());
@@ -66,10 +54,6 @@ namespace editor {
 			const float p = share * 100.0f;
 			return num(p < 10.0f ? rounded(p, 0.1f) : std::round(p)) + "%";
 		}
-
-		// The yellow of light arriving, and of a shadow ray that reaches its light (as the
-		// Path Inspector draws it).
-		constexpr ImVec4 kLight{ 1.0f, 0.84f, 0.35f, 1.0f };
 
 		// Where the segment from a to b goes into a circle, as a share of the way along it
 		// (its very ends left out); -1 when it doesn't. From inside, it is in at once.

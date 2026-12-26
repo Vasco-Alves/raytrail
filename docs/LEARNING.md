@@ -13,7 +13,7 @@ The course is `editor/assets/lessons/course.json`: parts, each a few lessons in 
 
 - **words**: paragraphs of rich text, with **bold**, *italic*, `code`, [links](https://raytracing.github.io/) and formulas in a small part of LaTeX (fractions, roots, norms, matrices), inline or on a line of their own;
 - **a figure** (optional): a drawing above the words that moves by itself and can be dragged, its points snapping to the grid, its parts coming and going as the steps go by;
-- **an exercise** (optional): a goal the figure checks as the reader lets go ("put P at (3, −2)", "make a and b perpendicular"), with a target that can be random, and Another one after each solved, to practise;
+- **an exercise** (optional): a goal the figure checks as the reader lets go, or with each click where it's done by clicking ("put P at (3, −2)", "make a and b perpendicular"), with a target that can be random, and Another one after each solved, to practise;
 - **an image** (optional): a PNG, with its caption;
 - **things to try**.
 
@@ -23,7 +23,7 @@ There are two kinds of lesson. A **page lesson** is words, figures and exercises
 
 The full format, every key and its range, is in `editor/include/editor/learn/lessons.hpp`. The parser names any mistake and where it is, and the `lessons` test checks every lesson shipped: it reads; every exercise has its words; a scene lesson's scene opens, and every pixel it inspects is on the image and sees a surface.
 
-Figures are C++, one per kind, each with the parts a step can show and the exercises it can set. In the plane (`editor/src/learn/figures.cpp`): `point`, `vector`, `vector_sum`, `length`, `dot`, `line`, `circle`, and `ray_circle` (or `ray_sphere`). For space and transforms (`editor/src/learn/figures_space.cpp`): `space` and `cross`, drawn in 3D and turned by dragging, then `matrix`, `transform`, `frames` and `projection`, with sliders for the numbers that aren't points (an angle, a scale, a focal length).
+Figures are C++, one per kind, each with the parts a step can show and the exercises it can set. In the plane (`editor/src/learn/figures.cpp`): `point`, `vector`, `vector_sum`, `length`, `dot`, `line`, `circle`, and `ray_circle` (or `ray_sphere`). For space and transforms (`editor/src/learn/figures_space.cpp`): `space` and `cross`, drawn in 3D and turned by dragging, then `matrix`, `transform`, `frames` and `projection`, with sliders for the numbers that aren't points (an angle, a scale, a focal length). The other parts' are beside them, in `figures_rays.cpp`, `figures_light.cpp`, `figures_noise.cpp` and `figures_speed.cpp`.
 
 How far each lesson got, and how many of its exercises were solved, is kept in the editor's config; the course's map shows it, and Continue goes on where you left off.
 
@@ -38,7 +38,7 @@ The course is in English and in Spanish, in the editor's language (chosen in the
 | Ray tracing | One ray per pixel · Surface normals · Many objects · Antialiasing · Diffuse surfaces · Metal · Glass · Placing the camera · Defocus blur |
 | Light | Shadows and direct light · How much light · The sky as a light · Light that bounces · The rendering equation |
 | Less noise | Noise · Importance sampling · Multiple importance sampling · Russian roulette |
-| Speed | The BVH |
+| Speed | Rays and boxes · The BVH · Building the tree · Trees in trees |
 
 Geometry in 2D builds every idea on the one before: a point is two numbers; a vector is the move between two points; moves add up and scale; a vector has a length and a direction; the dot product says how far apart two directions point; a point and a direction make a line, cut into a ray; a circle is every point at one distance from a centre; and where a ray meets a circle is a quadratic, the same one a ray tracer solves for every ray and every sphere. Each lesson has an exercise to practise on, and links to read or watch more (3Blue1Brown's *Essence of linear algebra*, *Immersive Linear Algebra*, Scratchapixel, *Ray Tracing in One Weekend*).
 
@@ -82,16 +82,24 @@ Less noise asks why a path-traced image starts out grainy, and how it clears soo
 
 Its exercises: set the points for a guess so many times closer; find the random number that sends a bounce off at an angle; mark a direction where the shadow rays get a given share of the light; set the weight that makes the roulette's bet fair.
 
+Speed asks how a ray finds what it hits without testing everything there is, in the same way, and closes the course:
+- **Rays and boxes:** a box round a shape, whose one test can save all of its triangles'; the times a ray is between each pair of the box's sides, and the slab method, the last way in against the first way out.
+- **The BVH:** boxes in boxes, the walk down them a ray takes, the nearer half first, in a figure and then in the scene; what each pixel's ray costs, with the BVH and without it; and how little the tests grow with the scene.
+- **Building the tree:** where to cut a box's shapes in two; how likely a ray is to cross a box, its surface over that of the one it is in; and the cost of every cut, the surface area heuristic.
+- **Trees in trees:** ten copies of a dragon of a hundred thousand triangles, one tree for the model and one for the scene, and the ray taken into the model's own space by the inverse of the copy's matrix; then one pixel's whole path, with every part of the course in it.
+
+Its exercises: turn a ray until it is in a box for a given time; click the leaves a ray's walk tests; size a box so that a given share of the rays cross it; find the cheapest cut of a row of shapes; put a ray where a copy's model sees it.
+
 ## Where it is going
 
 The course should start from nothing a student doesn't have, and get to a path tracer, and to graphics programming in general, through pictures that move and exercises to practise on. In the order it's meant to be built:
 
 1. **Geometry in 2D**: done. Next for it: more exercises, angles and trigonometry (sine and cosine as the unit circle), and reflection off a line.
 2. **Space and transforms**: done. Next for it: the same ideas on the scene's own objects (a lesson with a scene, where the Inspector's Transform moves a sphere and the figure shows its matrix), normals under a stretch (the inverse transpose), and quaternions.
-3. **Ray tracing**: done, in the order of *[Ray Tracing in One Weekend](https://raytracing.github.io/)* by Peter Shirley, Trevor David Black and Steve Hollasch (the series is public domain, CC0). Each lesson has its own words and figures, with a link to the book's section for anyone who wants to write the code. Next for it, *The Next Week*: motion blur, textures, lights and instances (the 3D part's matrices again), its BVH being the lesson *The BVH*. Then *The Rest of Your Life*: Monte Carlo and importance sampling, which *Less noise* starts on.
+3. **Ray tracing**: done, in the order of *[Ray Tracing in One Weekend](https://raytracing.github.io/)* by Peter Shirley, Trevor David Black and Steve Hollasch (the series is public domain, CC0). Each lesson has its own words and figures, with a link to the book's section for anyone who wants to write the code. Next for it, *The Next Week*: motion blur, textures and lights; its BVH and its instances are in *Speed*. Then *The Rest of Your Life*: Monte Carlo and importance sampling, which *Less noise* starts on.
 4. **Light**: done, with figures and exercises like the parts before it. Next for it: an area light's solid angle, and *The Next Week*'s lights, quads that glow, in a Cornell box built in a lesson.
 5. **Less noise**: done, with figures and exercises like Light. Next for it: mixture densities, as *The Rest of Your Life* builds them, and the bounces' random numbers spread evenly too.
-6. **Speed**: *The BVH*, still the lab lesson the course started with; to be remade like the parts before it.
+6. **Speed**: done, with figures and exercises like the parts before it. Next for it: trees over things that move (built again, or fitted to where they are now), and the wide trees graphics cards walk.
 7. **Graphics programming**: how the rasterizer draws the same scene (projection, the depth buffer, shading), and small pieces of code to write and test, a ray-sphere intersection first.
 8. **Practice**: more exercises in every part, challenges that check a whole scene (light a room so the noise drops under a level within so many samples), and a record of what was practised.
 

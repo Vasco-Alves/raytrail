@@ -1,22 +1,53 @@
 {
     "title": "The BVH",
-    "summary": "How a ray finds the one shape it hits among a hundred, without testing them all.",
+    "summary": "How a ray finds the one shape it hits among a hundred without testing them all: boxes in boxes, and a walk down them.",
     "scene": "scenes/many_shapes.json",
     "steps": [
         {
             "title": "Which shape does a ray hit?",
             "text": [
-                "Every ray has to find the nearest surface it meets. The plain way is to test it against every shape in the scene: here a hundred, for every ray of every sample, a hundred tests where one hits.",
-                "A bounding volume hierarchy, the BVH, cuts that down. Built once, before any ray, it puts the shapes in boxes: a box around the whole scene, split into two boxes, each of those split in two again, down to small boxes of a few shapes each. A ray that misses a box skips everything inside it."
+                "Every ray has to find the nearest surface it meets, and it could be any shape's: the last in the list may be nearer than all the others. So the plain way is to test them all and keep the nearest hit, as in *Many objects*. The figure does it with twelve shapes: twelve tests to find one.",
+                "The view has a hundred of them, and needs a ray for every pixel, every bounce and every shadow, over and over. That is a hundred tests for each, nearly all of shapes nowhere near the ray."
             ],
+            "try": [
+                "Drag the ray about: wherever it goes, it takes 12 tests."
+            ],
+            "figure": { "kind": "bvh" },
             "setup": {
                 "camera": { "position": [ 0.0, 5.2, 8.6 ], "target": [ 0.0, 0.0, -0.4 ], "fov": 45 }
             }
         },
         {
+            "title": "Boxes in boxes",
+            "text": [
+                "A box round each shape makes each test cheap (*Rays and boxes*), but it still leaves a hundred boxes to test. So the boxes go in boxes too. One goes round every shape. Its shapes are split in two halves, each with a box of its own, and each half is split again, until every box holds only a few.",
+                "That is a **bounding volume hierarchy**, a BVH. Drawn from the top down it is a tree: the **root** is the box round everything, and the **leaves**, at the ends, hold the shapes. It is built once, before any ray, and then every ray uses it. The next lesson is about how to choose the halves."
+            ],
+            "figure": { "kind": "bvh", "show": [ "tree" ] }
+        },
+        {
             "title": "Box by box",
             "text": [
-                "The Path Inspector walks the BVH for the marked pixel's camera ray, a step at a time, in the view and the Trail View. The ray enters the root box; of its two halves, it crosses one or both, and the nearer goes first while the other waits on a stack; a box it misses is left out with everything in it. At a leaf, the few shapes inside are tested.",
+                "A ray walks down the tree from the root. In each box, it is tested against the boxes of the two halves. A half it misses is left out, with everything in it. If it crosses both, the nearer goes first and the other waits. In a leaf, the shapes are tested one by one.",
+                "Taking the nearer first pays off. Once the ray has hit something, a box that waits and starts past that hit can't hold anything nearer: it is passed over without being opened."
+            ],
+            "try": [
+                "Drag the ray: the tree shows where its walk comes to. Let go, and it starts over, step by step."
+            ],
+            "figure": { "kind": "bvh", "show": [ "walk" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Walk this ray down the tree yourself: from the root, the nearer half first, leaving out the halves it misses and any box that starts past its first hit."
+            ],
+            "task": "Click the leaves whose shapes this ray is tested against, among the shapes or in the tree.",
+            "figure": { "kind": "bvh", "show": [ "walk" ], "goal": { "walk": "random" } }
+        },
+        {
+            "title": "In the scene",
+            "text": [
+                "The Path Inspector does the same with the scene's own tree: it walks the marked pixel's camera ray down it, a step at a time, in the view and in the Trail View. Raytrail's leaves hold up to four shapes, and the boxes that wait do it on a **stack**, where the last one put is the first one taken.",
                 "Follow the walk's sentences in the Path Inspector. At the end, count the work: a few boxes entered and a handful of shapes tested, not a hundred."
             ],
             "try": [
@@ -33,7 +64,8 @@
         {
             "title": "What each ray costs",
             "text": [
-                "The BVH Cost view shows, for each pixel, how much work its camera ray did: the boxes it entered and the shapes it tested. Rays that pass close to many shapes cost the most; rays that fall on open ground, far from them, cost a handful."
+                "The BVH Cost view shows, for each pixel, how much work its camera ray did: the boxes it entered and the shapes it tested. Rays that pass close to many shapes cost the most; rays that fall on open ground, far from them, cost a handful.",
+                "From this camera, a ray enters about 4 boxes and tests 2 shapes on average, and none needs more than about 24 in all."
             ],
             "try": [
                 "Hover over the image: the tooltip counts the boxes entered and the shapes tested."
@@ -59,11 +91,21 @@
             "title": "The same picture, at a different cost",
             "text": [
                 "Back to the image, still split: the two sides are the very same, pixel for pixel. The BVH changes what a ray costs, never what it finds.",
-                "What it saves grows with the scene. With a dozen shapes, testing them all can even be faster than walking the tree; with a hundred the BVH is already well ahead; with the thousands of triangles of a model, there would be no image at all without one."
+                "What it saves grows with the scene. The figure counts the tests of each ray, boxes and shapes together, as Raytrail took them among balls scattered at random. One by one, twice the balls take twice the tests. Down the tree they take only a few more, for one level more: 42 tests to find one ball among 65536.",
+                "With very few shapes there is little to save. A box takes a test too, and a dozen shapes can be quicker to test one by one than down a tree."
             ],
+            "try": [
+                "Drag the mark along the line, from 16 shapes to 65536."
+            ],
+            "figure": { "kind": "growth" },
             "setup": {
                 "view": "image"
             }
         }
+    ],
+    "references": [
+        { "title": "Ray Tracing: The Next Week: Bounding Volume Hierarchies", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingTheNextWeek.html#boundingvolumehierarchies" },
+        { "title": "How to build a BVH, part 1: Basics", "by": "Jacco Bikker", "url": "https://jacco.ompf2.com/2022/04/13/how-to-build-a-bvh-part-1-basics/" },
+        { "title": "Bounding volume hierarchy", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Bounding_volume_hierarchy" }
     ]
 }

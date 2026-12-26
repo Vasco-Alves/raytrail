@@ -61,6 +61,20 @@ namespace editor {
 			const float c = std::cos(a), s = std::sin(a);
 			return { p.x * c - p.y * s, p.x * s + p.y * c };
 		}
+		// The direction `a` radians from +x, anticlockwise; and a vector made one long.
+		inline ImVec2 unit(float a) { return { std::cos(a), std::sin(a) }; }
+		inline ImVec2 normalized(ImVec2 v) {
+			const float l = length(v);
+			return l > 1e-6f ? mul(v, 1.0f / l) : v;
+		}
+		inline float degrees(float radians) { return radians * 180.0f / kPi; }
+		inline float radians(float degrees) { return degrees * kPi / 180.0f; }
+		inline float rounded(float v, float step = 0.01f) { return std::round(v / step) * step; }
+		inline float mix(float a, float b, float t) { return a + (b - a) * t; }
+
+		// The yellow of light arriving, of a shadow ray that reaches its light, and of
+		// whatever a figure marks to be looked at (as the Path Inspector draws it).
+		constexpr ImVec4 kLight{ 1.0f, 0.84f, 0.35f, 1.0f };
 
 		// Words in a formula, in the language being shown: \text{...}.
 		inline std::string tex_words(const char* english) { return std::string("\\text{") + tr(english) + "}"; }
@@ -117,6 +131,30 @@ namespace editor {
 			const ImVec2 xe = c.screen({ hi.x, 0.0f }), ye = c.screen({ 0.0f, hi.y });
 			c.dl->AddText(font, c.fs, ImVec2(xe.x - 14.0f * c.s, xe.y - c.fs - 4.0f * c.s), text, "x");
 			c.dl->AddText(font, c.fs, ImVec2(ye.x + 6.0f * c.s, ye.y + 2.0f * c.s), text, "y");
+		}
+
+		// Words on the figure, not in a formula: at a point of the screen, or centred on
+		// it; and smaller, as notes are.
+		inline void words_at(const FigureCanvas& c, ImVec2 at, const std::string& text, ImU32 colour) {
+			c.dl->AddText(at, colour, text.c_str());
+		}
+		inline void words_centred(const FigureCanvas& c, ImVec2 at, const std::string& text, ImU32 colour) {
+			const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+			c.dl->AddText(ImVec2(at.x - size.x * 0.5f, at.y), colour, text.c_str());
+		}
+		inline void small_words(const FigureCanvas& c, ImVec2 at, const std::string& text, ImU32 colour, bool centred = false) {
+			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+			if (centred) words_centred(c, at, text, colour);
+			else words_at(c, at, text, colour);
+			ImGui::PopFont();
+		}
+		// Words that end at `end`, half a line above it and half below: kept inside the
+		// figure's left edge.
+		inline void small_words_to(const FigureCanvas& c, ImVec2 end, const std::string& text, ImU32 colour) {
+			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+			const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+			words_at(c, ImVec2(std::max(end.x - size.x, c.p0.x + 8.0f * c.s), end.y - size.y * 0.5f), text, colour);
+			ImGui::PopFont();
 		}
 
 		inline void segment(const FigureCanvas& c, ImVec2 a, ImVec2 b, ImU32 colour, float thickness) {

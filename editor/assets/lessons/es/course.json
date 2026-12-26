@@ -22,7 +22,7 @@
 		},
 		{
 			"title": "Velocidad",
-			"summary": "Cómo encuentra un rayo la única cosa con la que choca sin probar todo lo que hay en la escena."
+			"summary": "Cómo encuentra un rayo la única cosa con la que choca sin probar todo lo que hay en la escena: una caja alrededor de cada forma, cajas dentro de cajas, por dónde cortarlas y un solo árbol para todas las copias de un modelo."
 		}
 	]
 }

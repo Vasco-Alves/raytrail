@@ -726,6 +726,55 @@ namespace {
 		}
 	}
 
+	void test_speed_goals() {
+		std::string error;
+		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "steps": [
+			{ "title": "A", "text": "x", "task": "t", "figure": { "kind": "slabs", "show": [ "shape", "slab", "slabs" ], "goal": { "through": "random" } } },
+			{ "title": "B", "text": "x", "figure": { "kind": "box_3d" } },
+			{ "title": "C", "text": "x", "task": "t", "figure": { "kind": "bvh", "show": [ "tree", "walk" ], "goal": { "walk": 3 } } },
+			{ "title": "D", "text": "x", "figure": { "kind": "growth" } },
+			{ "title": "E", "text": "x", "task": "t", "figure": { "kind": "box_chance", "goal": { "chance": 0.5 } } },
+			{ "title": "F", "text": "x", "task": "t", "figure": { "kind": "cut", "show": [ "cost" ], "goal": { "cheapest": "random" } } },
+			{ "title": "G", "text": "x", "task": "t", "figure": { "kind": "copies", "goal": { "take": "random" } } }
+		] })"), error);
+		check(lesson.has_value(), "the figures of Speed and their goals parse " + error);
+		if (lesson) {
+			const auto& s = lesson->steps;
+			check(s[0].figure && s[0].figure->kind == Figure::Kind::Slabs && s[0].figure->goal == "through" && s[0].figure->random &&
+					s[0].figure->shows("slabs"),
+				"a random box to send a ray through");
+			check(s[1].figure && s[1].figure->kind == Figure::Kind::Box3d && s[1].figure->goal.empty(), "a box in space, no exercise");
+			check(s[2].figure && s[2].figure->kind == Figure::Kind::Bvh && s[2].figure->target == std::vector<float>{ 3 } && s[2].figure->shows("walk"),
+				"a ray to walk down the tree");
+			check(s[3].figure && s[3].figure->kind == Figure::Kind::Growth && s[3].figure->goal.empty(), "tests against shapes, no exercise");
+			check(s[4].figure && s[4].figure->kind == Figure::Kind::BoxChance && s[4].figure->target == std::vector<float>{ 0.5f },
+				"a share of the rays for a box");
+			check(s[5].figure && s[5].figure->kind == Figure::Kind::Cut && s[5].figure->goal == "cheapest" && s[5].figure->random && s[5].figure->shows("cost"),
+				"a random row to cut");
+			check(s[6].figure && s[6].figure->kind == Figure::Kind::Copies && s[6].figure->goal == "take" && s[6].figure->random,
+				"a random ray to take into the model's space");
+		}
+
+		const struct {
+			const char* figure;
+			std::vector<const char*> says;
+		} mistakes[] = {
+			{ R"({ "kind": "box_3d", "goal": { "through": 1 } })", { "\"box_3d\"", "no exercise" } },
+			{ R"({ "kind": "bvh", "goal": { "walk": [ 1, 2 ] } })", { "\"walk\"", "a number" } },
+			{ R"({ "kind": "cut", "goal": { "lowest": "random" } })", { "\"lowest\"", "\"cheapest\"" } },
+			{ R"({ "kind": "slabs", "show": [ "sides" ] })", { "\"sides\"", "\"shape\"", "\"slabs\"" } },
+			{ R"({ "kind": "copies", "show": [ "tree" ] })", { "\"copies\"" } },
+		};
+		for (const auto& m : mistakes) {
+			const std::string text = R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "task": "t", "figure": )" +
+				std::string(m.figure) + " } ] }";
+			const std::string e = error_of(text.c_str());
+			bool named = !e.empty();
+			for (const char* part : m.says) named = named && contains(e, part);
+			check(named, std::string("a mistake is caught and named: ") + m.figure + " -> " + e);
+		}
+	}
+
 	void test_setups_add_up() {
 		std::string error;
 		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "scene": "s.json", "steps": [
@@ -851,6 +900,7 @@ int main() {
 	test_ray_tracing_goals();
 	test_light_goals();
 	test_noise_goals();
+	test_speed_goals();
 	test_setups_add_up();
 	test_course_format();
 	test_translation_format();

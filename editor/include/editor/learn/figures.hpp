@@ -35,6 +35,7 @@ namespace editor {
 			bool solved = false;  // the figure is as the goal asks, now
 			bool done = false;    // this target was solved (it stays so until Another one)
 			bool random = false;  // its targets are random: there can be another
+			bool clicks = false;  // it's done by clicking, not by dragging
 			int solved_count = 0; // targets solved in this lesson
 		};
 		const Exercise& exercise() const { return m_Exercise; }
@@ -85,13 +86,22 @@ namespace editor {
 		void draw_inverse_cdf(FigureCanvas& c, const lessons::Figure& f);
 		void draw_mis_weights(FigureCanvas& c, const lessons::Figure& f);
 		void draw_roulette(FigureCanvas& c, const lessons::Figure& f);
+		// Speed (learn/figures_speed.cpp).
+		void draw_slabs(FigureCanvas& c, const lessons::Figure& f);
+		void draw_box_3d(FigureCanvas& c, const lessons::Figure& f);
+		void draw_bvh(FigureCanvas& c, const lessons::Figure& f);
+		void draw_growth(FigureCanvas& c, const lessons::Figure& f);
+		void draw_box_chance(FigureCanvas& c, const lessons::Figure& f);
+		void draw_cut(FigureCanvas& c, const lessons::Figure& f);
+		void draw_copies(FigureCanvas& c, const lessons::Figure& f);
 		// A 3D figure's view turned by dragging the figure where nothing else is.
 		void orbit(FigureCanvas& c);
 		// The ray of the ray tracing figures, as m_Origin and m_Angle: dragged by its
-		// origin (when `origin`) or by its direction's tip; left alone, swept to and fro
+		// origin (when `origin`) or by its direction's tip (or, when `whole`, by any point
+		// of it: the farther out, the finer it turns); left alone, swept to and fro
 		// by `sweep` radians about `rest`, until dragged (m_Aimed). Its handles are
 		// drawn by draw_aim, over the rest, and the button that lets it go by let_go.
-		void aim_ray(FigureCanvas& c, bool origin, float rest, float sweep);
+		void aim_ray(FigureCanvas& c, bool origin, float rest, float sweep, bool whole = false);
 		void draw_aim(FigureCanvas& c, bool origin);
 		void let_go(FigureCanvas& c, ImVec2 home, float home_angle);
 		// A random target for a ray tracing figure's goal; false for another figure's.
@@ -100,6 +110,8 @@ namespace editor {
 		bool pick_light_target();
 		// And for a figure of Less noise.
 		bool pick_noise_target();
+		// And for one of Speed.
+		bool pick_speed_target();
 		// What the reader did to the figure since its exercise began, or since Another one.
 		void touched() { m_Touched = true; }
 
@@ -110,6 +122,8 @@ namespace editor {
 		void settle_hidden(const lessons::Figure& f);
 		// The figure's goal, as the step sets it: a new one starts afresh.
 		void set_goal(const lessons::Figure& f);
+		// The goal's exercise from its start: untouched, with a new target if it's random.
+		void begin_exercise();
 		// A random target for the goal.
 		void pick_target();
 		// A part coming in (`on`) or going out, eased: 0 gone, 1 there.
@@ -205,6 +219,13 @@ namespace editor {
 		float m_Aim = -0.45f;           // mis_weights: the direction marked, in radians from the normal
 		float m_Lobe = 0.12f;           // mis_weights: the lobe's width, in radians
 		float m_Weight = 1.0f;          // roulette: a path that goes on carries its light times this
+
+		// Speed's figures.
+		float m_Play = 0.0f;       // bvh, growth, cut: how long what they show has been playing
+		int m_Mark = 0;            // growth: the size of scene marked; cut: where the cut is
+		uint32_t m_Marked = 0u;    // bvh: the leaves marked, cut: the cuts tried; a bit each
+		float m_Thrown = 0.0f;     // box_chance: the rays thrown so far
+		ImVec2 m_Way{};            // copies: the direction the ray's start carries along
 
 		// The exercise.
 		std::string m_Goal;
