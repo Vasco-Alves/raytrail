@@ -18,6 +18,7 @@
 #include "raytrail/core/logger.hpp"
 #include "raytrail/render/bvh.hpp" // a model's bounds, cached with its BVH
 #include "raytrail/render/environment_map.hpp"
+#include "raytrail/render/raytracing_math.hpp" // the path tracer's colours and BRDF table, which the lighting shares
 #include "raytrail/render/sky_light.hpp"
 #include "raytrail/scene/environment.hpp"
 #include <raytrail/ecs/ecs.hpp>
@@ -35,19 +36,24 @@ namespace raytrail::render {
 #define MAX_LIGHTS 8
 	static int s_LightCountLoc;
 	static int s_LightPosLoc[MAX_LIGHTS];
-	static int s_LightColorLoc[MAX_LIGHTS];
-	static int s_LightIntensityLoc[MAX_LIGHTS];
+	static int s_LightIrradianceLoc[MAX_LIGHTS];
 
 	// Directional Light
 	static int s_DirLightDirLoc;
-	static int s_DirLightColorLoc;
-	static int s_DirLightIntensityLoc;
+	static int s_DirLightIrradianceLoc;
 	static int s_HasDirLightLoc;
 
 	// The sky's light (the ambient term): its irradiance in spherical harmonics
-	// (sky_light.hpp) and the turn into its frame.
+	// (sky_light.hpp), the turn into its frame, and the ambient fill.
 	static int s_SkyShLoc = -1;
 	static int s_SkyTurnLoc = -1;
+	static int s_SkyFillLoc = -1;
+	static int s_SkyFillUpLoc = -1;
+
+	// The tone curve's exposure, and the BRDF's table (its specular lobe's albedo).
+	static int s_ExposureLoc = -1;
+	static int s_SpecularLutLoc = -1;
+	static unsigned int s_SpecularLut = 0;
 
 	// Directional-light shadow map. Extent and resolution come from the
 	// DirectionalLightComponent (per-light, artist-tunable in the inspector);
@@ -444,16 +450,19 @@ namespace raytrail::render {
 
 		for (int i = 0; i < MAX_LIGHTS; i++) {
 			s_LightPosLoc[i] = GetShaderLocation(s_LightingShader, TextFormat("lights[%i].position", i));
-			s_LightColorLoc[i] = GetShaderLocation(s_LightingShader, TextFormat("lights[%i].color", i));
-			s_LightIntensityLoc[i] = GetShaderLocation(s_LightingShader, TextFormat("lights[%i].intensity", i));
+			s_LightIrradianceLoc[i] = GetShaderLocation(s_LightingShader, TextFormat("lights[%i].irradiance", i));
 		}
 
 		s_DirLightDirLoc = GetShaderLocation(s_LightingShader, "dirLightDir");
-		s_DirLightColorLoc = GetShaderLocation(s_LightingShader, "dirLightColor");
-		s_DirLightIntensityLoc = GetShaderLocation(s_LightingShader, "dirLightIntensity");
+		s_DirLightIrradianceLoc = GetShaderLocation(s_LightingShader, "dirLightIrradiance");
 		s_HasDirLightLoc = GetShaderLocation(s_LightingShader, "hasDirLight");
 		s_SkyShLoc = GetShaderLocation(s_LightingShader, "sky_sh");
 		s_SkyTurnLoc = GetShaderLocation(s_LightingShader, "sky_turn");
+		s_SkyFillLoc = GetShaderLocation(s_LightingShader, "sky_fill");
+		s_SkyFillUpLoc = GetShaderLocation(s_LightingShader, "sky_fill_up");
+		s_ExposureLoc = GetShaderLocation(s_LightingShader, "exposure");
+		s_SpecularLutLoc = GetShaderLocation(s_LightingShader, "specular_albedo_lut");
+		s_SpecularLut = raytrail::raytracing::create_specular_albedo_texture();
 
 		// 4. Shadow Map (uniform locations only — the depth target is created
 		// lazily by render_shadows at the light's configured resolution)
@@ -469,6 +478,19 @@ namespace raytrail::render {
 		// vertices cost nothing measurable.
 		s_CubeMesh = GenMeshCube(2.0f, 2.0f, 2.0f);
 		s_SphereMesh = GenMeshSphere(1.0f, 32, 32);
+		// Its true normals, which on a sphere of radius 1 are its vertices' own
+		// positions. raylib averages the faces around each vertex, and as every
+		// quad is split along the same diagonal they lean, up to a degree: metals'
+		// highlights showed beside where the path tracer finds them.
+		for (int i = 0; i < s_SphereMesh.vertexCount; ++i) {
+			const float* p = s_SphereMesh.vertices + i * 3;
+			const Vector3 n = Vector3Normalize({ p[0], p[1], p[2] });
+			s_SphereMesh.normals[i * 3 + 0] = n.x;
+			s_SphereMesh.normals[i * 3 + 1] = n.y;
+			s_SphereMesh.normals[i * 3 + 2] = n.z;
+		}
+		UpdateMeshBuffer(s_SphereMesh, RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL, s_SphereMesh.normals,
+			s_SphereMesh.vertexCount * 3 * static_cast<int>(sizeof(float)), 0);
 		s_PlaneMesh = GenMeshPlane(2.0f, 2.0f, 1, 1);
 		s_PrimitiveMaterial = LoadMaterialDefault();
 
@@ -516,6 +538,8 @@ namespace raytrail::render {
 		s_SkyVao = 0;
 		s_SkyReady = false;
 		release_sky_map();
+		if (s_SpecularLut != 0) rlUnloadTexture(s_SpecularLut);
+		s_SpecularLut = 0;
 		if (s_ShadowMap.id != 0) {
 			rlUnloadTexture(s_ShadowMap.depth.id);
 			rlUnloadFramebuffer(s_ShadowMap.id);
@@ -589,13 +613,19 @@ namespace raytrail::render {
 		rlColorMask(true, true, true, true);
 	}
 
+	// A light of the scene's on a surface facing it (a point light's, at distance
+	// 1), in the path tracer's units: its linear colour times its intensity times
+	// pi, so that a white matte surface there shows the first two as they are.
+	static Vector3 light_irradiance(raytrail::Color color, float intensity) {
+		return Vector3Scale(raytrail::raytracing::to_linear(color), intensity * PI);
+	}
+
 	// The real-time views' sun. render_world lights with it and render_shadows
 	// draws its shadow map, so both ask find_sun.
 	struct RasterSun {
 		bool on = false;
 		Vector3 direction{};    // unit, the way its light goes
-		Vector3 color{};        // times the intensity: its light on a surface facing it
-		float intensity = 1.0f;
+		Vector3 irradiance{};   // its light on a surface facing it
 		bool cast_shadows = true;
 		float shadow_extent = 60.0f;
 		int shadow_resolution = 2048;
@@ -615,8 +645,7 @@ namespace raytrail::render {
 			// The way the entity faces, all its angles in (the path tracer's too).
 			sun.on = true;
 			sun.direction = t->world_forward();
-			sun.color = { dl.color.r / 255.0f, dl.color.g / 255.0f, dl.color.b / 255.0f };
-			sun.intensity = dl.intensity;
+			sun.irradiance = light_irradiance(dl.color, dl.intensity);
 			sun.cast_shadows = dl.cast_shadows;
 			sun.shadow_extent = dl.shadow_extent;
 			sun.shadow_resolution = dl.shadow_resolution;
@@ -627,8 +656,7 @@ namespace raytrail::render {
 			const Vector3 toward = from_map_frame(s_SkyLight.sun.direction, env.rotation);
 			sun.on = true;
 			sun.direction = { -toward.x, -toward.y, -toward.z };
-			sun.color = s_SkyLight.sun.irradiance;
-			sun.intensity = env.intensity;
+			sun.irradiance = Vector3Scale(s_SkyLight.sun.irradiance, env.intensity);
 			sun.cast_shadows = defaults.cast_shadows;
 			sun.shadow_extent = defaults.shadow_extent;
 			sun.shadow_resolution = defaults.shadow_resolution;
@@ -699,7 +727,8 @@ namespace raytrail::render {
 		s_ShadowsReady = true;
 	}
 
-	void render_world(const raytrail::components::TransformComponent* override_transform, const raytrail::components::CameraComponent* override_cam) {
+	void render_world(const raytrail::components::TransformComponent* override_transform, const raytrail::components::CameraComponent* override_cam,
+		float exposure) {
 		auto& reg = raytrail::get_registry();
 
 		Camera3D rayCam = { 0 };
@@ -740,6 +769,7 @@ namespace raytrail::render {
 		if (s_LightingEnabled) {
 			Vector3 viewPos = rayCam.position;
 			SetShaderValue(s_LightingShader, s_ViewPosLoc, &viewPos, SHADER_UNIFORM_VEC3);
+			SetShaderValue(s_LightingShader, s_ExposureLoc, &exposure, SHADER_UNIFORM_FLOAT);
 
 			// --- A. Point Lights ---
 			int active_lights = 0;
@@ -749,10 +779,9 @@ namespace raytrail::render {
 				if (active_lights >= MAX_LIGHTS) break;
 				{
 					Vector3 pos = t.world_position(); // a child light follows its parent
-					Vector3 col = { l.color.r / 255.0f, l.color.g / 255.0f, l.color.b / 255.0f };
+					const Vector3 irradiance = light_irradiance(l.color, l.intensity);
 					SetShaderValue(s_LightingShader, s_LightPosLoc[active_lights], &pos, SHADER_UNIFORM_VEC3);
-					SetShaderValue(s_LightingShader, s_LightColorLoc[active_lights], &col, SHADER_UNIFORM_VEC3);
-					SetShaderValue(s_LightingShader, s_LightIntensityLoc[active_lights], &l.intensity, SHADER_UNIFORM_FLOAT);
+					SetShaderValue(s_LightingShader, s_LightIrradianceLoc[active_lights], &irradiance, SHADER_UNIFORM_VEC3);
 					active_lights++;
 				}
 			}
@@ -765,8 +794,7 @@ namespace raytrail::render {
 			int has_dir_light = sun.on ? 1 : 0;
 			if (sun.on) {
 				SetShaderValue(s_LightingShader, s_DirLightDirLoc, &sun.direction, SHADER_UNIFORM_VEC3);
-				SetShaderValue(s_LightingShader, s_DirLightColorLoc, &sun.color, SHADER_UNIFORM_VEC3);
-				SetShaderValue(s_LightingShader, s_DirLightIntensityLoc, &sun.intensity, SHADER_UNIFORM_FLOAT);
+				SetShaderValue(s_LightingShader, s_DirLightIrradianceLoc, &sun.irradiance, SHADER_UNIFORM_VEC3);
 			}
 			SetShaderValue(s_LightingShader, s_HasDirLightLoc, &has_dir_light, SHADER_UNIFORM_INT);
 
@@ -774,17 +802,27 @@ namespace raytrail::render {
 			// harmonics, never with its sun (the directional light above, or left out
 			// while one of the scene's is on), turned with the sky; the gradient's
 			// when there is no map or it can't be read (the sky pass shows the
-			// gradient then too).
+			// gradient then too). And the ambient fill, as the path tracer adds it:
+			// so much of the map's average, or of the gradient the way the surface
+			// faces (halfway between its two colours, plus half their difference
+			// times the height).
 			SkyIrradiance sky_light;
 			Vector2 sky_turn = { 1.0f, 0.0f };
+			Vector3 fill, fill_up{};
+			const float fill_k = env.ambient * env.intensity;
 			if (s_SkyMap) {
 				sky_light = s_SkyLight.sky.scaled(env.intensity);
 				sky_turn = { std::cos(env.rotation * DEG2RAD), std::sin(env.rotation * DEG2RAD) };
+				fill = Vector3Scale(s_SkyMap->average, fill_k);
 			} else {
 				sky_light = gradient_irradiance(env.horizon, env.zenith, env.intensity);
+				fill = Vector3Scale(Vector3Add(env.horizon, env.zenith), 0.5f * fill_k);
+				fill_up = Vector3Scale(Vector3Subtract(env.zenith, env.horizon), 0.5f * fill_k);
 			}
 			SetShaderValueV(s_LightingShader, s_SkyShLoc, sky_light.coefficients.data(), SHADER_UNIFORM_VEC3, 9);
 			SetShaderValue(s_LightingShader, s_SkyTurnLoc, &sky_turn, SHADER_UNIFORM_VEC2);
+			SetShaderValue(s_LightingShader, s_SkyFillLoc, &fill, SHADER_UNIFORM_VEC3);
+			SetShaderValue(s_LightingShader, s_SkyFillUpLoc, &fill_up, SHADER_UNIFORM_VEC3);
 
 			// --- C. Shadow map (rendered earlier this frame by render_shadows) ---
 			int shadows_on = (s_ShadowsReady && has_dir_light == 1) ? 1 : 0;
@@ -793,16 +831,19 @@ namespace raytrail::render {
 				SetShaderValueMatrix(s_LightingShader, s_LightVPLoc, s_LightVP);
 				int res = s_ShadowMapRes;
 				SetShaderValue(s_LightingShader, s_ShadowMapResLoc, &res, SHADER_UNIFORM_INT);
-
-				// Bind the depth texture on a high slot: rlgl's own batched draws
-				// only ever touch slot 0, so the binding survives the whole pass.
-				rlEnableShader(s_LightingShader.id);
-				int slot = 10;
-				rlActiveTextureSlot(slot);
-				rlEnableTexture(s_ShadowMap.depth.id);
-				rlSetUniform(s_ShadowMapLoc, &slot, SHADER_UNIFORM_INT, 1);
-				rlActiveTextureSlot(0);
 			}
+
+			// The pass's own textures go on high slots: rlgl's batched draws only
+			// ever touch slot 0, so the bindings survive the whole pass.
+			const auto bind = [](int slot, unsigned int texture, int location) {
+				rlActiveTextureSlot(slot);
+				rlEnableTexture(texture);
+				rlSetUniform(location, &slot, SHADER_UNIFORM_INT, 1);
+			};
+			rlEnableShader(s_LightingShader.id);
+			if (shadows_on) bind(10, s_ShadowMap.depth.id, s_ShadowMapLoc);
+			bind(11, s_SpecularLut, s_SpecularLutLoc);
+			rlActiveTextureSlot(0);
 		}
 
 		// ==========================================

@@ -17,6 +17,8 @@ namespace raytrail {
 		std::optional<Position> position;
 		// Opens maximized; un-maximized, it has the size and place above.
 		bool maximized = false;
+		// Never shown, for a tool that only needs the GL context.
+		bool hidden = false;
 		bool vsync = false;
 		int target_fps = 0;
 		// Appends " | FPS: N" to the window title every frame. Applications that

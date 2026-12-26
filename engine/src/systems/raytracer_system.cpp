@@ -129,7 +129,7 @@ namespace raytrail::systems {
 			if (m_ComputeShaderProgram != 0) {
 				cache_gpu_uniform_locations(m_ComputeShaderProgram, m_Loc);
 				recreate_accum_texture();
-				create_specular_lut();
+				if (m_SpecularLutTexture == 0) m_SpecularLutTexture = raytrail::raytracing::create_specular_albedo_texture();
 				raytrail::logger::info("Compute Shader compiled and linked successfully!");
 			} else {
 				raytrail::logger::error("Failed to link compute shader program!");
@@ -249,22 +249,6 @@ namespace raytrail::systems {
 		if (shows_light(view)) return { m_ComputeShaderProgram, &m_Loc };
 		const DebugProgram& p = m_DebugPrograms[debug_program_index(view)];
 		return { p.id, &p.loc };
-	}
-
-	void RaytracerSystem::create_specular_lut() {
-		if (m_SpecularLutTexture != 0) return;
-		const int n = raytrail::raytracing::SPECULAR_LUT_SIZE;
-		const float* table = raytrail::raytracing::specular_albedo_table();
-		std::vector<float> texels(static_cast<size_t>(n) * n * 4, 0.0f);
-		for (int k = 0; k < n * n; ++k) {
-			texels[k * 4 + 0] = table[k * 2 + 0]; // A
-			texels[k * 4 + 1] = table[k * 2 + 1]; // B
-		}
-		m_SpecularLutTexture = rlLoadTexture(texels.data(), n, n, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
-		rlTextureParameters(m_SpecularLutTexture, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
-		rlTextureParameters(m_SpecularLutTexture, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
-		rlTextureParameters(m_SpecularLutTexture, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
-		rlTextureParameters(m_SpecularLutTexture, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
 	}
 
 	void RaytracerSystem::recreate_accum_texture() {
@@ -1594,7 +1578,7 @@ namespace raytrail::systems {
 			// --- Setup Material ---
 			raytrail::render::gpu::GPUMaterial gpu_mat{};
 			if (mat) {
-				gpu_mat.base_color = { std::pow(mat->albedo.r / 255.0f, 2.2f), std::pow(mat->albedo.g / 255.0f, 2.2f), std::pow(mat->albedo.b / 255.0f, 2.2f) };
+				gpu_mat.base_color = raytrail::raytracing::to_linear(mat->albedo);
 				gpu_mat.roughness = mat->roughness;
 				gpu_mat.metallic = mat->metallic;
 				gpu_mat.emission = mat->emission_power;
@@ -1603,7 +1587,7 @@ namespace raytrail::systems {
 				gpu_mat.tint_strength = mat->tint_strength;
 			} else {
 				raytrail::Color base_col = shape ? shape->color : (model ? model->tint : raytrail::Color::white);
-				gpu_mat.base_color = { std::pow(base_col.r / 255.0f, 2.2f), std::pow(base_col.g / 255.0f, 2.2f), std::pow(base_col.b / 255.0f, 2.2f) };
+				gpu_mat.base_color = raytrail::raytracing::to_linear(base_col);
 				gpu_mat.roughness = 1.0f;
 				gpu_mat.metallic = 0.0f;
 				gpu_mat.emission = 0.0f;
@@ -1684,7 +1668,7 @@ namespace raytrail::systems {
 			raytrail::render::gpu::GPUPointLight gl{};
 			gl.position = lt->world_position(); // a child light follows its parent
 			gl.radius = l.radius;
-			gl.color = { std::pow(l.color.r / 255.0f, 2.2f), std::pow(l.color.g / 255.0f, 2.2f), std::pow(l.color.b / 255.0f, 2.2f) };
+			gl.color = raytrail::raytracing::to_linear(l.color);
 			gl.intensity = l.intensity;
 			m_GPUPointLights.push_back(gl);
 		}
@@ -1700,7 +1684,7 @@ namespace raytrail::systems {
 			raytrail::render::gpu::GPUDirLight gd{};
 			gd.direction = { -fwd.x, -fwd.y, -fwd.z }; // TOWARD the light
 			gd.cos_angular = std::cos(dl.angular_radius * DEG2RAD);
-			gd.color = { std::pow(dl.color.r / 255.0f, 2.2f), std::pow(dl.color.g / 255.0f, 2.2f), std::pow(dl.color.b / 255.0f, 2.2f) };
+			gd.color = raytrail::raytracing::to_linear(dl.color);
 			gd.intensity = dl.intensity;
 			m_GPUDirLights.push_back(gd);
 		}
@@ -1801,7 +1785,8 @@ namespace raytrail::systems {
 		int refr = enable_refraction ? 1 : 0;
 		int indir = enable_indirect ? 1 : 0;
 		// The specular albedo table, on a texture unit nothing else uses (the
-		// rasterizer keeps its shadow map on 10), and the sky's map on the next.
+		// rasterizer keeps its shadow map on 10 and its own table on 11), and the
+		// sky's map on the next.
 		const int lut_unit = 12;
 		const int env_unit = 13;
 		// The sky's map as the GPU samples it (its builds do), and its importance

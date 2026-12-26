@@ -738,7 +738,7 @@ namespace editor {
 		raytrail::render::clear_world(raytrail::Color{ 30, 30, 30, 255 });
 		// The scene's sky behind it, as Render mode shows it (the same exposure).
 		raytrail::render::draw_sky(raytrail::scene::environment(raytrail::get_registry()), *view_t, *view_c, m_Raytracer.exposure);
-		raytrail::render::render_world(view_t, view_c);
+		raytrail::render::render_world(view_t, view_c, m_Raytracer.exposure);
 
 		// --- Pack ECS data into a raw Raylib struct to draw the grid & gizmos ---
 		Camera3D gridCam = { 0 };
@@ -1671,7 +1671,7 @@ namespace editor {
 		j["vsync"] = m_ExportGameVsync;
 		j["renderer"] = m_ExportGameRaytraced ? "raytraced" : "raster";
 		// The tone curve's exposure (Raytracer Settings > Camera & Lens): the path
-		// tracer's image, or the sky behind the raster view, as the editor shows them.
+		// tracer's image, or the raster view, as the editor shows them.
 		j["exposure"] = m_Raytracer.exposure;
 		if (m_ExportGameRaytraced) {
 			// Snapshot of the Raytracer Settings the game will boot with.
@@ -2830,7 +2830,7 @@ namespace editor {
 		// --- Camera & lens ---
 		if (section_header("##CameraLens", ICON_FA_CAMERA, tr("Camera & Lens"))) {
 			if (begin_properties("##CameraLensProps")) {
-				property(tr("Exposure"), tr("Overall brightness before the tone curve."));
+				property(tr("Exposure"), tr("Overall brightness before the tone curve, in Render mode and in the real-time views."));
 				if (ImGui::SliderFloat("##Exposure", &m_Raytracer.exposure, 0.0f, 3.0f, "%.2f")) m_Raytracer.reset_accumulation();
 				property(tr("Aperture"), tr("Depth of field: 0 = pinhole (all sharp); larger = more blur.\nClick an object in the viewport to focus on it."));
 				if (ImGui::SliderFloat("##Aperture", &m_Raytracer.aperture, 0.0f, 0.5f, "%.3f")) m_Raytracer.reset_accumulation();

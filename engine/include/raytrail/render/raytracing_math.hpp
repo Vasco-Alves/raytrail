@@ -5,7 +5,18 @@
 #include <algorithm>
 #include <cmath>
 
+#include "raytrail/render/color.hpp"
+
 namespace raytrail::raytracing {
+
+	// A colour as the scene keeps it (a material's, a shape's, a tint's, a
+	// light's: sRGB, 0 to 255) in linear light, where light adds up: the usual
+	// pow 2.2. Both path tracer backends and the real-time views take the
+	// scene's colours through it (lighting.fs does the same with those it gets
+	// as they are).
+	inline Vector3 to_linear(const raytrail::Color& c) {
+		return { std::pow(c.r / 255.0f, 2.2f), std::pow(c.g / 255.0f, 2.2f), std::pow(c.b / 255.0f, 2.2f) };
+	}
 
 	// A pure mathematical Ray
 	struct Ray {
@@ -175,8 +186,12 @@ namespace raytrail::raytracing {
 	Vector3 multiple_scattering_factor(const Vector3& f0, float n_v, float roughness);
 	// The table itself, (A, B) pairs row by row: one row per roughness from 0
 	// to 1, one pair per dot(n, v) at the centre of each of SPECULAR_LUT_SIZE
-	// cells. The GPU backend samples it from a texture made of these numbers.
+	// cells.
 	const float* specular_albedo_table();
+	// The table as a GPU texture, as raytracer.comp and lighting.fs sample it:
+	// A and B in red and green, 32-bit floats, bilinear, clamped at its edges.
+	// The caller owns it (rlUnloadTexture). Needs the GL context (the main thread).
+	unsigned int create_specular_albedo_texture();
 	// Two unit vectors completing n to an orthonormal basis (Duff et al. 2017).
 	void    orthonormal_basis(const Vector3& n, Vector3& t, Vector3& b);
 	// A microfacet normal drawn from the normals of the GGX surface that are

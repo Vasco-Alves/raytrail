@@ -85,7 +85,7 @@ namespace editor {
 		BeginTextureMode(m_Texture);
 		raytrail::render::clear_world(raytrail::Color{ 30, 30, 30, 255 });
 		raytrail::render::draw_sky(raytrail::scene::environment(raytrail::get_registry()), t, cam, exposure);
-		raytrail::render::render_world(&t, &cam);
+		raytrail::render::render_world(&t, &cam, exposure);
 		raytrail::render::make_opaque(w, h);
 		EndTextureMode();
 	}

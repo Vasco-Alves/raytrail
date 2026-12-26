@@ -25,6 +25,10 @@ namespace editor {
 
 		constexpr float kFov = 45.0f; // the Trail View's vertical field of view, in degrees
 		constexpr const char* kFontPath = "assets/fonts/Roboto-Regular.ttf";
+		// The scene's exposure here, as a part of the image's: it is the paths'
+		// backdrop, and at the image's own, a white floor in the light hides the
+		// camera's ray and its image's frame, which are white too.
+		constexpr float kSceneExposure = 0.3f;
 
 		// How far in front of the render camera its image plane is drawn: a
 		// quarter of the way to the path's first vertex (shown yet or not), so
@@ -275,7 +279,7 @@ namespace editor {
 		raytrail::render::render_shadows(m_Orbit.target);
 		BeginTextureMode(target);
 		raytrail::render::clear_world(raytrail::Color{ 22, 22, 26, 255 });
-		raytrail::render::render_world(&view_t, &view);
+		raytrail::render::render_world(&view_t, &view, raytracer.exposure * kSceneExposure);
 
 		Camera3D cam{};
 		cam.position = view_t.position;

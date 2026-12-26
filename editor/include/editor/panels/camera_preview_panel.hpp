@@ -17,7 +17,7 @@ namespace editor {
 	public:
 		// Draws the camera's view into the texture, at the window's size in the last
 		// frame; call before the ImGui frame. `aspect_w` x `aspect_h`: the game's size;
-		// `exposure`: the sky's, as the game's (the path tracer's exposure).
+		// `exposure`: the tone curve's, as the game's (the path tracer's).
 		void render(raytrail::Entity selected, int aspect_w, int aspect_h, float exposure);
 		// The window. `open` goes false when it is closed.
 		void on_imgui_render(raytrail::Entity selected, bool& open);

@@ -51,8 +51,7 @@ namespace {
 		int width = 1280;
 		int height = 720;
 		bool vsync = true;
-		// The tone curve's exposure: the path-traced image's, or the sky's behind
-		// the raster view. (The sky itself is the scene's, in its file.)
+		// The tone curve's exposure: the path-traced image's, or the raster view's.
 		float exposure = 0.6f;
 
 		// "raytraced": render through the real-time path tracer instead of the
@@ -203,7 +202,7 @@ namespace {
 			raytrail::render::render_shadows({ t->position.x, t->position.y, t->position.z });
 			raytrail::render::clear_world(raytrail::Color{ 30, 30, 30, 255 });
 			raytrail::render::draw_sky(raytrail::scene::environment(raytrail::get_registry()), *t, *c, m_Config.exposure);
-			raytrail::render::render_world(t, c);
+			raytrail::render::render_world(t, c, m_Config.exposure);
 		}
 
 		void on_resize(int width, int height) override {

@@ -84,10 +84,10 @@ namespace raytrail {
 		InitWindow(config.width, config.height, config.title.c_str());
 		if (config.position) SetWindowPosition(config.position->x, config.position->y);
 		keep_window_on_screen();
-		ClearWindowState(FLAG_WINDOW_HIDDEN);
+		if (!config.hidden) ClearWindowState(FLAG_WINDOW_HIDDEN);
 		// Once shown: maximized while hidden, Windows would un-maximize it to where it
 		// was created, not to where it was then put.
-		if (config.maximized) MaximizeWindow();
+		if (config.maximized && !config.hidden) MaximizeWindow();
 		SetExitKey(0);
 
 		if (!config.vsync) {

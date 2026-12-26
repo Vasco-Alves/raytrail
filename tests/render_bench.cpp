@@ -218,11 +218,11 @@ int main(int argc, char** argv) {
 
 	SetTraceLogCallback(trace_log);
 	SetTraceLogLevel(LOG_INFO);
-	SetConfigFlags(FLAG_WINDOW_HIDDEN);
 	raytrail::AppConfig config;
 	config.title = "render_bench";
 	config.width = 64;
 	config.height = 64;
+	config.hidden = true;
 	if (!raytrail::init(config)) return 1;
 
 	raytrail::vfs::mount("engine", RAYTRAIL_ENGINE_ASSETS);
@@ -259,10 +259,10 @@ int main(int argc, char** argv) {
 			if (shadows) raytrail::render::render_shadows(eye);
 			BeginTextureMode(rt_tex);
 			raytrail::render::clear_world(raytrail::Color{ 30, 30, 30, 255 });
-			// (At the path tracer's exposure: 0.6 unless --exposure says otherwise.)
-			raytrail::render::draw_sky(raytrail::scene::environment(raytrail::get_registry()), camera_transform, camera,
-				exposure >= 0.0f ? exposure : 0.6f);
-			raytrail::render::render_world(&camera_transform, &camera);
+			// At the path tracer's exposure: 0.6 unless --exposure says otherwise.
+			const float view_exposure = exposure >= 0.0f ? exposure : 0.6f;
+			raytrail::render::draw_sky(raytrail::scene::environment(raytrail::get_registry()), camera_transform, camera, view_exposure);
+			raytrail::render::render_world(&camera_transform, &camera, view_exposure);
 			EndTextureMode();
 		};
 		// Timing several frames, skip a few first: the first one pays for driver-side

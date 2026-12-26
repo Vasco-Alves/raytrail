@@ -115,6 +115,15 @@ target_link_libraries(specular_albedo_lut PRIVATE engine raylib Jolt)
 add_executable(shader_check shader_check.cpp)
 target_link_libraries(shader_check PRIVATE raylib)
 
+# Dev tool: checks that the real-time views light a few small scenes as the path
+# tracer does (lighting.fs has its own copy of the tracer's formulas); run it after
+# changing either side's shading. The views need a GL context, so it opens a hidden
+# window and stays out of CTest too.
+add_executable(raster_check raster_check.cpp)
+target_compile_definitions(raster_check PRIVATE RAYTRAIL_ENGINE_ASSETS="${CMAKE_SOURCE_DIR}/engine/assets"
+	RAYTRAIL_DEMO_SKY="${CMAKE_SOURCE_DIR}/editor/assets/demo/environments/kloofendal_48d_partly_cloudy_puresky_1k.hdr")
+target_link_libraries(raster_check PRIVATE engine raylib Jolt)
+
 # Dev tool: benchmarks the path tracer's BVH against an exhaustive search over the
 # same primitives (build time, time per ray, tree depth). It reports timings rather
 # than assertions, so it's not registered with CTest either — run the Release build.

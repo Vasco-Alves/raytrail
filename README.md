@@ -72,7 +72,7 @@ One scene description, many consumers: the ECS is the single source of truth, an
 
 ### Game side
 
-- Real-time forward renderer with a custom lighting shader (point + directional lights) and **directional-light shadow maps** (PCF-filtered, camera-following, per-light toggle), lit by the scene's sky: its irradiance from every side in spherical harmonics, and with no directional light on, an HDR map's sun.
+- Real-time forward renderer that **lights a scene as the path tracer does** (the same linear colors, light units, GGX surfaces, exposure and tone curve), so it has the same colors while you edit it and once it is rendered, but for what takes following rays (light between objects, mirrors, glass): point + directional lights, **directional-light shadow maps** (PCF-filtered, camera-following, per-light toggle), and the scene's sky: its irradiance from every side in spherical harmonics, and with no directional light on, an HDR map's sun.
 - Play mode runs the full simulation loop (scripts → physics → transforms) with pause and single-step controls.
 
 ### Path tracer
@@ -156,7 +156,7 @@ Twelve headless tests — scene serialization round-trip, animation evaluation, 
 ctest --preset x64-debug
 ```
 
-Four dev tools build alongside them but stay out of CTest: `shader_check` compiles the engine's shaders (it opens a brief GL window), `specular_albedo_lut` regenerates the path tracer's specular albedo table from its GGX lobe, `bvh_bench` times the path tracer's BVH against an exhaustive search over the same primitives, and `render_bench` renders a scene file headlessly through the path tracer, as *Export to PNG* does, and reports the time per sample on either backend (`render_bench scene.json out.png --samples 256 --backend cpu`, `--view cost` for a debug view; run it without arguments for the options). Run the benchmarks from a Release build: `out/build/x64-release/bin/`.
+Five dev tools build alongside them but stay out of CTest: `shader_check` compiles the engine's shaders (it opens a brief GL window), `raster_check` checks that the real-time views light a few small scenes as the path tracer does (run it after changing the shading of either), `specular_albedo_lut` regenerates the path tracer's specular albedo table from its GGX lobe, `bvh_bench` times the path tracer's BVH against an exhaustive search over the same primitives, and `render_bench` renders a scene file headlessly through the path tracer, as *Export to PNG* does, and reports the time per sample on either backend (`render_bench scene.json out.png --samples 256 --backend cpu`, `--view cost` for a debug view; run it without arguments for the options). Run the benchmarks from a Release build: `out/build/x64-release/bin/`.
 
 ## Running
 

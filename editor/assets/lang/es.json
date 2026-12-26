@@ -228,7 +228,7 @@
 		"the demo's HDR sky, by Greg Zaal and Jarod Guest": "el cielo HDR de la demo, de Greg Zaal y Jarod Guest",
 		"Camera & Lens": "Cámara y objetivo",
 		"Exposure": "Exposición",
-		"Overall brightness before the tone curve.": "Brillo general antes de la curva de tonos.",
+		"Overall brightness before the tone curve, in Render mode and in the real-time views.": "Brillo general antes de la curva de tonos, en el modo Render y en las vistas en tiempo real.",
 		"Aperture": "Apertura",
 		"Depth of field: 0 = pinhole (all sharp); larger = more blur.\nClick an object in the viewport to focus on it.": "Profundidad de campo: 0 = estenopeica (todo nítido); más = más desenfoque.\nHaz clic en un objeto de la vista para enfocarlo.",
 		"Focus Distance": "Distancia de enfoque",

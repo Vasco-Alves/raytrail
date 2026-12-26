@@ -1,5 +1,7 @@
 #include "raytrail/render/raytracing_math.hpp"
+#include <rlgl.h>
 #include <cmath>
+#include <vector>
 
 namespace raytrail::raytracing {
 
@@ -292,6 +294,22 @@ namespace raytrail::raytracing {
 	// --- end of the generated table ---
 
 	const float* specular_albedo_table() { return kSpecularAlbedoLut; }
+
+	unsigned int create_specular_albedo_texture() {
+		const int n = SPECULAR_LUT_SIZE;
+		std::vector<float> texels(static_cast<size_t>(n) * n * 4, 0.0f);
+		for (int k = 0; k < n * n; ++k) {
+			texels[k * 4 + 0] = kSpecularAlbedoLut[k * 2 + 0]; // A
+			texels[k * 4 + 1] = kSpecularAlbedoLut[k * 2 + 1]; // B
+		}
+		const unsigned int id = rlLoadTexture(texels.data(), n, n, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
+		if (id == 0) return 0;
+		rlTextureParameters(id, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
+		rlTextureParameters(id, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
+		rlTextureParameters(id, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
+		rlTextureParameters(id, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
+		return id;
+	}
 
 	// The table's terms at dot(n, v) and roughness, interpolated bilinearly:
 	// the single-scattering albedo is F0 * A + B, and A + B that of a white lobe.

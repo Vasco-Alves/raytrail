@@ -406,11 +406,8 @@ namespace raytrail::raytracing {
 		};
 
 		// The entity's MaterialComponent, or else a plain diffuse surface in the
-		// shape colour / model tint. sRGB to linear with the usual pow 2.2.
+		// shape colour / model tint.
 		inline Surface surface_of(raytrail::Registry& registry, raytrail::entity::entity_id e, const raytrail::Color& fallback) {
-			const auto to_linear = [](const raytrail::Color& c) {
-				return Vector3{ std::pow(c.r / 255.0f, 2.2f), std::pow(c.g / 255.0f, 2.2f), std::pow(c.b / 255.0f, 2.2f) };
-			};
 			Surface s;
 			if (const auto* mat = registry.try_get_component<raytrail::components::MaterialComponent>(e)) {
 				s.base_color = to_linear(mat->albedo);

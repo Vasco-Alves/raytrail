@@ -509,11 +509,9 @@ namespace raytrail::systems {
 		// running sum of the linear samples, which the compute shader tonemaps
 		// into m_OutputTexture. Allocated only when the compute program exists.
 		unsigned int m_AccumTextureId = 0;
-		// The GGX lobe's albedo table (raytracing_math's specular_albedo_table)
-		// as an RGBA32F texture, sampled by the compute shader with bilinear
-		// filtering: A and B in red and green.
+		// The GGX lobe's albedo table, for the compute shader
+		// (raytracing::create_specular_albedo_texture).
 		unsigned int m_SpecularLutTexture = 0;
-		void create_specular_lut();
 		void recreate_accum_texture();
 
 		// BVH — rebuilt on reset_accumulation(registry)

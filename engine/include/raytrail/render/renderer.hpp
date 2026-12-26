@@ -47,8 +47,14 @@ namespace raytrail::render {
 	void render_shadows(Vector3 focus);
 
 	// --- Render ---
-	// If passed overrides, it renders from that perspective. If null, it automatically searches the ECS
-	void render_world(const raytrail::components::TransformComponent* override_transform = nullptr, const raytrail::components::CameraComponent* override_cam = nullptr);
+	// If passed overrides, it renders from that perspective. If null, it automatically searches the ECS.
+	// The light is worked out as the path tracer works it out (its linear
+	// colours, light units, BRDF and tone curve; lighting.fs), so give it the
+	// same `exposure` as draw_sky, the path tracer's: the world then has the
+	// brightness and the colours of a traced image, but for what takes
+	// following rays (light between objects, mirrors, glass).
+	void render_world(const raytrail::components::TransformComponent* override_transform, const raytrail::components::CameraComponent* override_cam,
+		float exposure);
 
 	// Makes the bound target opaque over `width` x `height`: what is blended into it
 	// (glass, see-through lines) leaves its alpha below 1, which would show through
