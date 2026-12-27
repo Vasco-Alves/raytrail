@@ -3040,8 +3040,8 @@ namespace editor {
 					"rasterizer: meant for retro, pixelated games (the low internal resolution\n"
 					"buys the samples). Needs a GPU with compute shaders (OpenGL 4.3);\n"
 					"falls back to the (slow) CPU tracer without one.\n\n"
-					"Resolution scale, samples/frame, bounces, sky and exposure are\n"
-					"captured from the current Raytracer Settings at export time."));
+					"Resolution scale, samples/frame, bounces and exposure are captured\n"
+					"from the current Raytracer Settings at export time; the sky is the scene's."));
 				ImGui::Checkbox("##Raytraced", &m_ExportGameRaytraced);
 				if (m_ExportGameRaytraced) {
 					ImGui::SameLine();

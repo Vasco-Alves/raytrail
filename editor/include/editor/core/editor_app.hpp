@@ -451,7 +451,7 @@ namespace editor {
 		bool m_BuildLearnLayout = false;
 		ImGuiID m_DockspaceId = 0;
 
-		// Play mode renders through the path tracer (toolbar "RT" toggle, set in
+		// Play mode renders through the path tracer (the Play button's menu, set in
 		// Edit mode). The raytracer starts/stops with play, renders one burst of
 		// samples per frame from the scene camera, and the viewport shows its
 		// output instead of the raster view.

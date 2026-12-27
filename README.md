@@ -2,7 +2,7 @@
 
 **A lab for learning how a path tracer makes an image, built on [raylib](https://www.raylib.com/). Build a scene, watch it trace on the CPU or the GPU, and open any pixel to see how it formed. The same scene also plays as a game.**
 
-> Version 1.1.1 · C++23 · MIT · Windows (primary), Linux (builds, lightly tested), macOS (experimental: CPU path tracing only — Apple's OpenGL has no compute shaders)
+> Version 2.0.0 · C++23 · MIT · Windows (primary), Linux (builds, lightly tested), macOS (experimental: CPU path tracing only — Apple's OpenGL has no compute shaders)
 
 ![The editor in Render mode: a pixel's paths over the image in the Path Inspector, and in 3D in the Trail View](docs/images/editor_hero.png)
 
@@ -81,7 +81,7 @@ One scene description, many consumers: the ECS is the single source of truth, an
 
 - **Path tracer** (CPU and GPU compute backends with matching features): a GGX microfacet BRDF (metallic-roughness) sampled through its visible normals, next-event estimation with multiple importance sampling (of emitters and the sky's map), soft shadows from area lights, inverse-square falloff, glass with Fresnel + Beer–Lambert tinting (with per-material tint strength), depth of field with click-to-focus, exposure, firefly clamping, ACES tonemapping, progressive accumulation.
 - **The scene's sky** — a gradient from the horizon to the zenith, or an **HDR map**: a Radiance `.hdr` panorama of the whole sky (equirectangular), turned to taste, that the path tracer shows behind the scene, in mirrors and through glass, and that lights it from every side, sampled as a light where its light is (a sun converges about as fast as the gradient); with its intensity and an ambient fill (the map's average), saved with the scene (Raytracer Settings > Environment, with undo; pick a `.hdr` from the project or drop one from the Content Browser). The Scene View, the Camera Preview and the game's raster view show it behind the world as the path tracer does, and are lit by it: the sky's light from every side, and an HDR map's sun, shadows and all, while the scene has no directional light on. New projects come with one, from Poly Haven.
-- **RT Play** — flip the toolbar's "RT" toggle and Play mode renders through the path tracer in real time, built for retro/pixelated games: low internal resolution buys the per-frame samples, and a locked noise pattern turns residual grain into stable dithering. Export Game can ship the same renderer (`Raytraced renderer` checkbox).
+- **RT Play** — choose *Path tracer* in the menu beside the toolbar's **Play** and the scene plays through it in real time, built for retro/pixelated games: low internal resolution buys the per-frame samples, and a locked noise pattern turns residual grain into stable dithering. Export Game can ship the same renderer (its *Path-Traced* option).
 - **Feature toggles + quality presets** (Full / Lite / Flat) — turn off the *stochastic* features (indirect GI, soft shadows) and the image is noise-free at one sample per pixel, mirrors and sharp glass still intact, running at full framerate. The Flat preset (direct light + hard shadows) is a crisp, zero-noise renderer ideal for a simple game; presets and toggles ship with raytraced exports.
 - **Watchdog-safe GPU dispatch** — large frames render in row bands so heavy exports can't trigger an OS driver reset.
 - **PNG export** — its own resolution/samples/bounces, independent of the viewport, with progress and cancel.
@@ -121,7 +121,7 @@ The editor and the game runtime are two front-ends over the same engine API.
 
 > **Just want to try it?** Grab a prebuilt zip from the [Releases](../../releases) page — no compiler needed. Building from source is for contributors, forks, and platforms without a prebuilt download.
 
-Requires a C++23 compiler, CMake ≥ 3.5 (3.21+ recommended), and a GPU/driver with **OpenGL 4.3** (raylib requests a 4.3 context at startup; the GPU path-tracer backend uses compute shaders). The build statically links the MSVC runtime and pulls every dependency from `vendor/` via `add_subdirectory`, so make sure the submodules are present.
+Requires a C++23 compiler, CMake ≥ 3.21, and a GPU/driver with **OpenGL 4.3** (raylib requests a 4.3 context at startup; the GPU path-tracer backend uses compute shaders). The build statically links the MSVC runtime and pulls every dependency from `vendor/` via `add_subdirectory`, so make sure the submodules are present.
 
 On Linux, raylib also needs the X11 and OpenGL development packages, and the CPU path tracer only runs multithreaded when TBB is installed (without it the build still succeeds and that backend runs on one thread). On Debian/Ubuntu:
 

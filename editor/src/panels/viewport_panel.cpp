@@ -429,7 +429,7 @@ namespace editor {
 		// ==========================================
 		// RENDER OUTPUT TOGGLE
 		// ==========================================
-		// The caller passes the raytraced texture only when it should replace the raster view (Render mode, or Play mode with the RT toggle on).
+		// The caller passes the raytraced texture only when it should replace the raster view (Render mode, or Play mode through the path tracer).
 		if (raytraced_texture && raytraced_texture->id != 0) {
 			// Draw the Raytracer texture, stretched to perfectly fit the viewport bounds
 			rlImGuiImageSize(raytraced_texture, (int)m_Bounds.x, (int)m_Bounds.y);
