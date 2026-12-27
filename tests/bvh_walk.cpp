@@ -8,8 +8,9 @@
 // hit, within the range their light sample recorded. Then the editor's view
 // of a walk (editor/panels/bvh_walk_view.hpp): its steps take every event in
 // order, an inner node with its two children; its tally ends on the walk's
-// count; and every step draws the ray and something to look at. No window,
-// no GPU.
+// count; and every step draws the ray and something to look at. And both
+// trees stay within the depth the GPU's stack allows, whatever they hold. No
+// window, no GPU.
 
 #include "editor/panels/bvh_walk_view.hpp"
 
@@ -325,6 +326,61 @@ int main() {
 		check(ordered, "of two children crossed, the nearer is visited first");
 		// The scene's finite part leaves the floor's slab out.
 		check(walk.scene_hi.x - walk.scene_lo.x < 20.0f && walk.scene_lo.y > -5.0f, "the scene's finite part leaves the floor's slab out");
+	}
+
+	// --- Trees only as deep as the GPU's stack allows, whatever they hold ---
+	{
+		// Boxes without area make the deepest trees, the builder splitting them
+		// off one at a time: triangles squashed onto a line, and shapes scaled
+		// down to nothing in a row. What is worth hitting is still found.
+		const auto depth_of = [](const auto& nodes, size_t& held) {
+			int deepest = 0;
+			held = 0;
+			std::vector<std::pair<uint32_t, int>> todo{ { 0u, 0 } };
+			while (!todo.empty()) {
+				const auto [i, depth] = todo.back();
+				todo.pop_back();
+				deepest = std::max(deepest, depth);
+				if (nodes[i].is_leaf()) held += nodes[i].triangle_count;
+				else for (uint32_t child : { nodes[i].left_child, nodes[i].left_child + 1 }) todo.push_back({ child, depth + 1 });
+			}
+			return deepest;
+		};
+		size_t held = 0;
+
+		std::vector<float> flat;
+		for (int i = 0; i < 100; ++i)
+			for (float x : { 0.0f, 0.05f, 0.02f }) flat.insert(flat.end(), { 0.1f * i + x, 0.0f, 0.0f });
+		flat.insert(flat.end(), { -20.0f, -20.0f, -1.0f, 20.0f, -20.0f, -1.0f, 0.0f, 20.0f, -1.0f });
+		::Mesh flat_mesh{};
+		flat_mesh.vertexCount = static_cast<int>(flat.size() / 3);
+		flat_mesh.triangleCount = flat_mesh.vertexCount / 3;
+		flat_mesh.vertices = flat.data();
+		::Model flat_model{};
+		flat_model.transform = MatrixIdentity();
+		flat_model.meshCount = 1;
+		flat_model.meshes = &flat_mesh;
+		TriangleBVH deep;
+		deep.build_from_model(flat_model);
+		check(depth_of(deep.m_nodes, held) == raytrail::raytracing::MODEL_BVH_MAX_DEPTH && held == 101,
+			"a model's tree stops at its depth, every triangle in a leaf");
+		float t = 0.0f;
+		Vector3 n{};
+		check(deep.intersect({ 1.0f, 1.0f, 4.0f }, { 0.0f, 0.0f, -1.0f }, t, n) && std::abs(t - 5.0f) < 1e-4f,
+			"and a ray finds the triangle behind them");
+
+		raytrail::Registry row;
+		for (int i = 0; i < 100; ++i)
+			add_shape(row, Shape3DComponent::Sphere, { 0.1f * i, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, raytrail::Color{ 200, 200, 200 });
+		const auto ball = add_shape(row, Shape3DComponent::Sphere, { 1.0f, 1.0f, -1.0f }, { 0.5f, 0.5f, 0.5f }, raytrail::Color{ 200, 200, 200 });
+		raytrail::systems::transform_update(row);
+		BVH tree;
+		tree.build(row);
+		check(depth_of(tree.m_nodes, held) == raytrail::raytracing::SCENE_BVH_MAX_DEPTH && held == 101,
+			"the scene's tree stops at its depth, every shape in a leaf");
+		const Vector3 down = { 0.0f, 0.0f, -1.0f };
+		const auto found = tree.traverse({ 1.0f, 1.0f, 4.0f }, down, inverse(down), FLT_MAX);
+		check(found && found->entity == ball && std::abs(found->hit_distance - 4.5f) < 1e-4f, "and a ray finds the ball among them");
 	}
 
 	// --- Any hit: shadow rays stop at the first opaque surface, and go past glass ---

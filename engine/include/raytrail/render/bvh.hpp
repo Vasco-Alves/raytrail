@@ -69,6 +69,18 @@ namespace raytrail::raytracing {
 		struct NoCost : BvhListener {};
 	}
 
+	// How many levels a tree may go below its root: a node that deep stays a
+	// leaf, whatever it holds. A walk leaves at most one node per level for
+	// later, and the GPU keeps those of both levels, the scene's and a model's,
+	// in one stack of 64 (raytracer.comp's walk_stack says what a larger one
+	// costs), so together they can't pass it. No ordinary scene gets near them:
+	// the demo's trees go 3 and 22 levels down, its dragon having 100,000
+	// triangles. What would is a split that takes one thing off at a time, as
+	// triangles squashed onto a line do.
+	inline constexpr int SCENE_BVH_MAX_DEPTH = 24;
+	inline constexpr int MODEL_BVH_MAX_DEPTH = 40;
+	static_assert(SCENE_BVH_MAX_DEPTH + MODEL_BVH_MAX_DEPTH <= 64, "raytracer.comp's walk_stack holds 64");
+
 	// ============================================================
 	// BLAS: Triangle BVH (Upgraded to an actual Tree!)
 	// ============================================================
@@ -223,7 +235,7 @@ namespace raytrail::raytracing {
 		}
 
 		// The SAH Builder for the Triangles
-		void subdivide(uint32_t node_idx, uint32_t first, uint32_t count) {
+		void subdivide(uint32_t node_idx, uint32_t first, uint32_t count, int depth = 0) {
 			for (uint32_t i = first; i < first + count; ++i) {
 				const Triangle& tri = m_triangles[m_triangle_indices[i]];
 				m_nodes[node_idx].bounds.grow(tri.v0);
@@ -231,8 +243,9 @@ namespace raytrail::raytracing {
 				m_nodes[node_idx].bounds.grow(tri.v2);
 			}
 
-			// Stop branching if we have very few triangles in this box
-			if (count <= 2) {
+			// Stop branching if we have very few triangles in this box, or the
+			// tree is as deep as it may be
+			if (count <= 2 || depth >= MODEL_BVH_MAX_DEPTH) {
 				m_nodes[node_idx].first_triangle = first;
 				m_nodes[node_idx].triangle_count = count;
 				return;
@@ -296,8 +309,8 @@ namespace raytrail::raytracing {
 
 			m_nodes[node_idx].left_child = left_child_idx;
 
-			subdivide(left_child_idx, first, best_split);
-			subdivide(left_child_idx + 1, first + best_split, count - best_split);
+			subdivide(left_child_idx, first, best_split, depth + 1);
+			subdivide(left_child_idx + 1, first + best_split, count - best_split, depth + 1);
 		}
 	};
 
@@ -773,14 +786,14 @@ namespace raytrail::raytracing {
 		// Build helpers
 		// ----------------------------------------------------------
 
-		void subdivide(uint32_t node_idx, uint32_t first, uint32_t count) {
+		void subdivide(uint32_t node_idx, uint32_t first, uint32_t count, int depth = 0) {
 
 			// Compute the bounding box for this set
 			for (uint32_t i = first; i < first + count; ++i)
 				m_nodes[node_idx].bounds.grow(m_prims[m_prim_indices[i]].aabb);
 
-			// Leaf: 4 or fewer primitives
-			if (count <= 4) {
+			// Leaf: 4 or fewer primitives, or as deep as the tree may be
+			if (count <= 4 || depth >= SCENE_BVH_MAX_DEPTH) {
 				m_nodes[node_idx].first_triangle_index = first;
 				m_nodes[node_idx].triangle_count = count;
 				return;
@@ -857,8 +870,8 @@ namespace raytrail::raytracing {
 			m_nodes[node_idx].left_child = left_child_idx;
 
 			// Recurse using the newly allocated node indices
-			subdivide(left_child_idx, first, best_split);
-			subdivide(left_child_idx + 1, first + best_split, count - best_split);
+			subdivide(left_child_idx, first, best_split, depth + 1);
+			subdivide(left_child_idx + 1, first + best_split, count - best_split, depth + 1);
 		}
 
 		// ----------------------------------------------------------

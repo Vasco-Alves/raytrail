@@ -441,13 +441,35 @@ bool intersect_triangle_mt(vec3 ro, vec3 rd, vec3 v0, vec3 v1, vec3 v2, out floa
 }
 
 // ============================================================================
+// THE WALKS' STACK
+// ============================================================================
+// The nodes a BVH walk leaves for later: the scene's and, on top of them, those
+// of the model being tested. One array for both, and global on purpose. An array
+// indexed at run time lives in each thread's local memory, and an NVIDIA GPU runs
+// a kernel that asks for more than 256 bytes of it per thread on fewer of its
+// cores (SMs), in proportion. Nothing says so: the GPU still reads 100% busy.
+// (Measured on an RTX 4070 Laptop, counting the cores a kernel ran on with
+// GL_NV_shader_thread_group; NVIDIA doesn't document it.) Two int[64] declared
+// inside the walks, which the compiler inlines at each of the four calls of
+// traverse_scene, took 2 KB: 4 of its 36 cores, and samples about 8 times slower
+// than with this one, which has them all.
+// These 64 ints are those 256 bytes to the last: two more lose 4 cores, and a
+// table of nine colours indexed at run time, anywhere in the kernel, 30 of them
+// (the entries of both then take 16 bytes each). And they are enough for any
+// scene: a walk leaves at most one node per level it goes down, and the two trees
+// are at most 64 levels deep together (bvh.hpp).
+const int WALK_STACK_SIZE = 64;
+int walk_stack[WALK_STACK_SIZE];
+
+// ============================================================================
 // BLAS TRAVERSAL
 // ============================================================================
-bool traverse_blas(vec3 ro, vec3 rd, int blas_root, float max_t, out float best_t, out vec3 best_n) {
+// `base`: where its part of the stack starts, over what the scene's walk left.
+bool traverse_blas(vec3 ro, vec3 rd, int blas_root, float max_t, int base, out float best_t, out vec3 best_n) {
     vec3 inv_dir = safe_inv_dir(rd); best_t = max_t; bool hit = false;
-    int stack[64]; int top=0; stack[top++]=blas_root;
-    while (top > 0) {
-        GPUNode node = blas_nodes[stack[--top]];
+    int top=base; walk_stack[top++]=blas_root;
+    while (top > base) {
+        GPUNode node = blas_nodes[walk_stack[--top]];
         if (intersect_aabb(ro, inv_dir, node.bounds_min, node.bounds_max, best_t) >= 1e37) continue;
         COUNT_NODE();
         // Descend along the nearer child, pushing the farther one, until a
@@ -459,8 +481,8 @@ bool traverse_blas(vec3 ro, vec3 rd, int blas_root, float max_t, out float best_
             float tr = intersect_aabb(ro, inv_dir, blas_nodes[r].bounds_min, blas_nodes[r].bounds_max, best_t);
             int next;
             if (tl < 1e37 && tr < 1e37) {
-                if (tl <= tr) { stack[top++] = r; next = l; }
-                else          { stack[top++] = l; next = r; }
+                if (tl <= tr) { walk_stack[top++] = r; next = l; }
+                else          { walk_stack[top++] = l; next = r; }
             } else if (tl < 1e37) next = l;
             else if (tr < 1e37) next = r;
             else { at_leaf = false; break; }
@@ -489,7 +511,7 @@ bool traverse_scene(Ray ray, float max_t, out HitInfo hit) {
     vec3 ro = ray.origin;
     vec3 inv_dir = safe_inv_dir(ray.direction);
     float best_t = max_t; bool found = false;
-    int stack[64]; int top=0; stack[top++]=0;
+    int top=0; walk_stack[top++]=0;
 
     while (top > 0) {
 #ifdef NO_BVH
@@ -500,7 +522,7 @@ bool traverse_scene(Ray ray, float max_t, out HitInfo hit) {
         node.count = uint(num_primitives);
         bool at_leaf = true;
 #else
-        GPUNode node = tlas_nodes[stack[--top]];
+        GPUNode node = tlas_nodes[walk_stack[--top]];
         if (intersect_aabb(ro, inv_dir, node.bounds_min, node.bounds_max, best_t) >= 1e37) continue;
         COUNT_NODE();
         // Descend along the nearer child, pushing the farther one, until a
@@ -512,8 +534,8 @@ bool traverse_scene(Ray ray, float max_t, out HitInfo hit) {
             float tr = intersect_aabb(ro, inv_dir, tlas_nodes[r].bounds_min, tlas_nodes[r].bounds_max, best_t);
             int next;
             if (tl < 1e37 && tr < 1e37) {
-                if (tl <= tr) { stack[top++] = r; next = l; }
-                else          { stack[top++] = l; next = r; }
+                if (tl <= tr) { walk_stack[top++] = r; next = l; }
+                else          { walk_stack[top++] = l; next = r; }
             } else if (tl < 1e37) next = l;
             else if (tr < 1e37) next = r;
             else { at_leaf = false; break; }
@@ -547,7 +569,7 @@ bool traverse_scene(Ray ray, float max_t, out HitInfo hit) {
                     float scale = length(ld);
                     ld /= scale;
                     float local_t; vec3 local_n;
-                    if (traverse_blas(lo, ld, prim.blas_root_index, best_t * scale, local_t, local_n)) {
+                    if (traverse_blas(lo, ld, prim.blas_root_index, best_t * scale, top, local_t, local_n)) {
                         t = local_t / scale;
                         n = normalize(rl_transform_dir(prim.normal_matrix, local_n)); prim_hit = true;
                     }
