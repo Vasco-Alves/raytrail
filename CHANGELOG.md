@@ -10,6 +10,9 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - **The Linux zip runs on older systems**: it is made on Ubuntu 22.04 and needs glibc 2.35 or later. 2.0.0's needs 2.43.
 
+### Fixed
+- **The first build of a clone on Windows left raylib, GLFW and Lua unoptimized**, with their asserts on: the root `CMakeLists.txt` emptied C's compiler flags before C was enabled, and they were only right once CMake had run again in the same folder. 2.0.0's zip came from such a folder and isn't affected.
+
 ## [2.0.0] - 2026-12-27
 
 Mini Engine Raylib is now **Raytrail**, a lab for learning how a path tracer makes an image. *Learn* is a course of thirty-seven lessons, from the geometry of the plane to the BVH, with figures to drag and exercises that check themselves, in English and in Spanish. In *Create*, the path tracer works in the open: any pixel's paths over the image and in 3D, the light bounce by bounce, the BVH's walk box by box, each technique with and without it. It has a GGX BRDF, multiple importance sampling and HDR skies, the real-time views light a scene as it does, and the editor has a new look from the hub to the Inspector.
