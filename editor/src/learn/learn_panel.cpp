@@ -1,4 +1,5 @@
 #include "editor/learn/learn_panel.hpp"
+#include "editor/ui/code_box.hpp"
 #include "editor/ui/ease.hpp"
 #include "editor/ui/i18n.hpp"
 #include "editor/ui/rich_text.hpp"
@@ -477,9 +478,15 @@ namespace editor {
 		ui::RichStyle body;
 		body.size = size;
 		body.alpha = alpha;
-		for (const std::string& paragraph : step.text) {
+		for (const lessons::Paragraph& paragraph : step.text) {
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + shift);
-			ui::rich_text(paragraph.c_str(), width, body);
+			if (paragraph.code) {
+				ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * alpha);
+				ui::code_block(paragraph.text, ui::CodeLanguage::Glsl, paragraph.from, width);
+				ImGui::PopStyleVar();
+			} else {
+				ui::rich_text(paragraph.text.c_str(), width, body);
+			}
 			ImGui::Dummy(ImVec2(0.0f, size * 0.55f));
 		}
 

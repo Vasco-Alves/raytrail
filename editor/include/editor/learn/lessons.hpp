@@ -49,6 +49,19 @@
 // in a little LaTeX, $inline$ or $$on a line of their own$$. An image (a PNG, in
 // assets/lessons) shows under the step's figure, with its caption.
 //
+// Among a step's paragraphs there can be code to read, a few lines of GLSL in a box of
+// their own (up to 62 letters each: longer ones are drawn smaller):
+//
+//         "text": [
+//           "The sky's colour, as Raytrail has it:",
+//           { "glsl": [ "sky = mix(sky_horizon, sky_zenith, 0.5 * (dir.y + 1.0));" ],
+//             "from": "engine/assets/shaders/sky.fs" }
+//         ]
+//
+// "from", when they're Raytrail's own, is their file in its repository: the lessons test
+// checks that they're there as they're quoted, but for the comments and the blanks. A
+// comment that is only "// ..." says that some are left out.
+//
 // In a figure's place a step can have a code exercise, which the reader writes in Lua:
 //
 //         "task": "Make `half` give half of what it's given.",
@@ -56,6 +69,7 @@
 //
 // Its file (in assets/lessons/code) has the code it starts with, a solution, the picture
 // it draws and the checks it's to pass: learn/code_exercise.hpp says how one is written.
+// One with nothing to solve, code to play with, has no task.
 //
 // A step's figure is drawn above its words (learn/figures.hpp). "show" names the
 // parts it shows besides what it always shows; they ease in and out as the steps go
@@ -338,8 +352,9 @@
 //
 //   course.json:  { "parts": [ { "title": "...", "summary": "..." } ] }
 //
-// A code exercise is translated in a file of its own, of the same name: the same code
-// with its comments, its checks' names and their hints in the language
+// The code among a step's paragraphs is in its translation too, the same with its comments
+// in the language. A code exercise is translated in a file of its own, of the same name:
+// the same code with its comments, its checks' names and their hints in the language
 // (es/code/half.lua).
 //
 // What a translation leaves out stays in English; the lessons test checks that each
@@ -433,9 +448,17 @@ namespace editor::lessons {
 		bool watch = false; // a video
 	};
 
+	// Words, rich text; or a few lines of GLSL to read.
+	struct Paragraph {
+		std::string text;
+		bool code = false; // it's GLSL
+		std::string from;  // Raytrail's file it's quoted from ("": of no file)
+		bool operator==(const Paragraph&) const = default;
+	};
+
 	struct Step {
 		std::string title;
-		std::vector<std::string> text;     // paragraphs
+		std::vector<Paragraph> text;
 		std::vector<std::string> try_this; // things to try, one each
 		std::string task;                  // the figure's exercise, or the code's, in words ("" without one)
 		std::optional<Figure> figure;

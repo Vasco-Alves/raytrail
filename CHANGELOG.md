@@ -5,12 +5,15 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
-- **Graphics programming**, the course's seventh part, starts: the reader writes the code. Its first lesson, *A ray and a sphere, in code*, takes the quadratic of *Where a ray meets a circle* to a function in Lua that returns the nearest hit in front of the camera.
-  - **Code exercises:** the picture is drawn with what the reader writes, as they type, a few rows in each frame, and so are the checks run: each a ray whose answer is known, and the first that fails says why. With the mouse over a pixel, the page says what the function gives there.
+- **Graphics programming**, the course's seventh part, starts: the reader writes the code, in Lua. Its first three lessons go from a function that gives each place a colour to a small ray tracer. *An image is a function* draws a gradient, a disc and an edge without steps, and ends with the same lines in GLSL, as a graphics card runs them. *A ray and a sphere, in code* takes the quadratic of *Where a ray meets a circle* to the nearest hit in front of the camera, the normal and the light. *A small ray tracer* goes from one sphere to a scene, with a ground, shadows and a mirror, in seventy lines to change at will.
+  - **Code exercises:** the picture is painted with what the reader writes, as they type, and so are the checks run: each a call whose answer is known, and the first that fails says why. With the mouse over a pixel, the page says what the function gives there.
+  - **The picture is painted by several threads**, rough at first and then whole, so that the page never waits for it: the ray tracer of seventy lines draws its 960 by 540 pixels in about a second and a half on a laptop.
+  - **Code to change**, with nothing to solve, is in the steps that show something instead of asking for it. **Already written** opens the functions a step gives done, the ones written in the steps before.
+  - **GLSL in the words**, in colours: the reader's lines as a graphics card takes them, and Raytrail's own, with their file. A test checks that they're still in it.
   - **Mistakes** are explained in the reader's language, on their line, for someone new to Lua: a missing `end`, `!=` for `~=`, a name nobody gave a value. A loop without an end is cut short in a few hundredths of a second, and its line named.
   - **A box to write in:** the code's words in colours, its lines numbered and set in as they're typed, Tab and Shift+Tab for whole blocks, undo. *Lua in ten lines* opens under it and stays while you write.
   - **What is written is kept** with the progress. *Start again* goes back to the first code (and *Bring my code back* undoes that), and *See a solution* is always there.
-  - **Each exercise is a file** in `editor/assets/lessons/code`, all Lua, so new ones need no compiling. `docs/LEARNING.md` says how one is made, and what the part's other nine lessons will be.
+  - **Each exercise is a file** in `editor/assets/lessons/code`, all Lua, so new ones need no compiling. `docs/LEARNING.md` says how one is made, and what the part's other seven lessons will be.
 - **Continuous integration**: GitHub Actions builds Raytrail and runs its tests on Windows and Linux on every push to `dev` and `master` and on every pull request, and packs a zip for each.
 
 ### Changed

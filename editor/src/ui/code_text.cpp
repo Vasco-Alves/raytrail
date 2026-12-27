@@ -10,11 +10,31 @@ namespace editor::ui {
 
 		using Kind = CodeToken::Kind;
 
-		constexpr std::string_view kKeywords[] = {
+		constexpr std::string_view kLuaWords[] = {
 			"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in",
 			"local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
 		};
-		constexpr std::string_view kSigns[] = { "...", "==", "~=", "<=", ">=", "//", "::", "<<", ">>", ".." };
+		constexpr std::string_view kLuaSigns[] = { "...", "==", "~=", "<=", ">=", "//", "::", "<<", ">>", ".." };
+
+		constexpr std::string_view kGlslWords[] = {
+			"break", "buffer", "case", "const", "continue", "default", "discard", "do", "else", "false", "for", "if", "in",
+			"inout", "layout", "out", "readonly", "return", "struct", "switch", "true", "uniform", "void", "while", "writeonly",
+		};
+		constexpr std::string_view kGlslTypes[] = { // words too, but for the calls that make one: vec3(1.0)
+			"bool", "double", "float", "int", "uint", "bvec2", "bvec3", "bvec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4",
+			"vec2", "vec3", "vec4", "mat2", "mat3", "mat4", "image2D", "sampler2D", "samplerCube",
+		};
+		constexpr std::string_view kGlslSigns[] = { "<<=", ">>=", "==", "!=", "<=", ">=", "&&", "||", "^^", "++", "--", "+=", "-=", "*=", "/=", "<<", ">>" };
+
+		template <size_t N>
+		bool among(const std::string_view (&words)[N], std::string_view w) { return std::find(std::begin(words), std::end(words), w) != std::end(words); }
+		// The sign `code` starts with, of those of more than one letter (else, one).
+		template <size_t N>
+		size_t sign_length(const std::string_view (&signs)[N], std::string_view code) {
+			for (const std::string_view sign : signs)
+				if (code.starts_with(sign)) return sign.size();
+			return 1;
+		}
 
 		bool letter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 		bool digit(char c) { return c >= '0' && c <= '9'; }
@@ -65,7 +85,8 @@ namespace editor::ui {
 
 	} // namespace
 
-	std::vector<CodeToken> lua_tokens(std::string_view code) {
+	std::vector<CodeToken> code_tokens(std::string_view code, CodeLanguage language) {
+		const bool lua = language == CodeLanguage::Lua;
 		std::vector<CodeToken> tokens;
 		const size_t n = code.size();
 		size_t p = 0;
@@ -77,16 +98,25 @@ namespace editor::ui {
 			const char c = code[p];
 			if (blank(c)) {
 				++p;
-			} else if (c == '-' && p + 1 < n && code[p + 1] == '-') {
+			} else if (lua && c == '-' && p + 1 < n && code[p + 1] == '-') {
 				size_t end = long_end(code, p + 2);
 				if (end == p + 2) end = std::min(n, code.find('\n', p));
 				add(Kind::Comment, end);
-			} else if (c == '"' || c == '\'') {
+			} else if (lua && (c == '"' || c == '\'')) {
 				size_t end = p + 1;
 				while (end < n && code[end] != c && code[end] != '\n') end += code[end] == '\\' && end + 1 < n ? 2 : 1;
 				add(Kind::String, std::min(n, end < n && code[end] == c ? end + 1 : end));
-			} else if (c == '[' && long_end(code, p) != p) {
+			} else if (lua && c == '[' && long_end(code, p) != p) {
 				add(Kind::String, long_end(code, p));
+			} else if (!lua && c == '/' && p + 1 < n && code[p + 1] == '/') {
+				add(Kind::Comment, std::min(n, code.find('\n', p)));
+			} else if (!lua && c == '/' && p + 1 < n && code[p + 1] == '*') {
+				const size_t close = code.find("*/", p + 2);
+				add(Kind::Comment, close == std::string_view::npos ? n : close + 2);
+			} else if (!lua && c == '#' && p + 1 < n && letter(code[p + 1])) { // #version, #define
+				size_t end = p + 1;
+				while (end < n && letter(code[end])) ++end;
+				add(Kind::Keyword, end);
 			} else if (digit(c) || (c == '.' && p + 1 < n && digit(code[p + 1]))) {
 				size_t end = p + 1;
 				while (end < n) {
@@ -102,25 +132,18 @@ namespace editor::ui {
 				size_t end = p + 1;
 				while (end < n && (letter(code[end]) || digit(code[end]))) ++end;
 				const std::string_view w = code.substr(p, end - p);
-				if (std::find(std::begin(kKeywords), std::end(kKeywords), w) != std::end(kKeywords)) {
-					add(Kind::Keyword, end);
-				} else {
-					size_t next = end;
-					while (next < n && (code[next] == ' ' || code[next] == '\t')) ++next;
-					add(next < n && code[next] == '(' ? Kind::Call : Kind::Name, end);
-				}
+				size_t next = end;
+				while (next < n && (code[next] == ' ' || code[next] == '\t')) ++next;
+				const bool called = next < n && code[next] == '(';
+				if (lua ? among(kLuaWords, w) : among(kGlslWords, w) || (!called && among(kGlslTypes, w))) add(Kind::Keyword, end);
+				else add(called ? Kind::Call : Kind::Name, end);
 			} else if (beyond_ascii(c)) {
 				size_t end = p + 1;
 				while (end < n && beyond_ascii(code[end])) ++end; // never half a letter
 				add(Kind::Sign, end);
 			} else {
-				size_t end = p + 1;
-				for (const std::string_view sign : kSigns)
-					if (code.substr(p, sign.size()) == sign) {
-						end = p + sign.size();
-						break;
-					}
-				add(Kind::Sign, end);
+				const std::string_view rest = code.substr(p);
+				add(Kind::Sign, p + (lua ? sign_length(kLuaSigns, rest) : sign_length(kGlslSigns, rest)));
 			}
 		}
 		return tokens;

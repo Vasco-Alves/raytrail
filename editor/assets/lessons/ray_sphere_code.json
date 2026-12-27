@@ -1,13 +1,13 @@
 {
     "title": "A ray and a sphere, in code",
-    "summary": "The quadratic of a ray and a sphere, in ten lines you write yourself: the picture appears when the function is right.",
+    "summary": "The quadratic of a ray and a sphere, written by you a few lines at a time: first the outline, then the nearest hit, and with the normal and the light, a ball.",
     "steps": [
         {
             "title": "A function that answers",
             "text": [
                 "In *Where a ray meets a circle*, a ray met a circle, or a sphere, at $$t = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$ On paper that is a formula. In a program it is a **function**: it's given a ray and a sphere, and it answers with the $t$ where they meet.",
                 "A picture is made by asking it again and again. Each pixel sends a ray from the camera: if the function answers with a $t$, the pixel shows that point of the sphere; if it answers that there is none, the pixel shows the sky.",
-                "In the next step you write that function, in **Lua**, a small language made to go inside other programs (the scripts of a Raytrail game are written in it too). You don't need to know it: what it takes fits in ten lines, and they are one click away, over the code."
+                "In the next steps you write that function in two parts, and then what gives the ball its shape: the normal and the light. What you write in one step, the later ones have ready."
             ],
             "try": [
                 "Drag the ray off the sphere: that's a ray for which the function has no $t$ to give."
@@ -15,11 +15,23 @@
             "figure": { "kind": "ray_sphere", "show": [ "sphere", "hits" ] }
         },
         {
+            "title": "Your turn: three numbers",
+            "text": [
+                "Before there is a $t$, there are three numbers. They come from putting the ray, $\\mathbf{O} + t\\,\\mathbf{D}$, into the equation of the sphere, as in *Where a ray meets a circle*: $$a = \\mathbf{D} \\cdot \\mathbf{D}$$ $$b = 2\\,\\mathbf{D} \\cdot (\\mathbf{O} - \\mathbf{C})$$ $$c = \\lVert \\mathbf{O} - \\mathbf{C} \\rVert^2 - r^2$$",
+                "In the code, points and directions are `vec3`, and one is taken from another whole: $\\mathbf{O} - \\mathbf{C}$ is there already, with the name `oc`. The dot product is `dot(u, v)`, and the length of a vector squared is its dot product with itself.",
+                "With three numbers there's already a picture. The sign of the discriminant, $b^2 - 4ac$, says whether the ray meets the sphere, and that is enough for its outline."
+            ],
+            "try": [
+                "Put the mouse over the picture: it tells you the three numbers for that pixel's ray, and the discriminant. Cross the edge of the sphere and watch it change sign."
+            ],
+            "task": "Make `abc` return the three numbers of the quadratic, $a$, $b$ and $c$.",
+            "code": "code/three_numbers.lua"
+        },
+        {
             "title": "Your turn: the nearest hit",
             "text": [
-                "The three numbers are in the code already: $a$, $b$ and $c$, as in *Where a ray meets a circle*. The decision is missing. With a negative discriminant there is no hit, and the function returns `nil`. Otherwise there are two: $$t = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$ and the camera sees **the first one that is in front of it**.",
-                "The picture calls your function once for each pixel. With what it returns, it works out the normal and shows it as a colour.",
-                "The picture shows whether you're on the right track; the checks, what is wrong. Each one is a ray whose answer is known."
+                "The three numbers are in the code already, as you have just written them. The decision is missing. With a negative discriminant there is no hit, and the function returns `nil`. Otherwise there are two: $$t = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$ and the camera sees **the first one that is in front of it**.",
+                "The picture calls your function once for each pixel. With what it returns, it works out the normal and shows it as a colour."
             ],
             "try": [
                 "Write a loop without an end, `while true do end`: the lesson cuts it short and tells you which line it's in.",
@@ -27,10 +39,51 @@
             ],
             "task": "Make `hit_sphere` return the $t$ of the first hit in front of the camera, or `nil` if there is none.",
             "code": "code/nearest_hit.lua"
+        },
+        {
+            "title": "The normal as a colour",
+            "text": [
+                "This is the program that drew the last picture, whole. With $t$, the ray says where it lands, $\\mathbf{P} = \\mathbf{O} + t\\,\\mathbf{D}$, and the point says which way the surface faces there: the radius that reaches it, divided by its length (*Surface normals*). $$\\mathbf{n} = \\frac{\\mathbf{P} - \\mathbf{C}}{r}$$ Each of its three parts goes from −1 to 1. Add 1, halve it, and it's a colour.",
+                "The `hit_sphere` you have just written is under **Already written**, over the code. Raytrail's path tracer has its own, in GLSL:",
+                {
+                    "glsl": [
+                        "bool intersect_sphere(vec3 lo, vec3 ld,",
+                        "                      out float t, out vec3 n) {",
+                        "    float b = 2.0 * dot(lo, ld), c = dot(lo, lo) - 1.0;",
+                        "    float disc = b*b - 4.0*c;",
+                        "    float sq = sqrt(max(disc, 0.0));",
+                        "    t = (-b - sq) * 0.5;",
+                        "    if (t < 0.001) t = (-b + sq) * 0.5; // from inside",
+                        "    n = lo + ld * t;",
+                        "    return disc >= 0.0 && t >= 0.001;",
+                        "}"
+                    ],
+                    "from": "engine/assets/shaders/raytracer.comp"
+                },
+                "It does the same as yours, and it's shorter because it works in the sphere's own space (*Local and world*). There the centre is always 0 and the radius 1, and the ray comes with a direction 1 long: $a$ is 1, and the normal is the point itself."
+            ],
+            "try": [
+                "Return `n` as it is, without adding 1 or halving it: what is below zero is lost, and a quarter of the ball is plain blue.",
+                "Move the sphere: put `vec3(1, 0.5, -4)` in `C`.",
+                "Add a second sphere, with another call to `hit_sphere`. Where the two overlap, which one should be seen? The next lesson starts there."
+            ],
+            "code": "code/normal_colour.lua"
+        },
+        {
+            "title": "Your turn: the light",
+            "text": [
+                "What makes a ball look round is the light. A surface gets as much as the cosine of the angle between its normal and the direction to the lamp (*How much light*). With $\\mathbf{P}$ the point and $\\mathbf{L}$ the lamp: $$\\mathbf{l} = \\frac{\\mathbf{L} - \\mathbf{P}}{\\lVert \\mathbf{L} - \\mathbf{P} \\rVert}$$ $$k = \\max(0, \\, \\mathbf{n} \\cdot \\mathbf{l})$$",
+                "A vector divided by its length is `normalize(v)`. The `max` is for the points that face away from the lamp: there the cosine is below zero, and they get nothing.",
+                "The light of a real lamp also fades with the distance. Here it's left out, because it's the angle that gives the ball its shape."
+            ],
+            "try": [
+                "Put the mouse over the ball: it tells you the point, its normal and what `light` returns there. Follow it to where it gets to 0."
+            ],
+            "task": "Make `light` return how much of the lamp's light the point gets, from 0 to 1, by its angle.",
+            "code": "code/light.lua"
         }
     ],
     "references": [
-        { "title": "Ray Tracing in One Weekend: Adding a Sphere", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" },
-        { "title": "Programming in Lua", "by": "Roberto Ierusalimschy", "url": "https://www.lua.org/pil/contents.html" }
+        { "title": "Ray Tracing in One Weekend: Adding a Sphere", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" }
     ]
 }

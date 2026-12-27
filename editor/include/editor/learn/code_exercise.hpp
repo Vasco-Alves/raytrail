@@ -7,6 +7,10 @@
 //
 //   -- What the exercise is, for whoever opens the file.
 //
+//   --- given
+//   -- What the reader's code can call without writing it.
+//   function twice(x) return 2 * x end
+//
 //   --- start
 //   -- The code the reader starts from.
 //   function half(x)
@@ -35,7 +39,11 @@
 //   -- Zero
 //   half(0) --> 0
 //
-// The picture is optional. It runs after the reader's code and draws with it:
+// What's given is optional: the functions of earlier exercises, most of the time. It
+// runs before the reader's code, which calls it as its own, and the page shows it when
+// asked. A mistake in a call to it is told of the call, not of the code in it.
+//
+// The picture is optional too. It runs after the reader's code and draws with it:
 // pixel(u, v) gives the colour of a point of the picture, v from -1 (bottom) to 1
 // (top) and u as far to each side as the picture is wide, as a vector or as three
 // numbers, from 0 to 1. With nothing in the section, pixel is the reader's to write.
@@ -43,13 +51,17 @@
 // value, and another, as many as it takes.
 //
 // A check is a few lines together, blank ones between checks: its name in a comment,
-// the call and what it should give, then what to tell the reader when it gives
-// something else: "if" for one wrong answer in particular (nan is one), "else" for
-// any other. A comment that goes on in the next line is the same one.
+// the call (over as many lines as it takes) and what it should give, then what to tell
+// the reader when it gives something else: "if" for one wrong answer in particular (nan
+// is one), "else" for any other. A comment that goes on in the next line is the same
+// one. A check of pixel takes a colour as the picture does, a vector or three numbers.
+//
+// With no solution and no checks there's nothing to solve: it's code to play with, for
+// the reader to change and see what it draws.
 //
 // Its words are all in comments, so another language's copy, in the folder named for
-// it (es/code/nearest_hit.lua), is the same code with other comments and hints: the
-// lessons test checks that it is.
+// it (es/code/half.lua), is the same code with other comments and hints: the lessons
+// test checks that it is.
 //
 // The reader's code has vec3 and what GLSL has for vectors and numbers (kCodeCalls
 // lists it all), math and table; nothing that reads files, waits or hides an error.
@@ -57,6 +69,9 @@
 // itself without end or asks for too much memory: a mistake never holds the editor.
 
 #include <filesystem>
+#include "editor/ui/code_text.hpp"
+
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <string>
@@ -78,11 +93,15 @@ namespace editor::lessons {
 
 	struct CodeExercise {
 		std::string file;     // as the step names it: "code/nearest_hit.lua"
+		std::string given;    // code the reader's can call, written already ("": none)
 		std::string start;    // the code the reader starts from
-		std::string solution; // one way to do it
+		std::string solution; // one way to do it ("" for code to play with)
 		bool draws = false;   // it has a picture
 		std::string picture;  // the code that draws it, over the reader's
-		std::vector<CodeCheck> checks;
+		std::vector<CodeCheck> checks; // none for code to play with
+
+		// There's something to solve in it.
+		bool has_goal() const { return !checks.empty(); }
 
 		// What the progress keeps the reader's code under: "nearest_hit".
 		std::string id() const;
@@ -92,12 +111,12 @@ namespace editor::lessons {
 	std::optional<CodeExercise> parse_exercise(const std::string& text, std::string& error);
 	// The same from a file.
 	std::optional<CodeExercise> load_exercise(const std::filesystem::path& path, std::string& error);
-	// What makes `other` another exercise than `one` in other words ("" if nothing does):
-	// their code, their checks and the answers the hints are for have to be the same.
+	// What makes `other` more than `one` in other words ("" if nothing does): their code,
+	// their checks and the answers the hints are for have to be the same.
 	std::string code_differs(const CodeExercise& one, const CodeExercise& other);
-	// Lua code without its comments and with one space for each blank stretch: the same
-	// for two versions that do the same but say it with other words.
-	std::string bare_code(const std::string& code);
+	// Code without its comments and with one space for each blank stretch: the same for two
+	// versions that do the same but say it with other words.
+	std::string bare_code(const std::string& code, ui::CodeLanguage language = ui::CodeLanguage::Lua);
 
 	// What a lesson's code has besides Lua's own words, as it's written: "dot(a, b)", "pi"...
 	extern const std::vector<std::string> kCodeCalls;
@@ -127,8 +146,11 @@ namespace editor::lessons {
 	// The reader's code, run: its checks, and the picture a pixel at a time.
 	class CodeRun {
 	public:
-		// Runs `code` and then `exercise`'s checks on it.
-		CodeRun(const CodeExercise& exercise, const std::string& code);
+		// Runs what `exercise` gives, `code`, and its checks on it. With `stop` it's for the
+		// picture alone, on any thread: it makes no checks, doesn't put into words what goes
+		// wrong (that's in the editor's language, and so on its thread), and is stopped as
+		// if it never ended once `stop` is true.
+		CodeRun(const CodeExercise& exercise, const std::string& code, const std::atomic<bool>* stop = nullptr);
 		~CodeRun();
 		CodeRun(const CodeRun&) = delete;
 		CodeRun& operator=(const CodeRun&) = delete;
@@ -168,8 +190,9 @@ namespace editor::lessons {
 
 	private:
 		struct State;
+		CodeError explained() const; // the last error
 		std::unique_ptr<State> m_State;
-		std::string m_Code;
+		std::string m_Code, m_Given;
 		std::optional<CodeError> m_Error, m_PixelError;
 		std::vector<CodeResult> m_Results;
 		bool m_Broken = false;

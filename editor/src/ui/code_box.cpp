@@ -33,14 +33,14 @@ namespace editor::ui {
 
 		// The code's words in their colours, its first line at `at`: those of the lines
 		// between `top` and `bottom`.
-		void draw_words(ImDrawList* dl, const std::string& code, ImVec2 at, float top, float bottom) {
+		void draw_words(ImDrawList* dl, const std::string& code, ImVec2 at, float top, float bottom, CodeLanguage language = CodeLanguage::Lua) {
 			const float line_h = ImGui::GetFontSize();
 			const char* text = code.c_str();
 			size_t start = 0; // the line's first byte,
 			int line = 0;     // its number, from 0,
 			size_t done = 0;  // and what of it is drawn already, up to x
 			float x = at.x;
-			for (const CodeToken& t : lua_tokens(code)) {
+			for (const CodeToken& t : code_tokens(code, language)) {
 				const ImU32 colour = ImGui::GetColorU32(token_colour(t.kind));
 				size_t from = t.from;
 				const size_t to = t.to;
@@ -271,6 +271,37 @@ namespace editor::ui {
 		const ImVec2 at = ImGui::GetCursorScreenPos();
 		const ImVec2 size = ImGui::CalcTextSize(code.c_str(), code.c_str() + code.size());
 		draw_words(ImGui::GetWindowDrawList(), code, at, at.y, at.y + size.y);
+		ImGui::PopFont();
+		ImGui::Dummy(size);
+	}
+
+	void code_block(const std::string& code, CodeLanguage language, const std::string& from, float width) {
+		const float s = ui_scale();
+		const ImVec2 pad(std::floor(14.0f * s), std::floor(11.0f * s));
+		const ImVec2 p(std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y));
+
+		ImGui::PushFont(code_font(), kFontSizeCode);
+		const float longest = ImGui::CalcTextSize(code.c_str(), code.c_str() + code.size()).x, room = width - 2.0f * pad.x;
+		ImGui::PopFont();
+		const float letters = longest > room ? std::max(10.0f, std::floor(kFontSizeCode * room / longest)) : kFontSizeCode;
+		ImGui::PushFont(code_font(), letters);
+		const float line_h = ImGui::GetFontSize();
+		ImGui::PopFont();
+		const float caption_h = std::floor(kFontSizeSmall * s), gap = std::floor(6.0f * s);
+		const float lines = static_cast<float>(1 + std::count(code.begin(), code.end(), '\n'));
+		const ImVec2 size(width, std::ceil(2.0f * pad.y + caption_h + gap + lines * line_h));
+
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		const ImVec2 q(p.x + size.x, p.y + size.y);
+		dl->AddRectFilled(p, q, ImGui::GetColorU32(col::chrome), 6.0f * s);
+		dl->AddRect(p, q, ImGui::GetColorU32(col::alpha(col::text_faint, 0.35f)), 6.0f * s);
+		ImGui::PushFont(nullptr, kFontSizeSmall);
+		const ImU32 faint = ImGui::GetColorU32(col::text_faint);
+		dl->AddText(ImVec2(p.x + pad.x, p.y + pad.y), faint, language == CodeLanguage::Lua ? "Lua" : "GLSL");
+		if (!from.empty()) dl->AddText(ImVec2(q.x - pad.x - ImGui::CalcTextSize(from.c_str()).x, p.y + pad.y), faint, from.c_str());
+		ImGui::PopFont();
+		ImGui::PushFont(code_font(), letters);
+		draw_words(dl, code, ImVec2(p.x + pad.x, p.y + pad.y + caption_h + gap), p.y, q.y, language);
 		ImGui::PopFont();
 		ImGui::Dummy(size);
 	}

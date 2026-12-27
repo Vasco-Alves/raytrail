@@ -7,7 +7,6 @@
 #include <imgui_internal.h> // RegisterUserTexture, and how much of the page is seen
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <iterator>
@@ -19,14 +18,12 @@ namespace editor {
 
 		namespace col = ui::col;
 		using State = lessons::CodeResult::State;
+		using Painter = lessons::CodePainter;
 
-		// The picture has as many pixels as its place on the page, up to these; on a bigger
-		// page each takes more of the screen's. Its texture is always the same.
-		constexpr int kAcross = 560, kDown = 315;
-		constexpr int kTextureW = 576, kTextureH = 320;
-		constexpr int kRough = 8; // the rough picture's blocks
+		// The picture has as many pixels as its place on the page, up to these; on a much
+		// bigger page each takes more of the screen's. Its texture is always the same.
+		constexpr int kAcross = 960, kDown = 540;
 
-		constexpr double kBudget = 0.006;  // seconds of each frame for the picture
 		constexpr double kPatience = 0.7;  // seconds without typing till a mistake is told
 
 		constexpr ImVec4 kRight(0.36f, 0.78f, 0.52f, 1.0f), kWrong(0.93f, 0.43f, 0.43f, 1.0f), kWhy(0.93f, 0.66f, 0.52f, 1.0f);
@@ -58,9 +55,9 @@ namespace editor {
 		m_Waiting.reset();
 		m_Ran.clear();
 		m_Drawn.clear();
-		m_Next = -1;
-		m_Any = false;
-		m_LastSeconds = 0.0f;
+		m_Painter.clear();
+		m_Seconds = 0.0f;
+		m_TaskH = 0.0f;
 	}
 
 	void CodeView::run(const lessons::CodeExercise& exercise) {
@@ -80,47 +77,25 @@ namespace editor {
 		std::string bare = lessons::bare_code(now);
 		if (!m_Run->draws() || bare == m_Drawn) return;
 		m_Drawn = std::move(bare);
-		m_Next = 0;
-		m_Seconds = 0.0f;
+		m_Painter.start(exercise, now, m_Columns, m_Rows);
 	}
 
-	void CodeView::put(int x, int y, int size, ImU32 colour) {
-		const int right = std::min(x + size, m_Columns), bottom = std::min(y + size, m_Rows);
-		for (int j = y; j < bottom; ++j) {
-			ImU32* row = reinterpret_cast<ImU32*>(m_Picture->Pixels) + static_cast<size_t>(j) * kTextureW;
-			std::fill(row + x, row + right, colour);
+	void CodeView::take_picture() {
+		m_DrawnAt = ImGui::GetFrameCount();
+		const int columns = m_Painter.columns(), rows = m_Painter.rows();
+		if (m_Painter.update()) {
+			const std::vector<std::uint32_t>& pixels = m_Painter.picture();
+			for (int y = 0; y < rows; ++y)
+				std::memcpy(m_Picture->GetPixelsAt(0, y), &pixels[static_cast<size_t>(y) * static_cast<size_t>(columns)], static_cast<size_t>(columns) * sizeof(std::uint32_t));
+			if (m_Picture->Status == ImTextureStatus_OK) m_Picture->SetStatus(ImTextureStatus_WantUpdates);
 		}
-	}
-
-	void CodeView::paint() {
-		if (m_Next < 0 || !m_Run->draws()) return;
-		m_PaintedAt = ImGui::GetFrameCount();
-		using Clock = std::chrono::steady_clock;
-		const auto t0 = Clock::now();
-		const auto seconds = [&] { return std::chrono::duration<double>(Clock::now() - t0).count(); };
-		const int across = (m_Columns + kRough - 1) / kRough, down = (m_Rows + kRough - 1) / kRough;
-		const int rough = across * down, all = rough + m_Columns * m_Rows;
-		for (; m_Next < all && seconds() < kBudget; ++m_Next) {
-			const bool block = m_Next < rough;
-			const int i = block ? m_Next : m_Next - rough;
-			const int x0 = block ? i % across * kRough : i % m_Columns, y0 = block ? i / across * kRough : i / m_Columns;
-			const int x = block ? std::min(x0 + kRough / 2, m_Columns - 1) : x0, y = block ? std::min(y0 + kRough / 2, m_Rows - 1) : y0;
-			const auto [u, v] = place(x, y);
+		if (m_Painter.seconds() > 0.0f) m_Seconds = m_Painter.seconds();
+		// The painter only knows which pixel has no colour: asked again here, the code says why.
+		if (const int without = m_Painter.without(); without >= 0 && m_Run->draws() && !m_Run->pixel_error()) {
+			const auto [u, v] = Painter::place(without % columns, without / columns, columns, rows);
 			float rgb[3];
-			ImU32 colour = (x + y) / 3 % 2 ? IM_COL32(96, 38, 46, 255) : IM_COL32(68, 30, 38, 255); // it gives none here
-			if (m_Run->pixel(u, v, rgb)) colour = ImGui::ColorConvertFloat4ToU32(ImVec4(rgb[0], rgb[1], rgb[2], 1.0f));
-			if (!m_Run->draws()) break; // it never ended, here
-			// A block that hasn't changed keeps its detail from the picture before.
-			if (!block) put(x0, y0, 1, colour);
-			else if (!m_Any || reinterpret_cast<const ImU32*>(m_Picture->Pixels)[y * kTextureW + x] != colour) put(x0, y0, kRough, colour);
-			if (m_Next + 1 == rough) m_Any = true;
+			m_Run->pixel(u, v, rgb);
 		}
-		m_Seconds += static_cast<float>(seconds());
-		if (m_Next >= all) {
-			m_Next = -1;
-			m_LastSeconds = m_Seconds;
-		}
-		if (m_Picture->Status == ImTextureStatus_OK) m_Picture->SetStatus(ImTextureStatus_WantUpdates);
 	}
 
 	CodeView::Changed CodeView::draw(const lessons::CodeExercise& exercise, const std::string& task, Written& mine, float width, float height) {
@@ -141,50 +116,58 @@ namespace editor {
 		}
 		if (!m_Picture) {
 			m_Picture = IM_NEW(ImTextureData)();
-			m_Picture->Create(ImTextureFormat_RGBA32, kTextureW, kTextureH);
+			m_Picture->Create(ImTextureFormat_RGBA32, kAcross, kDown);
 			ImGui::RegisterUserTexture(m_Picture);
 		}
 
 		// Where everything goes: the picture with its checks beside it if there's room (else
-		// they go under the code), the code, what's said of it, Lua's summary if it's open,
-		// and the task. In a given height the code takes what's left. The picture gives way,
-		// down to the checks' height, for the code to be read under it without scrolling.
+		// they go under the code), the code, what's said of it, what's open under it (Lua's
+		// summary, or the code given), and the task. In a given height the code takes what's
+		// left. The picture gives way, down to the checks' height, for the code to be read
+		// under it without scrolling. Without checks it has all the width; and in a column
+		// with the step's words under it, it all gives way for the first of them to be seen
+		// (an exercise says what to do in its task).
 		const ImVec2 at(std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y));
 		const float small = ImGui::GetTextLineHeight();
 		const float gap = 14.0f * s, header_h = ImGui::GetFrameHeight() + 2.0f * s, notes_h = 2.0f * small + 10.0f * s;
-		const bool beside = width >= 560.0f * s;
-		const float under_code = notes_h + (m_TaskH > 0.0f ? m_TaskH : 112.0f * s);
+		const bool goal = exercise.has_goal(), beside = goal && width >= 560.0f * s;
+		if (!goal && height <= 0.0f) height = std::max(ImGui::GetCurrentWindow()->InnerRect.GetHeight() - 8.5f * small, 20.0f * small);
+		const float under_code = notes_h + (m_TaskH > 0.0f ? m_TaskH : goal ? 112.0f * s : ImGui::GetFrameHeight());
 		// The checks have room for the longest of what they say, so that nothing moves with it.
-		const float checks_h = small + 12.0f * s + static_cast<float>(exercise.checks.size()) * ImGui::GetTextLineHeightWithSpacing() + 4.0f * 1.42f * small;
-		float code_h = ui::code_box_height(std::clamp(std::max(line_count(exercise.start), line_count(exercise.solution)) + 2, 12, 26));
+		const float checks_h = goal ? small + 12.0f * s + static_cast<float>(exercise.checks.size()) * ImGui::GetTextLineHeightWithSpacing() + 4.0f * 1.42f * small : 0.0f;
+		const int lines = std::max(line_count(exercise.start), line_count(exercise.solution)) + 2;
+		float code_h = ui::code_box_height(std::clamp(lines, 12, 26));
+		if (exercise.given.empty() && m_Panel == Panel::Given) m_Panel = Panel::None;
 		ImVec2 picture(0.0f, 0.0f);
 		if (exercise.draws) {
-			const float room = (height > 0.0f ? height - under_code - ui::code_box_height(8) : ImGui::GetCurrentWindow()->InnerRect.GetHeight() - code_h) - gap - header_h;
+			const float code_least = ui::code_box_height(goal ? 8 : std::clamp(lines, 8, 14));
+			const float room = (height > 0.0f ? height - under_code - code_least : ImGui::GetCurrentWindow()->InnerRect.GetHeight() - code_h) - gap - header_h;
 			float w = std::min(beside ? width * 0.62f : width, std::max(room, beside ? checks_h : 0.0f) * 16.0f / 9.0f);
 			w = std::max(w, 160.0f * s);
-			const int zoom = static_cast<int>(std::ceil(w / static_cast<float>(kAcross)));
+			int zoom = static_cast<int>(std::ceil(w / static_cast<float>(kAcross)));
+			// A little over what it can have, it's better with all its pixels than bigger.
+			if (zoom > 1 && w < 0.75f * static_cast<float>(kAcross * zoom)) w = static_cast<float>(kAcross * --zoom);
 			const int columns = static_cast<int>(w) / zoom, rows = std::min(columns * 9 / 16, kDown);
 			if (columns != m_Columns || rows != m_Rows) {
 				m_Columns = columns;
 				m_Rows = rows;
 				m_Drawn.clear(); // all of it again
 				m_Ran.clear();
-				m_Any = false;
 			}
 			m_Zoom = zoom;
 			picture = ImVec2(static_cast<float>(columns * zoom), static_cast<float>(rows * zoom));
 		}
 
 		run(exercise);
-		paint();
+		if (exercise.draws) take_picture();
 
 		float y = at.y;
 		if (exercise.draws) {
-			ImGui::SetCursorScreenPos(at);
+			ImGui::SetCursorScreenPos(ImVec2(at.x + (beside ? 0.0f : std::floor((width - picture.x) * 0.5f)), at.y));
 			draw_picture(picture);
 			y += picture.y;
 		}
-		if (beside || !exercise.draws) {
+		if (goal && (beside || !exercise.draws)) {
 			const float x = exercise.draws ? at.x + picture.x + 22.0f * s : at.x;
 			y = std::max(y, at.y + checks_h);
 			ImGui::SetCursorScreenPos(ImVec2(x, at.y));
@@ -194,11 +177,16 @@ namespace editor {
 		}
 		y += gap;
 
-		float summary_h = m_Summary ? (m_SummaryH > 0.0f ? m_SummaryH : 270.0f * s) : 0.0f;
+		const bool panel = m_Panel != Panel::None;
+		float panel_h = 0.0f;
+		if (m_Panel == Panel::Summary) panel_h = m_SummaryH > 0.0f ? m_SummaryH : 270.0f * s;
+		if (m_Panel == Panel::Given) panel_h = ui::code_box_height(std::min(line_count(exercise.given), 24));
 		if (height > 0.0f) {
-			const float room = std::floor(at.y + height - under_code - y - header_h), least = ui::code_box_height(6);
-			if (m_Summary) summary_h = std::clamp(room - least - gap, 60.0f * s, summary_h);
-			code_h = std::max(least, room - (m_Summary ? summary_h + gap : 0.0f));
+			// The code given can be scrolled: it leaves the reader's the lines it takes.
+			const float room = std::floor(at.y + height - under_code - y - header_h);
+			const float least = ui::code_box_height(m_Panel == Panel::Given ? std::clamp(lines, 6, 10) : 6);
+			if (panel) panel_h = std::clamp(room - least - gap, 60.0f * s, panel_h);
+			code_h = std::max(least, room - (panel ? panel_h + gap : 0.0f));
 		}
 		ImGui::SetCursorScreenPos(ImVec2(at.x, y));
 		draw_code(exercise, width, code_h);
@@ -206,12 +194,13 @@ namespace editor {
 		ImGui::SetCursorScreenPos(ImVec2(at.x, y));
 		draw_notes(width, notes_h);
 		y += notes_h;
-		if (m_Summary) {
+		if (panel) {
 			ImGui::SetCursorScreenPos(ImVec2(at.x, y));
-			draw_summary(width, summary_h);
-			y += summary_h + gap;
+			if (m_Panel == Panel::Summary) draw_summary(width, panel_h);
+			else draw_given(exercise, width, panel_h);
+			y += panel_h + gap;
 		}
-		if (exercise.draws && !beside) {
+		if (goal && exercise.draws && !beside) {
 			ImGui::SetCursorScreenPos(ImVec2(at.x, y));
 			ImGui::BeginGroup();
 			draw_checks(exercise, width);
@@ -219,7 +208,8 @@ namespace editor {
 			y += ImGui::GetItemRectSize().y + gap;
 		}
 		ImGui::SetCursorScreenPos(ImVec2(at.x, y));
-		draw_task(task, mine, width);
+		if (goal) draw_task(task, mine, width);
+		else draw_play(width);
 
 		// What changed, for the editor to keep.
 		Changed changed;
@@ -232,20 +222,15 @@ namespace editor {
 		return changed;
 	}
 
-	std::pair<double, double> CodeView::place(int x, int y) const {
-		const double w = m_Columns, h = m_Rows;
-		return { ((x + 0.5) * 2.0 - w) / h, (h - (y + 0.5) * 2.0) / h };
-	}
-
 	void CodeView::draw_picture(ImVec2 size) {
 		const float s = ui::ui_scale();
 		const ImVec2 at = ImGui::GetCursorScreenPos(), to(at.x + size.x, at.y + size.y);
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		const bool live = m_Run->draws();
 		dl->AddRectFilled(at, to, ImGui::GetColorU32(col::chrome), 6.0f * s);
-		if (m_Any && m_Picture->TexID != ImTextureID_Invalid) {
+		if (!m_Painter.picture().empty() && m_Picture->TexID != ImTextureID_Invalid) {
 			dl->AddImageRounded(m_Picture->GetTexRef(), at, to, ImVec2(0.0f, 0.0f),
-				ImVec2(static_cast<float>(m_Columns) / kTextureW, static_cast<float>(m_Rows) / kTextureH),
+				ImVec2(static_cast<float>(m_Painter.columns()) / kAcross, static_cast<float>(m_Painter.rows()) / kDown),
 				live ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 80), 6.0f * s); // faded: it's of the code that ran last
 		} else if (!live) {
 			const char* words = tr("There's no picture until the code runs.");
@@ -263,7 +248,7 @@ namespace editor {
 		const ImVec2 p(at.x + static_cast<float>(x) * zoom, at.y + static_cast<float>(y) * zoom), q(p.x + zoom, p.y + zoom);
 		dl->AddRect(ImVec2(p.x - 3.0f * s, p.y - 3.0f * s), ImVec2(q.x + 3.0f * s, q.y + 3.0f * s), IM_COL32(20, 20, 26, 255), 0.0f, 0, 3.0f * s);
 		dl->AddRect(ImVec2(p.x - 2.0f * s, p.y - 2.0f * s), ImVec2(q.x + 2.0f * s, q.y + 2.0f * s), IM_COL32_WHITE, 0.0f, 0, 1.5f * s);
-		const auto [u, v] = place(x, y);
+		const auto [u, v] = Painter::place(x, y, m_Columns, m_Rows);
 		const Run::Probe probe = m_Run->probe(u, v);
 		if (!ImGui::BeginTooltip()) return;
 		ui::caps(fmt(tr("Pixel %d, %d"), x, y).c_str());
@@ -328,10 +313,19 @@ namespace editor {
 		const ImVec2 at = ImGui::GetCursorScreenPos();
 		ImGui::AlignTextToFramePadding();
 		ui::caps(m_Solution ? tr(ICON_FA_LIGHTBULB, "A SOLUTION") : tr(ICON_FA_CODE, "YOUR CODE"), col::accent_text);
-		const char* label = tr(ICON_FA_BOOK, "Lua in ten lines");
-		const float w = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
-		ImGui::SetCursorScreenPos(ImVec2(at.x + width - w, at.y));
-		if (ui::button(label, m_Summary ? ui::Kind::Secondary : ui::Kind::Ghost)) m_Summary = !m_Summary;
+		// What there is to look at under it, from the right end.
+		float right = at.x + width;
+		const auto toggle = [&](const char* label, Panel panel) {
+			right -= ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+			ImGui::SetCursorScreenPos(ImVec2(right, at.y));
+			if (ui::button(label, m_Panel == panel ? ui::Kind::Secondary : ui::Kind::Ghost)) m_Panel = m_Panel == panel ? Panel::None : panel;
+			right -= ImGui::GetStyle().ItemSpacing.x;
+		};
+		toggle(tr(ICON_FA_BOOK, "Lua in ten lines"), Panel::Summary);
+		if (!exercise.given.empty()) {
+			toggle(tr(ICON_FA_PUZZLE_PIECE, "Already written"), Panel::Given);
+			ui::tooltip(tr("The functions your code can call without writing them"));
+		}
 
 		ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + ImGui::GetFrameHeight() + 2.0f * ui::ui_scale()));
 		const ImVec2 size(width, height);
@@ -360,12 +354,35 @@ namespace editor {
 			why.alpha = m_Waiting ? 0.5f : 1.0f; // it's being seen to
 			ui::rich_text(told(*error).c_str(), width - 4.0f * s, why);
 			ImGui::PopClipRect();
-		} else if (m_LastSeconds > 0.0f && m_Run->draws()) {
+		} else if (m_Seconds > 0.0f && m_Run->draws()) {
 			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
 			ImGui::TextColored(col::text_faint, "%s",
-				fmt(tr("%d by %d pixels, your code called once for each: %.2f s"), m_Columns, m_Rows, m_LastSeconds).c_str());
+				fmt(tr("%d by %d pixels, your code called once for each: %.2f s"), m_Columns, m_Rows, m_Seconds).c_str());
 			ImGui::PopFont();
 		}
+	}
+
+	void CodeView::again() {
+		if (m_Text != m_Start) m_Before = std::exchange(m_Text, m_Start);
+		else m_Text = std::exchange(m_Before, std::string());
+	}
+	const char* CodeView::again_label() const {
+		return m_Text == m_Start && !m_Before.empty() ? tr(ICON_FA_ROTATE_RIGHT, "Bring my code back") : tr(ICON_FA_ROTATE_LEFT, "Start again");
+	}
+
+	void CodeView::draw_play(float width) {
+		const float s = ui::ui_scale(), x = ImGui::GetCursorPosX();
+		ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextColored(col::text_dim, "%s", tr("There's nothing to solve here: change what you like and see what it draws."));
+		ImGui::PopFont();
+		const char* label = again_label();
+		const float button_w = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+		if (ImGui::GetItemRectSize().x + 20.0f * s + button_w <= width) ImGui::SameLine(x + width - button_w);
+		ImGui::BeginDisabled(m_Text == m_Start && m_Before.empty());
+		if (ui::button(label)) again();
+		ImGui::EndDisabled();
+		m_TaskH = ImGui::GetFrameHeight();
 	}
 
 	void CodeView::draw_task(const std::string& task, const Written& mine, float width) {
@@ -395,19 +412,15 @@ namespace editor {
 		ImGui::PopFont();
 
 		// Its buttons, at the right end (or on a line of their own).
-		const bool own = m_Text != m_Start, undo = !own && !m_Before.empty();
-		const char* again = undo ? tr(ICON_FA_ROTATE_RIGHT, "Bring my code back") : tr(ICON_FA_ROTATE_LEFT, "Start again");
+		const char* label = again_label();
 		const char* show = m_Solution ? tr(ICON_FA_ARROW_LEFT, "Back to my code") : tr(ICON_FA_LIGHTBULB, "See a solution");
 		const float pad = ImGui::GetStyle().FramePadding.x * 2.0f, between = 8.0f * s;
-		const float buttons_w = (m_Solution ? 0.0f : ImGui::CalcTextSize(again).x + pad + between) + ImGui::CalcTextSize(show).x + pad;
+		const float buttons_w = (m_Solution ? 0.0f : ImGui::CalcTextSize(label).x + pad + between) + ImGui::CalcTextSize(show).x + pad;
 		const float inner = ImGui::GetContentRegionAvail().x, x = ImGui::GetCursorPosX();
 		if (status_w + 20.0f * s + buttons_w <= inner) ImGui::SameLine(x + inner - buttons_w);
 		if (!m_Solution) {
-			ImGui::BeginDisabled(!own && !undo);
-			if (ui::button(again)) {
-				if (own) m_Before = std::exchange(m_Text, m_Start);
-				else m_Text = std::exchange(m_Before, std::string());
-			}
+			ImGui::BeginDisabled(m_Text == m_Start && m_Before.empty());
+			if (ui::button(label)) again();
 			ImGui::EndDisabled();
 			ImGui::SameLine(0.0f, between);
 		}
@@ -423,8 +436,7 @@ namespace editor {
 			const char* code;
 			const char* note;
 		} kLines[] = {
-			{ "local x = 2", N_("a name for a value") },
-			{ "x = x + 1", N_("another value for it") },
+			{ "local x = 2", N_("a name for a value; x = 3 gives it another") },
 			{ "if x ~= 3 and x > 0 then", N_("also == < <= or not") },
 			{ "  x = 0", nullptr },
 			{ "else", N_("or elseif ... then") },
@@ -433,6 +445,7 @@ namespace editor {
 			{ "for i = 1, 10 do x = i end", N_("i is 1, then 2... up to 10") },
 			{ "function half(a) return a / 2 end", N_("half(6) gives 3") },
 			{ "local v = vec3(1, 0, 2)", "v.x, 2 * v, v + v" },
+			{ "local list = { 7, 9 }", N_("list[1] is 7, and #list, how many") },
 		};
 		const float s = ui::ui_scale();
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, col::alpha(col::field, 0.5f));
@@ -471,6 +484,13 @@ namespace editor {
 		ImGui::EndChild();
 		ImGui::PopStyleVar(2);
 		ImGui::PopStyleColor(2);
+	}
+
+	void CodeView::draw_given(const lessons::CodeExercise& exercise, float width, float most) {
+		std::string given = exercise.given; // to read, and to copy from
+		ui::CodeBox box;
+		box.read_only = true;
+		ui::code_box("##Given", given, ImVec2(width, most), box);
 	}
 
 } // namespace editor

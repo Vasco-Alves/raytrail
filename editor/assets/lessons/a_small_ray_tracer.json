@@ -1,0 +1,89 @@
+{
+    "title": "A small ray tracer",
+    "summary": "From one ball to a whole scene, in some seventy lines: the nearest of many spheres, the ground, the shadows and a mirror, and what separates it from Raytrail's path tracer.",
+    "steps": [
+        {
+            "title": "Your turn: the nearest of all",
+            "text": [
+                "In a scene there are many spheres, and a ray can meet several. It sees only the nearest, the one with the smallest $t$ (*Many objects*). To find it, ask them one by one, and remember two things: the best $t$ so far, and whose it is.",
+                "The spheres come in a **list**. `#spheres` is how many there are, and `spheres[i]` is number `i`. Each is a small table whose values have names: `s.C` is its centre, `s.r` its radius and `s.colour` its colour. The loop, `for i = 1, #spheres do`, goes through them all.",
+                "The best $t$ starts as `math.huge`, infinity, so the first hit is always nearer. From then on, each time you find a nearer one, keep its $t$ and the number of its sphere."
+            ],
+            "try": [
+                "Once it's solved, take `t < best` away and leave only `if t then`: the last of the list covers the ones in front of it."
+            ],
+            "task": "Make `nearest` return the $t$ of the nearest hit and the number of its sphere, or `nil` if the ray meets none.",
+            "code": "code/nearest_of_all.lua"
+        },
+        {
+            "title": "The ground",
+            "text": [
+                "The ground takes nothing new. It's one more sphere, with a radius of 1000 and its top at height 0: from this close it looks flat, as the Earth does from a beach. *Ray Tracing in One Weekend* does the same.",
+                "Now the scene is a list, apart from the code that draws it: to add a sphere is to add a line. The camera is at `O`, just over a unit above the ground, and `D` is the direction of each pixel's ray.",
+                "The three spheres rest on the ground, and yet they seem to float. What's missing is what ties a thing to the ground it's on, its shadow."
+            ],
+            "try": [
+                "Put another sphere in the list. If its centre is as high as its radius, it rests on the ground.",
+                "Turn the ground into a small planet: a radius of 5, and its centre at `vec3(0, -5, 0)`.",
+                "Raise the camera, with `vec3(0, 3, 2)` in `O`, and tilt it down, with `y - 0.8` in `D`."
+            ],
+            "code": "code/ground.lua"
+        },
+        {
+            "title": "Your turn: a shadow ray",
+            "text": [
+                "A point is in shadow when something stands between it and the lamp. And you already have what finds things in a direction, `nearest`. All it takes is another ray, from $\\mathbf{P}$ to the lamp: a **shadow ray** (*Shadows and direct light*).",
+                "Give it the whole way as its direction, $\\mathbf{L} - \\mathbf{P}$, and at $t = 1$ it's at the lamp. So a hit before 1 is in the way, and one after it is behind the lamp.",
+                "Mind its own surface. $\\mathbf{P}$ is rounded, and as often as not it's a hair under the surface: from there, the first thing the ray meets is the surface it leaves (*Diffuse surfaces*). So it starts a thousandth further out, at `P + 0.001 * n`. Raytrail's path tracer does it too:",
+                {
+                    "glsl": [
+                        "shadow_origin = ray.origin + ray.direction * hit.t",
+                        "              + hit.normal * 0.001;"
+                    ],
+                    "from": "engine/assets/shaders/raytracer.comp"
+                }
+            ],
+            "try": [
+                "Once it's solved, start the ray at `P`, just as it is: the picture fills with specks. It's shadow acne."
+            ],
+            "task": "Make `in_shadow` return `true` if there is something between `P` and `lamp`, and `false` if there isn't.",
+            "code": "code/shadow_ray.lua"
+        },
+        {
+            "title": "Your turn: a mirror",
+            "text": [
+                "A mirror shows what its reflected ray sees (*Metal*). And there's a function that says what a ray sees: `trace`, the very one you're writing. So **the function calls itself**. It asks for the colour of another ray, which starts where this one landed, and returns it as its own.",
+                "The new direction is `reflect(D, n)`, ready for you to use. The new ray starts where the shadow ray did, at `P + 0.001 * n`, and for the same reason.",
+                "Between two mirrors face to face, a ray would go back and forth for ever. That's what `bounces` is for: each reflection has one less, and with none left it's black."
+            ],
+            "try": [
+                "Once it's solved, take away the line that stops at 0: the lesson cuts the endless reflections short, and tells you where.",
+                "Multiply the colour that comes back by `vec3(1, 0.75, 0.35)`. The checks complain, but the mirror is made of gold."
+            ],
+            "task": "Make `trace` return, on a mirror, the colour its reflected ray brings back, with one bounce less; and black, `vec3(0, 0, 0)`, if there are none left.",
+            "code": "code/mirror.lua"
+        },
+        {
+            "title": "The whole program",
+            "text": [
+                "This is all of it: the functions you have written, one after another, with nothing hidden. In some seventy lines there are a camera, a scene, shadows and reflections, and all of them are yours to change.",
+                "How far is it from Raytrail's path tracer? The skeleton is the same. But where a ray of yours stops, at a matte surface, one of Raytrail's goes on in a random direction, and each pixel is the average of many (*Light that bounces*, *Noise*). It has glass, lenses, and models made of triangles. And it doesn't ask every object: it walks a tree of boxes (*The BVH*).",
+                "There's one more difference: in GLSL a function can't call itself. There, each bounce is another turn of a loop, with the same limit as yours:",
+                {
+                    "glsl": [ "if (alive) alive = ++bounce <= max_bounces;" ],
+                    "from": "engine/assets/shaders/raytracer.comp"
+                }
+            ],
+            "try": [
+                "Make every sphere a mirror: add `mirror = true` to each, and to the ground too if you like.",
+                "With all of them mirrors, change the 4 in `pixel` for a 0, a 1 and a 2: each bounce shows the reflections inside the ones before.",
+                "Make `pixel` average four rays, each a quarter of a pixel to one side (a pixel is some 0.004 wide): the edges lose their steps, as in *Antialiasing*."
+            ],
+            "code": "code/small_ray_tracer.lua"
+        }
+    ],
+    "references": [
+        { "title": "Ray Tracing in One Weekend", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" },
+        { "title": "Understandable RayTracing in 256 lines of bare C++", "by": "Dmitry V. Sokolov", "url": "https://github.com/ssloy/tinyraytracer/wiki/Part-1:-understandable-raytracing" }
+    ]
+}

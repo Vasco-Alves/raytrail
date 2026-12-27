@@ -68,7 +68,7 @@ namespace editor {
 		int step() const { return m_Step; }
 		// Learn is all page: the course's map, or a lesson without a scene.
 		bool page() const { return !taking() || !m_Course.lessons[m_Lesson].has_scene(); }
-		// A code exercise is drawing its picture, a few rows a frame.
+		// A code exercise's picture is being painted.
 		bool painting() const { return m_Code.painting(); }
 
 		// The page: filling Learn's place when page(), else Learn's docked "Learn" window.

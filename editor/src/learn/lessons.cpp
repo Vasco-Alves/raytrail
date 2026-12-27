@@ -75,6 +75,31 @@ namespace editor::lessons {
 			return out;
 		}
 
+		// A step's text: a paragraph, or a list of them, each of words or of code to read.
+		std::vector<Paragraph> get_text(const json& j, const std::string& key) {
+			std::vector<Paragraph> out;
+			for (const json& p : j.is_array() ? j : json::array({ j })) {
+				if (p.is_string()) {
+					out.push_back({ p.get<std::string>() });
+					continue;
+				}
+				if (!p.is_object() || !p.contains("glsl"))
+					fail(in_quotes(key) + " has an item that is neither words, a string, nor code, { \"glsl\": [ \"a line\", \"another\" ] }");
+				Paragraph& code = out.emplace_back();
+				code.code = true;
+				for (const auto& [k, value] : p.items()) {
+					if (k == "glsl") {
+						for (const std::string& line : get_paragraphs(value, k)) code.text += (code.text.empty() ? "" : "\n") + line;
+					} else if (k == "from") {
+						code.from = get_string(value, k);
+					} else {
+						fail(in_quotes(key) + " has code with an unknown key " + in_quotes(k) + " (it knows \"glsl\" and \"from\")");
+					}
+				}
+			}
+			return out;
+		}
+
 		template <typename E, size_t N>
 		E get_name(const json& j, const std::string& key, const std::pair<const char*, E> (&names)[N]) {
 			const std::string name = get_string(j, key);
@@ -333,6 +358,13 @@ namespace editor::lessons {
 				if (!web_address(url)) fail("a link goes to " + in_quotes(url) + ", not a web address (http:// or https://)");
 			}
 		}
+		void check_links(const Step& step) {
+			for (const Paragraph& p : step.text)
+				if (!p.code) check_links(p.text);
+			for (const std::string& t : step.try_this) check_links(t);
+			check_links(step.task);
+			if (step.image) check_links(step.image->caption);
+		}
 
 		Setup get_setup(const json& j) {
 			if (!j.is_object()) fail("it is not an object");
@@ -379,7 +411,7 @@ namespace editor::lessons {
 			Step step;
 			for (const auto& [key, value] : j.items()) {
 				if (key == "title") step.title = get_string(value, key);
-				else if (key == "text") step.text = get_paragraphs(value, key);
+				else if (key == "text") step.text = get_text(value, key);
 				else if (key == "try") step.try_this = get_paragraphs(value, key);
 				else if (key == "task") step.task = get_string(value, key);
 				else if (key == "figure") step.figure = get_figure(value);
@@ -397,21 +429,33 @@ namespace editor::lessons {
 			}
 			if (step.title.empty()) fail("it has no \"title\"");
 			if (step.text.empty()) fail("it has no \"text\"");
-			// An exercise has its words and what checks it, or neither.
+			// An exercise has its words and what checks it, or neither (a code exercise's
+			// checks are in its file: see load_lesson).
 			const bool goal = step.figure && !step.figure->goal.empty();
 			if (goal && step.task.empty()) fail("its figure sets a \"goal\" but it has no \"task\" to say it");
 			if (step.code) {
 				if (step.code->file.empty()) fail("its \"code\" names no file");
-				if (step.task.empty()) fail("it has a \"code\" exercise but no \"task\" to say what it's for");
 				if (step.figure || step.image) fail("it has a \"code\" exercise, which takes the place of a \"figure\" and an \"image\"");
 			} else if (!goal && !step.task.empty()) {
 				fail("it has a \"task\" but no figure with a \"goal\", nor \"code\", to check it");
 			}
-			for (const std::string& p : step.text) check_links(p);
-			for (const std::string& t : step.try_this) check_links(t);
-			check_links(step.task);
-			if (step.image) check_links(step.image->caption);
+			check_links(step);
 			return step;
+		}
+
+		// The code among a step's words is the same in every language, but for its comments.
+		void check_same_code(const Step& step, const std::vector<Paragraph>& words) {
+			const auto code = [](const std::vector<Paragraph>& text) {
+				std::vector<Paragraph> bare;
+				for (const Paragraph& p : text)
+					if (p.code) bare.push_back({ bare_code(p.text, ui::CodeLanguage::Glsl), true, p.from });
+				return bare;
+			};
+			const std::vector<Paragraph> own = code(step.text), other = code(words);
+			if (own.size() != other.size())
+				fail("its \"text\" has code " + std::to_string(other.size()) + " times, and the step's " + std::to_string(own.size()));
+			for (size_t i = 0; i < own.size(); ++i)
+				if (own[i] != other[i]) fail("its \"text\" has code that isn't the step's: " + other[i].text);
 		}
 
 		// A step's words in another language, over its own: only what has words, and
@@ -420,7 +464,11 @@ namespace editor::lessons {
 			if (!j.is_object()) fail("it is not an object");
 			for (const auto& [key, value] : j.items()) {
 				if (key == "title") step.title = get_string(value, key);
-				else if (key == "text") step.text = get_paragraphs(value, key);
+				else if (key == "text") {
+					std::vector<Paragraph> words = get_text(value, key);
+					check_same_code(step, words);
+					step.text = std::move(words);
+				}
 				else if (key == "try") step.try_this = get_paragraphs(value, key);
 				else if (key == "task") {
 					if (step.task.empty()) fail("it has a \"task\", but the step has none to translate");
@@ -438,10 +486,7 @@ namespace editor::lessons {
 			}
 			if (step.title.empty()) fail("its \"title\" is empty");
 			if (step.text.empty()) fail("its \"text\" is empty");
-			for (const std::string& p : step.text) check_links(p);
-			for (const std::string& t : step.try_this) check_links(t);
-			check_links(step.task);
-			if (step.image) check_links(step.image->caption);
+			check_links(step);
 		}
 
 	} // namespace
@@ -627,6 +672,14 @@ namespace editor::lessons {
 					std::optional<CodeExercise> code = load_exercise(dir / step.code->file, error);
 					if (!code) {
 						errors.push_back(where + "its code " + in_quotes(step.code->file) + ": " + error);
+						return std::nullopt;
+					}
+					if (code->has_goal() && step.task.empty()) {
+						errors.push_back(where + "its code has checks to pass, but the step has no \"task\" to say what it's for");
+						return std::nullopt;
+					}
+					if (!code->has_goal() && !step.task.empty()) {
+						errors.push_back(where + "it has a \"task\", but its code has no checks for it: it's code to play with");
 						return std::nullopt;
 					}
 					code->file = step.code->file;

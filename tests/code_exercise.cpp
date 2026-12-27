@@ -1,14 +1,19 @@
 // Headless tests for the lessons' code exercises (editor/learn/code_exercise.hpp): the
 // file's parser and its errors, what the reader's code can reach, how it's stopped, what
-// it's told about its mistakes, its checks and hints, the picture; and Lua code as text
+// it's told about its mistakes, its checks and hints, what it's given, the picture and
+// the threads that paint it (editor/learn/code_painter.hpp); and code as text
 // (editor/ui/code_text.hpp): its words told apart and how far in a line goes.
 #include "editor/learn/code_exercise.hpp"
+#include "editor/learn/code_painter.hpp"
 #include "editor/ui/code_text.hpp"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -75,7 +80,7 @@ half(0) --> 0
 	void test_format() {
 		std::string error;
 		const auto ex = parse_exercise(kHalf, error);
-		check(ex.has_value(), "an exercise with its four sections parses " + error);
+		check(ex.has_value(), "an exercise parses " + error);
 		if (!ex) return;
 		check(ex->start == "function half(x)\n  return nil\nend" && ex->solution == "function half(x)\n  return x / 2 -- that's all\nend",
 			"the start and the solution are their sections' lines, those blank at either end left out");
@@ -98,6 +103,14 @@ half(0) --> 0
 		check(crlf && crlf->start == ex->start && crlf->checks.size() == 2, "a file with Windows' line ends is the same exercise");
 
 		const std::string start = "--- start\nx = 1\n", solution = "--- solution\nx = 2\n", checks = "--- checks\n-- X\nx --> 2\n";
+		const auto play = parse_exercise(start + "--- picture\nfunction pixel() return x end\n", error);
+		check(play && !play->has_goal() && play->draws && play->given.empty() && ex->has_goal(),
+			"with no solution and no checks it's code to play with " + error);
+		const auto more = parse_exercise("--- given\n\n-- Two of them.\ntwo = 2\n\n" + start + solution +
+			"--- checks\n-- X\nf({\n  1,  \n  2,\n}) --> 2\n-- else: No.\n\n-- Y\nx --> 2\n", error);
+		check(more && more->given == "-- Two of them.\ntwo = 2", "what's given is its section's lines " + error);
+		check(more && more->checks.size() == 2 && more->checks[0].call == "f({\n  1,\n  2,\n})" && more->checks[0].answer == "2" &&
+			more->checks[0].hints.size() == 1, "a check's call may take several lines");
 		const struct {
 			std::string text;
 			std::vector<const char*> says;
@@ -105,12 +118,14 @@ half(0) --> 0
 			{ solution + checks, { "--- start" } },
 			{ start + checks, { "--- solution" } },
 			{ start + solution, { "--- checks" } },
+			{ start, { "play", "--- picture" } },
 			{ start + solution + checks + "--- start\n", { "line 8", "\"start\"", "twice" } },
 			{ start + "--- pictures\n" + solution + checks, { "line 3", "\"pictures\"", "picture" } },
 			{ "x = 3\n" + start + solution + checks, { "line 1", "comments" } },
 			{ start + solution + "--- checks\nx --> 2\n", { "line 6", "no name" } },
 			{ start + solution + "--- checks\n-- X\n", { "line 6", "no call" } },
 			{ start + solution + "--- checks\n-- X\nx\n", { "line 7", "what it gives", "-->" } },
+			{ start + solution + "--- checks\n-- X\nf({\n  1,\n})\n-- else: No.\n", { "line 7", "what it gives", "-->" } },
 			{ start + solution + "--- checks\n-- X\nx -->\n", { "line 7", "what it gives" } },
 			{ start + solution + "--- checks\n-- X\nx --> 2\nx --> 3\n", { "line 8", "one call" } },
 			{ start + solution + "--- checks\n-- X\nx --> 2\n-- Y\n", { "line 8", "hints" } },
@@ -143,6 +158,7 @@ half(0) --> 0
 		check(contains(change("return nil", "return 0"), "start"), "but not another start");
 		check(contains(change("x / 2", "x * 0.5"), "solution"), "nor another solution");
 		check(contains(change("half(v), 0", "half(v), 1"), "picture"), "nor another picture");
+		check(contains(change("--- start", "--- given\ntwo = 2\n--- start"), "given"), "nor something given that the other isn't");
 		check(contains(change("half(0) --> 0", "half(0) --> 1"), "Zero"), "nor another check");
 		check(contains(change("if 8", "if 7"), "7"), "nor a hint for another answer");
 	}
@@ -173,6 +189,60 @@ half(0) --> 0
 		check(wrong.passed() == 0 && wrong.results()[0].given == "1.5" && wrong.results()[1].given == "1" &&
 			wrong.results()[2].given == "1e-05, vec3(0.3333, 0.3333, 0.3333)" && wrong.results()[3].given == "function",
 			"what was given is written as Lua would: " + wrong.results()[2].given);
+
+		// A colour comes as the picture takes it.
+		const CodeExercise colours = exercise("--- start\nx = 1\n--- solution\nx = 2\n--- picture\n--- checks\n-- Orange\npixel(0, 0) --> vec3(1, 0.5, 0)\n"
+			"-- if vec3(0, 0.5, 1): The other way round.\n\n-- Grey\npixel(1, 0) --> 0.5\n");
+		check(CodeRun(colours, "function pixel(x, y) if x > 0 then return 0.5 end return 1, 0.5, 0 end").solved() &&
+			CodeRun(colours, "function pixel(x, y) if x > 0 then return vec3(0.5) end return vec3(1, 0.5, 0) end").solved(),
+			"a colour is the same answer as a vector and as numbers");
+		const CodeRun swapped(colours, "function pixel(x, y) return 0, 0.5, 1 end");
+		check(swapped.passed() == 0 && swapped.results()[0].given == "0, 0.5, 1" && swapped.results()[0].hint == "The other way round.",
+			"and a wrong one finds its hint, written as it was given");
+		const CodeRun bare(gives_one(), "function f() return vec3(1) end");
+		check(!bare.solved(), "another function's numbers are not a vector");
+	}
+
+	// What's given to the reader: code written already, for theirs to call.
+	void test_given() {
+		const CodeExercise ex = exercise("--- given\nlocal function square(x) return x * x end\nfunction area(w, h) return w * h end\n"
+			"function big(v) return square(v.x) + dot(v, v) end\n--- start\nfunction f() end\n--- solution\nfunction f() return area(1, 1) end\n"
+			"--- picture\nfunction pixel(u, v) return area(f(), 1) end\n--- checks\n-- One\nf() --> 1\n");
+		check(CodeRun(ex, ex.solution).solved(), "the reader's code calls what it's given");
+		check(!CodeRun(ex, ex.start).solved(), "and has its own to write");
+		check(CodeRun(ex, "function area(w, h) return 3 end\nfunction f() return area(1, 1) - 2 end").solved(), "or writes it again its own way");
+
+		const struct {
+			const char* code;
+			int line;
+			std::vector<const char*> says;
+		} mistakes[] = {
+			{ "function f()\n  local w\n  return area(2, w)\nend", 3, { "`area` is given in place 2", "`nil`" } },
+			{ "function f()\n  local g = area\n  return g()\nend", 3, { "`g` is given in place 1", "`nil`" } },
+			{ "function f()\n  return big(3)\nend", 2, { "`big` can't go on with" } },
+			{ "function f()\n  return area(2, vec3(1)) + 'a'\nend", 2, { "neither" } },
+			{ "function f()\n  return aera(1, 1)\nend", 2, { "no function called `aera`", "`area`" } },
+			{ "function f()\n  return square(1)\nend", 2, { "no function called `square`." } },
+		};
+		for (const auto& m : mistakes) {
+			const CodeRun run(ex, m.code);
+			const CodeError e = run.error().value_or(CodeError{ -1, "(no error)" });
+			bool said = e.line == m.line;
+			for (const char* part : m.says) said = said && contains(e.text, part);
+			check(said, "a mistake in calling it is the call's: line " + std::to_string(e.line) + ": " + e.text);
+		}
+		CodeRun nothing(ex, "function f() end");
+		float rgb[3];
+		check(!nothing.pixel(0.0, 0.0, rgb) && nothing.pixel_error() && nothing.pixel_error()->line == 0 && contains(nothing.pixel_error()->text, "What your code gives"),
+			"but not when it's the lesson that calls it");
+		const CodeRun round(ex, "function big(v)\n  return 1\nend\nfunction f()\n  while true do area(1, 1) end\nend");
+		check(round.error() && round.error()->line == 5 && contains(round.error()->text, "never ends"), "a runaway that calls it is the reader's");
+
+		CodeExercise broken = ex;
+		broken.given = "function area(w, h return w * h end";
+		const CodeRun bad(broken, ex.solution);
+		check(bad.broken() && bad.error() && bad.error()->line == 0 && contains(bad.error()->text, "given:1:"), "how it's written is for the lesson's writer: " +
+			(bad.error() ? bad.error()->text : ""));
 	}
 
 	// The error of a piece of code whose f() should give 1.
@@ -387,6 +457,135 @@ half(0) --> 0
 			late.pixel_error()->line == 2, "a pixel that never ends stops the picture, and says where");
 	}
 
+	// Lets a picture be painted to its end. False if it takes too long.
+	bool finish(CodePainter& painter, double most = 20.0) {
+		const auto t0 = std::chrono::steady_clock::now();
+		while (painter.painting()) {
+			if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > most) return false;
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		painter.update();
+		return true;
+	}
+
+	// The pixels of `painter`'s picture that aren't what the code gives there.
+	int wrong_pixels(const CodePainter& painter, const CodeExercise& ex, const std::string& code, int columns, int rows) {
+		if (painter.picture().size() != static_cast<size_t>(columns * rows)) return columns * rows;
+		CodeRun run(ex, code);
+		int wrong = 0;
+		for (int i = 0; i < columns * rows; ++i) {
+			const auto [u, v] = CodePainter::place(i % columns, i / columns, columns, rows);
+			float rgb[3];
+			if (!run.pixel(u, v, rgb)) continue;
+			std::uint32_t colour = 0xFF000000u;
+			for (int c = 0; c < 3; ++c) colour |= static_cast<std::uint32_t>(rgb[c] * 255.0f + 0.5f) << (8 * c);
+			if (painter.picture()[static_cast<size_t>(i)] != colour) ++wrong;
+		}
+		return wrong;
+	}
+
+	void test_painter() {
+		const auto [left, top] = CodePainter::place(0, 0, 160, 90);
+		const auto [right, bottom] = CodePainter::place(159, 89, 160, 90);
+		check(std::abs(left + right) < 1e-9 && std::abs(top + bottom) < 1e-9 && std::abs(top - 89.0 / 90.0) < 1e-9 && std::abs(right - 159.0 / 90.0) < 1e-9,
+			"a pixel's place is its middle: v from -1 to 1, and u as far as the picture is wide");
+
+		const CodeExercise ex = exercise("--- start\nfunction pixel(u, v) return (u + 2) / 4, (v + 1) / 2, 0.5 end\n--- picture\n");
+		for (const auto& [columns, rows] : { std::pair(160, 90), std::pair(163, 91), std::pair(7, 5), std::pair(1, 1) }) {
+			CodePainter painter;
+			painter.start(ex, ex.start, columns, rows);
+			const bool finished = finish(painter);
+			check(finished && wrong_pixels(painter, ex, ex.start, columns, rows) == 0 && painter.without() < 0 && painter.seconds() > 0.0f,
+				"a picture of " + std::to_string(columns) + " by " + std::to_string(rows) + " is the code's, pixel by pixel");
+		}
+
+		// While it's painted there's a rough one, and what hasn't changed keeps its detail.
+		CodePainter painter;
+		const std::string stripes = "function pixel(u, v) return floor(u * 40) % 2 end";
+		const std::string half = "function pixel(u, v) if u > 0 then return v > 0.99 and 1 or 0.5 end return floor(u * 40) % 2 end";
+		const std::string slow = "function pixel(u, v)\n  for i = 1, 3000 do end\n  if u > 0 then return 0.5 end\n  return floor(u * 40) % 2\nend";
+		painter.start(ex, stripes, 320, 180);
+		finish(painter);
+		const std::vector<std::uint32_t> before = painter.picture();
+		painter.start(ex, slow, 320, 180);
+		check(painter.picture() == before, "the picture before stays until there's something of the new one");
+		// (Columns 153 to 161 are a block with some of each half.)
+		int changed = 0, kept = 0;
+		while (painter.painting() && changed < 158 * 180) {
+			std::this_thread::sleep_for(std::chrono::microseconds(200));
+			if (!painter.update()) continue;
+			changed = kept = 0;
+			for (int i = 0; i < 320 * 180; ++i) {
+				const std::uint32_t colour = painter.picture()[static_cast<size_t>(i)];
+				if (i % 320 >= 162) changed += colour == 0xFF808080u;
+				else if (i % 320 < 153) kept += colour == before[static_cast<size_t>(i)];
+			}
+		}
+		check(changed == 158 * 180 && kept == 153 * 180, "a rough picture comes first, with " + std::to_string(changed) +
+			" pixels of 28440 as they'll be, and " + std::to_string(kept) + " of 27540 that don't change as they were");
+		// Another in its place at once, whatever it was doing.
+		painter.start(ex, half, 320, 180);
+		check(finish(painter) && wrong_pixels(painter, ex, half, 320, 180) == 0, "another picture takes the place of one half painted");
+		painter.start(ex, slow, 160, 90);
+		check(painter.update() && painter.columns() == 160 && painter.rows() == 90 && painter.picture().size() == 160 * 90 && painter.picture()[90 * 80 + 120] != 0,
+			"at another size there's the one before from the first moment");
+		for (int i = 0; i < 30; ++i) painter.start(ex, i % 2 ? slow : stripes, 100 + i, 60);
+		painter.start(ex, stripes, 200, 100);
+		check(finish(painter) && wrong_pixels(painter, ex, stripes, 200, 100) == 0, "thirty begun and left don't get in its way");
+		painter.clear();
+		check(painter.picture().empty() && !painter.painting() && !painter.update(), "and cleared there's nothing");
+
+		// Where the code gives no colour.
+		painter.start(ex, "function pixel(u, v)\n  if u > 1 then return u + nil end\n  return 0.5\nend", 160, 90);
+		const bool all = finish(painter);
+		check(all && painter.without() >= 0 && painter.without() % 160 >= 125 && std::count(painter.picture().begin(), painter.picture().end(), 0xFF808080u) == 125 * 90,
+			"pixels without a colour are told, and the others painted");
+		painter.start(ex, "function pixel(u, v)\n  while u > 1 do end\n  return 0.5\nend", 160, 90);
+		check(finish(painter) && painter.without() % 160 >= 125 && painter.seconds() == 0.0f, "one that never ends stops the picture");
+		// Its last threads are still going round when it's told to leave it all.
+		const auto t0 = std::chrono::steady_clock::now();
+		{
+			CodePainter leaving;
+			leaving.start(ex, "function pixel(u, v)\n  while true do end\nend", 160, 90);
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+		char took[40];
+		std::snprintf(took, sizeof took, " (%.0f ms)", ms);
+		check(ms < 1000.0, std::string("a painter goes at once, even from one that never ends") + took);
+
+		// A run told to stop says nothing in words: those are the editor's thread's.
+		std::atomic<bool> stop{ false };
+		CodeRun quiet(ex, "function pixel(u, v)\n  return v + nil\nend", &stop);
+		float rgb[3];
+		check(!quiet.pixel(0.0, 0.0, rgb) && quiet.draws() && quiet.pixel_error() && quiet.pixel_error()->line == 2 && quiet.pixel_error()->text.empty(),
+			"off the editor's thread a mistake is only its line");
+		stop = true;
+		CodeRun stopped(ex, "for i = 1, 100000 do end\nfunction pixel(u, v) return 1 end", &stop);
+		check(!stopped.draws(), "and one told to stop does");
+	}
+
+	// GLSL's words told apart, to be read in a lesson.
+	void test_glsl() {
+		using editor::ui::CodeLanguage;
+		using Kind = editor::ui::CodeToken::Kind;
+		const auto told = [](const std::string& code) {
+			std::string out;
+			for (const auto& t : editor::ui::code_tokens(code, CodeLanguage::Glsl)) {
+				constexpr char kLetters[] = { 'k', 'n', 'c', '0', 's', '-', '+' }; // keyword, name, call, number, string, comment, sign
+				out += (out.empty() ? "" : " ") + code.substr(t.from, t.to - t.from) + "'" + kLetters[static_cast<int>(t.kind)];
+			}
+			return out;
+		};
+		const std::string line = told("vec3 c = vec3(1.0) * length(p.xy); // a colour");
+		check(line == "vec3'k c'n ='+ vec3'c ('+ 1.0'0 )'+ *'+ length'c ('+ p'n .'+ xy'n )'+ ;'+ // a colour'-", "GLSL's words: " + line);
+		const std::string more = told("#version 430\nif (i++ >= 2u && !on) x -= .5; /* all\nof it */ return;");
+		check(more == "#version'k 430'0 if'k ('+ i'n ++'+ >='+ 2u'0 &&'+ !'+ on'n )'+ x'n -='+ .5'0 ;'+ /* all\nof it */'- return'k ;'+", "and more of them: " + more);
+		check(told("a /* open") == "a'n /* open'-" && told("x = \"").size() > 0 && told("#").size() > 0, "code that isn't finished is told apart too");
+		check(bare_code("float x=1.0; // one", CodeLanguage::Glsl) == bare_code("float  x = 1.0;", CodeLanguage::Glsl) &&
+			bare_code("x = 1.0;", CodeLanguage::Glsl) != bare_code("x = 2.0;", CodeLanguage::Glsl), "the same GLSL with other comments is the same");
+	}
+
 	void test_text() {
 		using editor::ui::CodeToken;
 		using Kind = CodeToken::Kind;
@@ -458,10 +657,13 @@ int main() {
 	test_format();
 	test_same_code();
 	test_checks();
+	test_given();
 	test_mistakes();
 	test_limits();
 	test_reach();
 	test_picture();
+	test_painter();
+	test_glsl();
 	test_text();
 	std::printf("\n%s (%d failed)\n", g_failures == 0 ? "code_exercise: all passed" : "code_exercise: FAILED", g_failures);
 	return g_failures == 0 ? 0 : 1;

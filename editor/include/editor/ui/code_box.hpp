@@ -11,6 +11,8 @@
 //   end, else  as they're typed at the start of a line, go where their block starts
 //   Esc        leaves the box, what was written kept
 
+#include "editor/ui/code_text.hpp"
+
 #include <imgui.h>
 
 #include <string>
@@ -29,5 +31,9 @@ namespace editor::ui {
 
 	// A few lines of code to read, at the cursor, in the same colours.
 	void code_text(const std::string& code);
+	// The same in a box of its own, `width` wide, for a page of words: over them, the
+	// language's name and where they're from, if that's said. Lines too long for it make
+	// the letters smaller.
+	void code_block(const std::string& code, CodeLanguage language, const std::string& from, float width);
 
 } // namespace editor::ui

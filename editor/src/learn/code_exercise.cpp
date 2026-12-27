@@ -66,18 +66,27 @@ namespace editor::lessons {
 		CodeCheck get_check(const Lines& lines) {
 			CodeCheck check;
 			std::string* last = &check.name; // what a comment that goes on goes on with
+			int call_line = 0; // where its call starts
 			for (const Line& line : lines) {
 				const auto words = comment(line.text);
 				if (!words) {
-					if (!check.call.empty()) fail(line.number, "a check has one call: a blank line comes before the next check");
+					if (!check.answer.empty()) fail(line.number, "a check has one call: a blank line comes before the next check");
 					const size_t arrow = line.text.find("-->");
-					if (arrow == std::string::npos) fail(line.number, "a check's call says what it gives: half(4) --> 2");
-					check.call = trim(line.text.substr(0, arrow));
+					const std::string part = line.text.substr(0, arrow);
+					if (check.call.empty()) {
+						call_line = line.number;
+						check.call = trim(part);
+					} else {
+						check.call += "\n" + part.substr(0, part.find_last_not_of(" \t") + 1);
+					}
+					if (arrow == std::string::npos) continue; // the call goes on
 					check.answer = trim(line.text.substr(arrow + 3));
 					if (check.call.empty() || check.answer.empty()) fail(line.number, "a check has a call and what it gives: half(4) --> 2");
 					last = nullptr;
 				} else if (check.call.empty()) {
 					*last += (last->empty() ? "" : " ") + *words;
+				} else if (check.answer.empty()) {
+					break; // its call isn't finished
 				} else if (const bool when = words->starts_with("if "); when || words->starts_with("else:")) {
 					const size_t colon = words->find(':');
 					if (colon == std::string::npos) fail(line.number, "a hint is \"if 8: That's twice as much.\" or \"else: Half of 4 is 2.\"");
@@ -93,6 +102,7 @@ namespace editor::lessons {
 				}
 			}
 			if (check.call.empty()) fail(lines.front().number, "a check has no call: half(4) --> 2");
+			if (check.answer.empty()) fail(call_line, "a check's call says what it gives: half(4) --> 2");
 			if (check.name.empty()) fail(lines.front().number, "a check has no name: a comment over its call");
 			return check;
 		}
@@ -108,7 +118,7 @@ namespace editor::lessons {
 				bool there = false;
 				Lines lines;
 			};
-			Section sections[] = { { "start" }, { "solution" }, { "picture" }, { "checks" } };
+			Section sections[] = { { "given" }, { "start" }, { "solution" }, { "picture" }, { "checks" } };
 			Section* section = nullptr;
 			int number = 0;
 			for (size_t at = 0; at < text.size();) {
@@ -122,7 +132,7 @@ namespace editor::lessons {
 				if (heading) {
 					const std::string name = line.substr(4);
 					section = std::find_if(std::begin(sections), std::end(sections), [&](const Section& s) { return name == s.name; });
-					if (section == std::end(sections)) fail(number, "no section is called \"" + name + "\": there are start, solution, picture and checks");
+					if (section == std::end(sections)) fail(number, "no section is called \"" + name + "\": there are given, start, solution, picture and checks");
 					if (section->there) fail(number, "the section \"" + name + "\" is there twice");
 					section->there = true;
 				} else if (section) {
@@ -131,13 +141,18 @@ namespace editor::lessons {
 					fail(number, "before the first section, \"--- start\", there are only comments");
 				}
 			}
-			const auto& [start, solution, picture, checks] = sections;
+			const auto& [given, start, solution, picture, checks] = sections;
 			CodeExercise ex;
+			ex.given = joined(given.lines);
 			ex.start = joined(start.lines);
 			ex.solution = joined(solution.lines);
 			ex.draws = picture.there;
 			ex.picture = joined(picture.lines);
 			if (ex.start.empty()) fail("it has no \"--- start\", the code the reader starts from");
+			if (!solution.there && !checks.there) { // code to play with
+				if (!ex.draws) fail("with no \"--- solution\" and no \"--- checks\" it's code to play with: it needs a \"--- picture\", to see what it does");
+				return ex;
+			}
 			if (ex.solution.empty()) fail("it has no \"--- solution\"");
 			Lines block;
 			for (const Line& line : checks.lines) {
@@ -166,9 +181,9 @@ namespace editor::lessons {
 		return parse_exercise(std::string(std::istreambuf_iterator<char>(in), {}), error);
 	}
 
-	std::string bare_code(const std::string& code) {
+	std::string bare_code(const std::string& code, ui::CodeLanguage language) {
 		std::string bare;
-		for (const ui::CodeToken& t : ui::lua_tokens(code)) {
+		for (const ui::CodeToken& t : ui::code_tokens(code, language)) {
 			if (t.kind == ui::CodeToken::Kind::Comment) continue;
 			if (!bare.empty()) bare += ' ';
 			bare.append(code, t.from, t.to - t.from);
@@ -178,6 +193,7 @@ namespace editor::lessons {
 
 	std::string code_differs(const CodeExercise& one, const CodeExercise& other) {
 		const auto same = [](const std::string& a, const std::string& b) { return bare_code(a) == bare_code(b); };
+		if (!same(one.given, other.given)) return "what's given isn't the same code";
 		if (!same(one.start, other.start)) return "its start isn't the same code";
 		if (!same(one.solution, other.solution)) return "its solution isn't the same code";
 		if (one.draws != other.draws || !same(one.picture, other.picture)) return "its picture isn't the same code";
@@ -414,7 +430,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			return d[n][m];
 		}
 
-		// The name `name` may have been meant for: one of the library's, or one in the code.
+		// The name `name` may have been meant for: one of the library's, or one in `code`.
 		std::string closest(const std::string& name, const std::string& code) {
 			if (name.size() < 3) return {};
 			std::vector<std::string> names = kCodeNames;
@@ -518,10 +534,17 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			return "`" + plain(raw) + "`";
 		}
 
+		// Where a mistake was as the code ran.
+		struct Place {
+			bool mine = false;    // in the reader's code, or in what it called: not in the lesson's
+			std::string function; // in this one of those given to the reader, called with...
+			int nil = 0;          // ...nothing in this place (0: something in all of them)
+		};
+
 		// The words a mistake reads better in, whether Lua found it ("attempt to call a nil value
-		// (global 'x')") or the library did ("@argument dot 1 vector nil"). `mine`: it was in the
-		// reader's code, not in the lesson's.
-		std::string explain_running(const std::string& raw, const std::string& code, bool mine) {
+		// (global 'x')") or the library did ("@argument dot 1 vector nil"). `given`: the code the
+		// reader's can call.
+		std::string explain_running(const std::string& raw, const std::string& code, const std::string& given, const Place& place) {
 			// The name of what was wrong, and where Lua found it: local, global, field...
 			std::string name, kind;
 			if (const auto of = between(raw, " value (", ")")) {
@@ -534,12 +557,18 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			if (raw == "@endless") return tr("This never ends: it was stopped as it went round and round here.");
 			if (raw == "@deep") return tr("This function calls itself over and over, with no end.");
 			if (raw == "@memory") return tr("This asks for more and more memory: it was stopped at 32 MB.");
-			if (!mine) {
+			if (!place.mine) {
 				if (!call || !nil || kind != "global") return tr("What your code gives here isn't what the lesson can go on with.");
 				if (bare_code(code).find("local function " + name + " (") != std::string::npos)
 					return fmt(tr("`%s` is `local`, and the lesson can't see it: take its `local` out."), name.c_str());
 				return fmt(tr("The lesson calls `%s`, and there's no function with that name in your code."), name.c_str());
 			}
+			if (!place.function.empty()) {
+				if (place.nil > 0)
+					return fmt(tr("What `%s` is given in place %s has no value: it's `nil`."), place.function.c_str(), std::to_string(place.nil).c_str());
+				return fmt(tr("`%s` can't go on with what it's given here."), place.function.c_str());
+			}
+			const std::string names = code + "\n" + given; // what a name may have been meant for
 			std::vector<std::string> words; // the library's own: "@argument", "dot"...
 			for (size_t at = 0; at < raw.size() && raw.front() == '@';) {
 				const size_t end = std::min(raw.size(), raw.find(' ', at));
@@ -561,7 +590,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 				if (nil && name == "print") return tr("`print` has nowhere to write here: leave the mouse on the picture to see what your code gives there.");
 				if (nil && name == "pow") return fmt(tr("In Lua, `%s` is written `%s`."), "pow(x, y)", "x ^ y");
 				if (nil && !name.empty()) {
-					const std::string meant = closest(name, code);
+					const std::string meant = closest(name, names);
 					if (!meant.empty()) return fmt(tr("There's no function called `%s`: is it `%s`?"), name.c_str(), meant.c_str());
 					return fmt(tr("There's no function called `%s`."), name.c_str());
 				}
@@ -576,7 +605,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			if (nil) {
 				if (name.empty()) return tr("Something here has no value: it's `nil`.");
 				if (kind == "global") {
-					const std::string meant = closest(name, code);
+					const std::string meant = closest(name, names);
 					if (!meant.empty()) return fmt(tr("Nothing here is called `%s`: is it `%s`?"), name.c_str(), meant.c_str());
 					return fmt(tr("Nothing here is called `%s`."), name.c_str());
 				}
@@ -644,6 +673,19 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			return true;
 		}
 
+		// The colour a pixel function gives, as the picture takes it: three numbers, or one
+		// alone (a grey), are the vector.
+		void as_colour(Values& v) {
+			const auto number = [&](int i) { return i < v.count && v.list[i].kind == Value::Number; };
+			const bool three = number(0) && number(1) && number(2);
+			if (!three && !(v.count == 1 && number(0))) return;
+			Value colour;
+			colour.kind = Value::Vector;
+			for (int i = 0; i < 3; ++i) colour.n[i] = v.list[three ? i : 0].n[0];
+			v.count = 1;
+			v.list[0] = colour;
+		}
+
 		std::string written(double v) {
 			if (std::isnan(v)) return "nan";
 			if (std::isinf(v)) return v > 0.0 ? "inf" : "-inf";
@@ -693,6 +735,8 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 
 		bool full = false; // it has more than kMemory, its litter included
 
+		const std::atomic<bool>* told_to_stop = nullptr; // from another thread
+
 		long steps = 0; // left to the call being made
 		std::chrono::steady_clock::time_point first; // when its first ones were counted
 		int seen = 0;          // the reader's line it was in at the last count
@@ -702,6 +746,8 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 		char message[400] = "";
 		int line = 0;
 		bool writing = false; // it's in how the code is written
+		char given[64] = "";  // the function given it was in, as the reader's line called it,
+		int nil_place = 0;    // and the first of what it takes that was nil (0: none)
 
 		int reader = LUA_NOREF, seen_by = LUA_NOREF, answers = LUA_NOREF, vector = LUA_NOREF; // the library's four
 		int env = LUA_NOREF, pixel = LUA_NOREF, probe = LUA_NOREF;
@@ -740,6 +786,28 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			return 0;
 		}
 
+		// The function given that the reader's code had called as an error was raised, if it was
+		// in one. (The one it called itself: that may have gone on to another.)
+		static void find_given(lua_State* L) {
+			State& s = of(L);
+			s.given[0] = '\0';
+			s.nil_place = 0;
+			lua_Debug at;
+			for (int level = 0; level < 200 && lua_getstack(L, level, &at); ++level) {
+				lua_getinfo(L, "Snu", &at);
+				if (std::strcmp(at.source, "=code") == 0) return;
+				if (std::strcmp(at.source, "=given") != 0) continue;
+				std::snprintf(s.given, sizeof s.given, "%s", at.name ? at.name : "?");
+				s.nil_place = 0;
+				for (int i = 1; i <= at.nparams && s.nil_place == 0; ++i) {
+					if (!lua_getlocal(L, &at, i)) break;
+					if (lua_isnil(L, -1)) s.nil_place = i;
+					lua_pop(L, 1);
+				}
+			}
+			s.given[0] = '\0'; // called by the lesson itself
+		}
+
 		static void count(lua_State* L, lua_Debug*) {
 			State& s = of(L);
 			if (const int line = line_now(L)) s.seen = line;
@@ -750,6 +818,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 				lua_sethook(L, count, LUA_MASKCOUNT, kCount);
 				return;
 			}
+			if (s.told_to_stop && s.told_to_stop->load(std::memory_order_relaxed)) stop(L, "@endless");
 			const auto now = std::chrono::steady_clock::now();
 			if (s.steps == kSteps) s.first = now;
 			s.steps -= kCount;
@@ -767,6 +836,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 		static int on_error(lua_State* L) {
 			State& s = of(L);
 			s.line = line_now(L);
+			find_given(L);
 			const char* message = lua_type(L, 1) == LUA_TSTRING ? lua_tostring(L, 1) : "error(...)";
 			std::snprintf(s.message, sizeof s.message, "%s", message);
 			return 1;
@@ -800,6 +870,8 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			line = 0;
 			message[0] = '\0';
 			writing = false;
+			given[0] = '\0';
+			nil_place = 0;
 		}
 
 		static int open(lua_State* L) {
@@ -838,6 +910,12 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			keep_callers(static_cast<const LClosure*>(lua_topointer(L, -1))->p);
 			lua_rawgeti(L, LUA_REGISTRYINDEX, env);
 			lua_setupvalue(L, -2, 1);
+		}
+
+		static int run_given(lua_State* L) {
+			load(L, *static_cast<const std::string*>(lua_touserdata(L, 1)), "=given", of(L).reader);
+			lua_call(L, 0, 0);
+			return 0;
 		}
 
 		static int run_reader(lua_State* L) {
@@ -934,9 +1012,11 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 		}
 
 		// The last error, in words.
-		CodeError explained(const std::string& code) const {
+		CodeError explained(const std::string& code, const std::string& written_already) const {
 			std::string raw(message);
 			CodeError e{ line, {} };
+			// (How the exercise's own code is written is for whoever wrote it: as Lua says it.)
+			if (writing && !raw.starts_with("code:")) return { 0, "`" + plain(raw) + "`" };
 			// "code:3: ..." -> the line and what's after it.
 			if (const size_t colon = raw.find(':'); colon != std::string::npos && raw.front() != '@') {
 				size_t end = colon + 1;
@@ -946,14 +1026,19 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 					raw.erase(0, end + 2);
 				}
 			}
-			e.text = writing ? explain_writing(raw, code, e.line) : explain_running(raw, code, e.line > 0);
+			e.text = writing ? explain_writing(raw, code, e.line) : explain_running(raw, code, written_already, { e.line > 0, given, nil_place });
 			return e;
 		}
 	};
 
-	CodeRun::CodeRun(const CodeExercise& exercise, const std::string& code) : m_State(std::make_unique<State>()) {
+	CodeError CodeRun::explained() const {
+		return m_State->told_to_stop ? CodeError{ m_State->line, {} } : m_State->explained(m_Code, m_Given);
+	}
+
+	CodeRun::CodeRun(const CodeExercise& exercise, const std::string& code, const std::atomic<bool>* told_to_stop) : m_State(std::make_unique<State>()) {
 		State& s = *m_State;
-		m_Results.resize(exercise.checks.size());
+		s.told_to_stop = told_to_stop;
+		if (!told_to_stop) m_Results.resize(exercise.checks.size());
 		s.L = lua_newstate(State::allocate, &s);
 		if (!s.L) {
 			m_Broken = true;
@@ -961,13 +1046,19 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 		}
 		*static_cast<State**>(lua_getextraspace(s.L)) = &s;
 		m_Code = code;
+		m_Given = exercise.given;
 
 		const auto stop = [&] {
 			m_Broken = true;
-			m_Error = s.explained(code);
+			m_Error = explained();
 		};
 		s.begin();
 		if (!s.call(State::open)) {
+			stop();
+			return;
+		}
+		s.begin();
+		if (!m_Given.empty() && !s.call(State::run_given, &m_Given)) {
 			stop();
 			return;
 		}
@@ -977,7 +1068,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			return;
 		}
 
-		for (size_t i = 0; i < exercise.checks.size() && !s.runaway; ++i) {
+		for (size_t i = 0; i < m_Results.size() && !s.runaway; ++i) {
 			const CodeCheck& check = exercise.checks[i];
 			CodeResult& r = m_Results[i];
 			const auto evaluate = [&](const std::string& expression, bool answer, Values& values) {
@@ -987,22 +1078,30 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 				values = e.values;
 				return ok;
 			};
+			// A colour is the same answer as a vector or as three numbers.
+			const bool colour = check.call.starts_with("pixel(");
+			const auto expect = [&](const std::string& expression, Values& values) {
+				if (!evaluate(expression, true, values)) return false;
+				if (colour) as_colour(values);
+				return true;
+			};
 			Values given, wanted;
 			if (!evaluate(check.call, false, given)) {
 				r.state = CodeResult::State::Broken;
-				r.error = s.explained(code);
+				r.error = explained();
 				if (!m_Error) m_Error = r.error;
 				continue;
 			}
 			r.given = written(given);
-			if (evaluate(check.answer, true, wanted) && same(given, wanted)) {
+			if (colour) as_colour(given);
+			if (expect(check.answer, wanted) && same(given, wanted)) {
 				r.state = CodeResult::State::Passed;
 				continue;
 			}
 			r.state = CodeResult::State::Failed;
 			for (const CodeCheck::Hint& hint : check.hints) {
 				Values when;
-				if (hint.when.empty() || (evaluate(hint.when, true, when) && same(given, when))) {
+				if (hint.when.empty() || (expect(hint.when, when) && same(given, when))) {
 					r.hint = hint.text;
 					break;
 				}
@@ -1011,7 +1110,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 
 		if (exercise.draws && !s.runaway) {
 			s.begin();
-			if (!s.call(State::run_picture, const_cast<std::string*>(&exercise.picture)) && !m_Error) m_Error = s.explained(code);
+			if (!s.call(State::run_picture, const_cast<std::string*>(&exercise.picture)) && !m_Error) m_Error = explained();
 		}
 	}
 
@@ -1043,7 +1142,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 		s.begin();
 		s.held = true;
 		if (!s.end(lua_pcall(L, 2, 3, 1))) {
-			if (!m_PixelError) m_PixelError = s.explained(m_Code);
+			if (!m_PixelError) m_PixelError = explained();
 			lua_settop(L, 0);
 			return false;
 		}
@@ -1063,7 +1162,8 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			Values given;
 			for (given.count = 3; given.count > 1 && lua_isnil(L, given.count + 2);) --given.count;
 			for (int i = 0; i < given.count; ++i) s.get(i + 3, given.list[i]);
-			m_PixelError = CodeError{ 0, fmt(tr("A colour is three numbers from 0 to 1, or a vector, and here `pixel` gives `%s`."), written(given).c_str()) };
+			m_PixelError = CodeError{ 0, s.told_to_stop ? std::string()
+				: fmt(tr("A colour is three numbers from 0 to 1, or a vector, and here `pixel` gives `%s`."), written(given).c_str()) };
 		}
 		lua_settop(L, 2);
 		for (int i = 0; i < 3; ++i) rgb[i] = colour ? static_cast<float>(std::clamp(n[i], 0.0, 1.0)) : 0.0f;
@@ -1077,7 +1177,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 		State::Point p{ u, v, s.probe != LUA_NOREF ? s.probe : s.pixel, {} };
 		s.begin();
 		if (!s.call(State::call_at, &p)) {
-			probe.error = s.explained(m_Code);
+			probe.error = explained();
 			return probe;
 		}
 		if (s.probe == LUA_NOREF) {

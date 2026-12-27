@@ -1,0 +1,90 @@
+{
+    "title": "An image is a function",
+    "summary": "A picture asks one question at each pixel, which colour goes here, and a few lines of code answer it: a gradient, a disc, its edge, and the graphics card that asks for all of them at once.",
+    "steps": [
+        {
+            "title": "Each pixel asks",
+            "text": [
+                "A screen is a grid of small squares, its pixels, and a picture is a colour for each. You could write the colours down one by one, two million for a whole screen. Or you could write a **function** that, given a place, answers with the colour that goes there: the picture asks it once for each pixel and shows what it says.",
+                "The function is here, on this page, and its name is `pixel`. It's given where the pixel is: $(0, 0)$ is the centre of the picture; $y$ goes from −1 at the bottom to 1 at the top, and $x$ from −1.78 on the left to 1.78 on the right, because the picture is wider than it's tall. It gives back how much red, how much green and how much blue, each from 0 to 1.",
+                "It's written in **Lua**, a small language made to go inside other programs (the scripts of a Raytrail game are written in it too). You don't need to know it: what these lessons take fits in ten lines, and they are one click away, over the code. Change anything, and the picture is drawn again."
+            ],
+            "try": [
+                "Change one of the numbers of a colour, and watch its half of the picture.",
+                "Change `x < 0` for `y < 0`. Then for `x < y`, and for `x * y < 0`: guess first what will come out.",
+                "Put the mouse over the picture: it tells you the place of the pixel, and what your function answers there."
+            ],
+            "code": "code/first_pixel.lua"
+        },
+        {
+            "title": "Your turn: a gradient",
+            "text": [
+                "With an `if`, the picture has two colours and nothing between them. To go from one to the other little by little, the colour has to be worked out from the place. What does it is a **mix**: $$\\text{mix}(a, b, t) = (1 - t)\\,a + t\\,b$$ With $t$ at 0 it's all $a$, with $t$ at 1 it's all $b$, and in between there's some of each.",
+                "A colour is three numbers, and so is a vector: `vec3(1, 1, 1)` is white. So colours add up, and are multiplied by a number, as in *Adding and scaling vectors*, the three at once. `mix` is ready for you to use, and works with them too.",
+                "What's missing is $t$: 0 at the bottom of the picture and 1 at the top, where $y$ goes from −1 to 1. The picture shows whether you're on the right track; the checks, what is wrong. They run by themselves as you type. And what comes out is a sky, the one of *One ray per pixel*."
+            ],
+            "try": [
+                "Once it's solved, mix with `t * t` in place of `t`: the white goes higher before it gives way."
+            ],
+            "task": "Make `pixel` go from `white` at the bottom to `blue` at the top.",
+            "code": "code/gradient.lua"
+        },
+        {
+            "title": "Your turn: a disc",
+            "text": [
+                "Nobody draws the outline of this disc. Each pixel asks for itself: am I inside? A disc is every point nearer to its centre $(c_x, c_y)$ than its radius $r$ (*Circles*), and how far the centre is comes from Pythagoras (*Length and direction*): $$d = \\sqrt{(x - c_x)^2 + (y - c_y)^2}$$ If $d < r$, the pixel is inside.",
+                "In Lua, a number squared is `x ^ 2`, and a square root, `sqrt(x)`. The sky is there already: it's the gradient you have just written."
+            ],
+            "try": [
+                "Once it's solved, multiply `(x - cx) ^ 2` by 4: the disc turns into an ellipse, half as wide."
+            ],
+            "task": "Make `pixel` return `sun` inside the disc of centre `(cx, cy)` and radius `r`, and `sky` outside it.",
+            "code": "code/disc.lua"
+        },
+        {
+            "title": "The edge",
+            "text": [
+                "Here each pixel is as big as a tile, so that you can see what happens at the edge. The left half asks what you have just asked, inside or outside, all or nothing, and the edge comes out in steps.",
+                "In the right half, a pixel on the edge gets some of each colour. In *Antialiasing* that took many questions in each pixel, and their average. Here there's a shorter way: $r - d$ says how far inside the edge a pixel is, so the share of the disc in it is worked out at once. With $w$ the width of a pixel: $$k = \\text{clamp}(\\frac{r - d}{w} + \\frac{1}{2}, \\, 0, \\, 1)$$",
+                "`clamp` keeps a number between two others. Half a pixel inside the edge, $k$ is 1, all disc; right on it, a half; and half a pixel outside, 0."
+            ],
+            "try": [
+                "Make `w` four times bigger: the edge blurs. Four times smaller: the steps come back."
+            ],
+            "code": "code/soft_edge.lua"
+        },
+        {
+            "title": "All at once",
+            "text": [
+                "Your function never asks which colour another pixel got. So it makes no difference in which order they are worked out, or how many at a time. A graphics card has hundreds or thousands of small processors, and runs the same function in all of them **at the same time**, each with a pixel of its own. That function is called a **fragment shader**, and it's written in a language of its own, GLSL. Your code in it, line by line:",
+                {
+                    "glsl": [
+                        "vec3 pixel(vec2 p) {",
+                        "    vec3 sky = mix(vec3(1.0), vec3(0.5, 0.7, 1.0),",
+                        "                   (p.y + 1.0) / 2.0);",
+                        "    float d = length(p - vec2(0.6, 0.2));",
+                        "    float k = clamp((0.5 - d) / w + 0.5, 0.0, 1.0);",
+                        "    return mix(sky, vec3(1.0, 0.75, 0.3), k);",
+                        "}"
+                    ]
+                },
+                "Little changes. Everything says what kind of thing it is: `float` is a number, and `vec2` and `vec3` are two and three together. Each line ends in a `;`, and 1 is written `1.0`. As for `mix`, `clamp`, `length` and `vec3`, they are GLSL's: the Lua of these lessons borrows them.",
+                "Raytrail's sky, the one behind its scenes, is this same mix in one of its shaders. Its two colours are the ones in Raytracer Settings:",
+                {
+                    "glsl": [ "sky = mix(sky_horizon, sky_zenith, 0.5 * (dir.y + 1.0));" ],
+                    "from": "engine/assets/shaders/sky.fs"
+                },
+                "Under your code it says how long this picture took. A graphics card fills a whole screen with a function like this one sixty times a second, more than a hundred million calls each second, and has time to spare."
+            ],
+            "try": [
+                "Make a sunset: other colours for the sky, and the sun lower down.",
+                "Make a crescent moon: a second disc, the colour of the sky, that covers part of the first."
+            ],
+            "code": "code/all_at_once.lua"
+        }
+    ],
+    "references": [
+        { "title": "The Book of Shaders", "by": "Patricio Gonzalez Vivo and Jen Lowe", "url": "https://thebookofshaders.com/" },
+        { "title": "Programming in Lua", "by": "Roberto Ierusalimschy", "url": "https://www.lua.org/pil/contents.html" }
+    ]
+}

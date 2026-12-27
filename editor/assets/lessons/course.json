@@ -60,7 +60,7 @@
         {
             "title": "Graphics programming",
             "summary": "Writing it yourself, a few lines at a time: your code draws the picture beside it as you type, and is told what it gets wrong.",
-            "lessons": [ "ray_sphere_code.json" ]
+            "lessons": [ "an_image_is_a_function.json", "ray_sphere_code.json", "a_small_ray_tracer.json" ]
         }
     ]
 }

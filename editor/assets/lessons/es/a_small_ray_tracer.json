@@ -1,0 +1,80 @@
+{
+	"title": "Un trazador de rayos pequeño",
+	"summary": "De una bola a una escena entera, en unas setenta líneas: la más cercana de muchas esferas, el suelo, las sombras y un espejo, y lo que lo separa del path tracer de Raytrail.",
+	"steps": [
+		{
+			"title": "Te toca: la más cercana de todas",
+			"text": [
+				"En una escena hay muchas esferas, y un rayo puede chocar con varias. Solo ve la más cercana, la del $t$ más pequeño (*Muchos objetos*). Para encontrarla, pregúntales una a una y recuerda dos cosas: el mejor $t$ hasta ahora, y de quién es.",
+				"Las esferas llegan en una **lista**. `#spheres` es cuántas hay, y `spheres[i]` es la número `i`. Cada una es una tabla pequeña cuyos valores tienen nombre: `s.C` es su centro, `s.r` su radio y `s.colour` su color. El bucle, `for i = 1, #spheres do`, las recorre todas.",
+				"El mejor $t$ empieza en `math.huge`, infinito, así que el primer choque siempre está más cerca. A partir de ahí, cada vez que encuentres uno más cercano, guarda su $t$ y el número de su esfera."
+			],
+			"try": [
+				"Cuando lo resuelvas, quita `t < best` y deja solo `if t then`: la última de la lista tapa a las que tiene delante."
+			],
+			"task": "Haz que `nearest` devuelva el $t$ del choque más cercano y el número de su esfera, o `nil` si el rayo no choca con ninguna."
+		},
+		{
+			"title": "El suelo",
+			"text": [
+				"El suelo no necesita nada nuevo. Es una esfera más, de radio 1000 y con su punto más alto a altura 0: desde tan cerca se ve plana, como la Tierra desde una playa. *Ray Tracing in One Weekend* hace lo mismo.",
+				"Ahora la escena es una lista, aparte del código que la dibuja: añadir una esfera es añadir una línea. La cámara está en `O`, a poco más de una unidad del suelo, y `D` es la dirección del rayo de cada píxel.",
+				"Las tres esferas se apoyan en el suelo y, aun así, parece que flotan. Falta lo que une una cosa al suelo en el que está, su sombra."
+			],
+			"try": [
+				"Pon otra esfera en la lista. Si su centro está tan alto como su radio, se apoya en el suelo.",
+				"Convierte el suelo en un planeta pequeño: de radio 5, y con el centro en `vec3(0, -5, 0)`.",
+				"Sube la cámara, con `vec3(0, 3, 2)` en `O`, e inclínala hacia abajo, con `y - 0.8` en `D`."
+			]
+		},
+		{
+			"title": "Te toca: un rayo de sombra",
+			"text": [
+				"Un punto está en sombra cuando hay algo entre él y la lámpara. Y ya tienes lo que encuentra cosas en una dirección, `nearest`. Solo hace falta otro rayo, de $\\mathbf{P}$ a la lámpara: un **rayo de sombra** (*Sombras y luz directa*).",
+				"Dale como dirección el camino entero, $\\mathbf{L} - \\mathbf{P}$, y en $t = 1$ está en la lámpara. Así que un choque antes de 1 está en medio, y uno después queda detrás de la lámpara.",
+				"Cuidado con su propia superficie. $\\mathbf{P}$ está redondeado, y la mitad de las veces queda un pelo por debajo de la superficie: desde ahí, con lo primero que choca el rayo es con la superficie de la que sale (*Superficies difusas*). Por eso empieza una milésima más afuera, en `P + 0.001 * n`. El path tracer de Raytrail también lo hace:",
+				{
+					"glsl": [
+						"shadow_origin = ray.origin + ray.direction * hit.t",
+						"              + hit.normal * 0.001;"
+					],
+					"from": "engine/assets/shaders/raytracer.comp"
+				}
+			],
+			"try": [
+				"Cuando lo resuelvas, empieza el rayo en `P`, sin más: la imagen se llena de motas. Es el acné de sombra."
+			],
+			"task": "Haz que `in_shadow` devuelva `true` si hay algo entre `P` y `lamp`, y `false` si no lo hay."
+		},
+		{
+			"title": "Te toca: un espejo",
+			"text": [
+				"Un espejo muestra lo que ve su rayo reflejado (*Metal*). Y hay una función que dice lo que ve un rayo: `trace`, la misma que estás escribiendo. Así que **la función se llama a sí misma**. Pide el color de otro rayo, que empieza donde ha caído este, y lo devuelve como suyo.",
+				"La nueva dirección es `reflect(D, n)`, ya lista para usarla. El rayo nuevo empieza donde empezaba el de sombra, en `P + 0.001 * n`, y por la misma razón.",
+				"Entre dos espejos frente a frente, un rayo iría y vendría para siempre. Para eso está `bounces`: cada reflejo tiene uno menos y, cuando no queda ninguno, es negro."
+			],
+			"try": [
+				"Cuando lo resuelvas, quita la línea que se para en 0: la lección corta los reflejos sin fin, y te dice dónde.",
+				"Multiplica el color que vuelve por `vec3(1, 0.75, 0.35)`. Las pruebas protestan, pero el espejo es de oro."
+			],
+			"task": "Haz que `trace` devuelva, en un espejo, el color que trae su rayo reflejado, con un rebote menos; y negro, `vec3(0, 0, 0)`, si no le queda ninguno."
+		},
+		{
+			"title": "El programa entero",
+			"text": [
+				"Esto es todo: las funciones que has escrito, una detrás de otra, sin nada escondido. En unas setenta líneas hay una cámara, una escena, sombras y reflejos, y puedes cambiarlo todo.",
+				"¿Cuánto le falta para ser el path tracer de Raytrail? El esqueleto es el mismo. Pero donde un rayo tuyo se para, en una superficie mate, uno de Raytrail sigue en una dirección al azar, y cada píxel es la media de muchos (*Luz que rebota*, *Ruido*). Tiene vidrio, lentes y modelos hechos de triángulos. Y no pregunta a todos los objetos: recorre un árbol de cajas (*El BVH*).",
+				"Hay una diferencia más: en GLSL, una función no puede llamarse a sí misma. Allí cada rebote es otra vuelta de un bucle, con el mismo límite que el tuyo:",
+				{
+					"glsl": [ "if (alive) alive = ++bounce <= max_bounces;" ],
+					"from": "engine/assets/shaders/raytracer.comp"
+				}
+			],
+			"try": [
+				"Haz que todas las esferas sean espejos: añade `mirror = true` a cada una, y al suelo también, si quieres.",
+				"Con todas de espejo, cambia el 4 de `pixel` por un 0, un 1 y un 2: cada rebote enseña los reflejos que hay dentro de los anteriores.",
+				"Haz que `pixel` sea la media de cuatro rayos, cada uno un cuarto de píxel hacia un lado (un píxel mide unos 0.004 de ancho): los bordes pierden los escalones, como en *Antialiasing*."
+			]
+		}
+	]
+}

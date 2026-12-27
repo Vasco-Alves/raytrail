@@ -87,6 +87,7 @@ add_test(NAME sky_light COMMAND sky_light_test)
 # (editor/ui/code_text.hpp), for the box it's written in.
 set(CODE_EXERCISE_SOURCES
     "${CMAKE_SOURCE_DIR}/editor/src/learn/code_exercise.cpp"
+    "${CMAKE_SOURCE_DIR}/editor/src/learn/code_painter.cpp"
     "${CMAKE_SOURCE_DIR}/editor/src/ui/code_text.cpp"
     "${CMAKE_SOURCE_DIR}/editor/src/ui/i18n.cpp"
 )

@@ -5,6 +5,7 @@ set(EDITOR_SOURCES
     "src/core/editor_app.cpp"
     "src/core/editor_offline_render.cpp"
     "src/learn/code_exercise.cpp"
+    "src/learn/code_painter.cpp"
     "src/learn/code_view.cpp"
     "src/learn/editor_learn.cpp"
     "src/learn/figures.cpp"

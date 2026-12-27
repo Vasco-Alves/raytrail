@@ -818,8 +818,11 @@ namespace editor::ui {
 			const bool glued = i > 0 && pieces[i - 1].kind != Piece::Kind::Space;
 			if (p.kind != Piece::Kind::Space && has_content && !glued) {
 				float word = 0.0f;
-				for (size_t k = i; k < pieces.size() && pieces[k].kind != Piece::Kind::Space && pieces[k].kind != Piece::Kind::Display; ++k)
+				size_t k = i;
+				for (; k < pieces.size() && pieces[k].kind != Piece::Kind::Space && pieces[k].kind != Piece::Kind::Display; ++k)
 					word += pieces[k].width;
+				// The box of a code span the line may break goes on a little past its last word.
+				if (pieces[k - 1].code && !pieces[k - 1].closes) word += code_pad;
 				if (line.width + word > width) close_line(i);
 			}
 			line.width += p.width;
