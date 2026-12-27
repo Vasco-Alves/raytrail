@@ -10,6 +10,9 @@
 // too; each language the editor has (editor/assets/lang) translates the whole
 // course, every word, keeping the paragraphs, formulas, bold, code, links and targets;
 // and a course loaded takes another language's words, and back, keeping the rest.
+// Each code exercise (editor/learn/code_exercise.hpp) can be solved: its solution passes
+// every check and draws its picture, and the code it starts with doesn't; in every
+// language, its code the same.
 
 #include "editor/learn/lessons.hpp"
 #include "editor/ui/link_address.hpp"
@@ -27,6 +30,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <random>
 #include <set>
 #include <string>
 #include <vector>
@@ -75,6 +80,18 @@ namespace {
 			if (all) return true;
 		}
 		return false;
+	}
+
+	std::string together(const std::vector<std::string>& errors) {
+		std::string all;
+		for (const std::string& e : errors) all += (all.empty() ? " -> " : "; ") + e;
+		return all;
+	}
+
+	// Where a folder of this run's own goes: the tests of two builds can run at once.
+	std::filesystem::path own_folder(const std::string& name) {
+		static const std::string run = std::to_string(std::random_device{}());
+		return std::filesystem::temp_directory_path() / ("raytrail_" + name + "_" + run);
 	}
 
 	void write_file(const std::filesystem::path& path, const char* text) {
@@ -170,7 +187,8 @@ namespace {
 			{ "title": "A", "text": "x", "task": "Put P at $({x}, {y})$.", "figure": { "kind": "point", "goal": { "place": "random" } } },
 			{ "title": "B", "text": "y", "task": "Make them meet.", "figure": { "kind": "dot", "goal": { "perpendicular": true } } },
 			{ "title": "C", "text": "A [link](https://example.com).", "task": "Make it 5.", "figure": { "kind": "length", "goal": { "length": 5 } },
-			  "image": { "file": "images/a.png", "caption": "Seen *here*." } }
+			  "image": { "file": "images/a.png", "caption": "Seen *here*." } },
+			{ "title": "D", "text": "z", "task": "Halve it.", "code": "code/half.lua" }
 		], "references": [ { "title": "A book", "by": "Someone", "url": "https://example.com/book" },
 		                   { "title": "A video", "url": "https://example.com/video", "watch": true } ] })"), error);
 		check(lesson.has_value(), "a page lesson with exercises, an image and references parses " + error);
@@ -183,6 +201,8 @@ namespace {
 			const auto& f2 = lesson->steps[2].figure;
 			check(f2 && f2->goal == "length" && f2->target.size() == 1 && f2->target[0] == 5.0f, "a goal with a number");
 			check(lesson->steps[2].image && lesson->steps[2].image->file == "images/a.png", "a step's image");
+			check(lesson->steps[3].code && lesson->steps[3].code->file == "code/half.lua" && lesson->steps[3].task == "Halve it.",
+				"a step's code exercise, with its task and no figure");
 			check(lesson->references.size() == 2 && lesson->references[1].watch && !lesson->references[0].watch &&
 				lesson->references[0].by == "Someone", "a lesson's references, to read and to watch");
 		}
@@ -199,7 +219,11 @@ namespace {
 				{ "\"perpendicular\"", "true" } },
 			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "figure": { "kind": "point", "goal": { "place": "random" } } } ] })",
 				{ "step 1", "\"goal\"", "\"task\"" } },
-			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "task": "t" } ] })", { "step 1", "\"task\"", "\"goal\"" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "task": "t" } ] })", { "step 1", "\"task\"", "\"goal\"", "\"code\"" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "code": "code/half.lua" } ] })", { "step 1", "\"code\"", "\"task\"" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "task": "t", "code": "code/half.lua", "figure": { "kind": "dot" } } ] })",
+				{ "step 1", "\"code\"", "\"figure\"" } },
+			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "task": "t", "code": 3 } ] })", { "step 1", "\"code\"" } },
 			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "setup": { "samples": 4 } } ] })", { "step 1", "\"setup\"", "\"scene\"" } },
 			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "image": { "file": "a.gif" } } ] })", { "\"image\"", "PNG" } },
 			{ R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "image": { "caption": "c" } } ] })", { "\"image\"", "\"file\"" } },
@@ -348,11 +372,15 @@ namespace {
 		}
 	}
 
+	// A code exercise for the courses these tests write.
+	constexpr char kHalf[] = "--- start\nfunction half(x)\n  return x\nend\n--- solution\nfunction half(x)\n  return x / 2 -- so\nend\n"
+		"--- checks\n-- Of four\nhalf(4) --> 2\n-- if 4: The same.\n";
+
 	// A course written to a folder of its own: what loads, and what is said about
 	// what doesn't.
 	void test_course_format() {
 		namespace fs = std::filesystem;
-		const fs::path dir = fs::temp_directory_path() / "raytrail_lessons_test";
+		const fs::path dir = own_folder("lessons_test");
 		std::error_code ec;
 		fs::remove_all(dir, ec);
 		fs::create_directories(dir / "scenes", ec);
@@ -386,6 +414,24 @@ namespace {
 		check(said(errors, { "part 1", "\"title\"" }), "a part needs a title");
 		load(R"({ "chapters": [] })", errors);
 		check(said(errors, { "course.json", "\"chapters\"" }), "an unknown key of the course is named");
+
+		// A step's code exercise is read from its own file.
+		constexpr char kBoth[] = R"({ "parts": [ { "title": "P", "lessons": [ "a.json", "b.json" ] } ] })";
+		write_file(dir / "b.json", R"({ "title": "T", "steps": [ { "title": "A", "text": "x" },
+			{ "title": "B", "text": "y", "task": "t", "code": "code/half.lua" } ] })");
+		course = load(kBoth, errors);
+		check(course.lessons.size() == 1 && said(errors, { "b.json", "step 2", "\"code/half.lua\"" }), "a code exercise that isn't there is named");
+		fs::create_directories(dir / "code", ec);
+		write_file(dir / "code" / "half.lua", "--- start\nx = 1\n--- solution\nx = 2\n");
+		load(kBoth, errors);
+		check(said(errors, { "b.json", "step 2", "\"code/half.lua\"", "checks" }), "and so is one that's wrong, with why" + together(errors));
+		write_file(dir / "code" / "half.lua", kHalf);
+		course = load(kBoth, errors);
+		check(errors.empty() && course.lessons.size() == 2 && course.lessons[1].steps[1].code && course.lessons[1].steps[1].code->checks.size() == 1 &&
+			course.lessons[1].steps[1].code->id() == "half", "a code exercise is loaded with its lesson");
+		write_file(dir / "code" / "spare.lua", kHalf);
+		load(kBoth, errors);
+		check(errors.size() == 1 && said(errors, { "code/spare.lua", "no lesson" }), "one that no lesson has is named");
 		fs::remove(dir / "course.json", ec);
 		errors.clear();
 		load_course(dir, errors);
@@ -397,7 +443,7 @@ namespace {
 	// named for it; what is wrong in a translation is said, and its lesson stays in English.
 	void test_translation_format() {
 		namespace fs = std::filesystem;
-		const fs::path dir = fs::temp_directory_path() / "raytrail_lessons_translation_test";
+		const fs::path dir = own_folder("lessons_translation_test");
 		std::error_code ec;
 		fs::remove_all(dir, ec);
 		fs::create_directories(dir / "scenes", ec);
@@ -440,6 +486,32 @@ namespace {
 		check(said(errors, { "es/a.json", "step 1", "\"task\"" }), "a task where the step has none is named");
 		load(R"({ "steps": [ { "image": { "caption": "c" } }, { "title": "B1" } ] })", errors);
 		check(said(errors, { "es/a.json", "step 1", "\"image\"" }), "an image's caption where the step has no image is named");
+
+		// A code exercise's other words are in a file of its own, the same code in it.
+		write_file(dir / "b.json", R"({ "title": "Two", "steps": [ { "title": "C", "text": "w", "task": "t", "code": "code/half.lua" } ] })");
+		fs::create_directories(dir / "code", ec);
+		fs::create_directories(dir / "es" / "code", ec);
+		write_file(dir / "code" / "half.lua", kHalf);
+		write_file(dir / "es" / "a.json", "{}");
+		const auto code = [&](const std::string& words) {
+			write_file(dir / "es" / "code" / "half.lua", words.c_str());
+			errors.clear();
+			const Course c = load_course(dir, errors, "es");
+			return c.lessons.size() == 2 && c.lessons[1].steps[0].code ? *c.lessons[1].steps[0].code : CodeExercise{};
+		};
+		std::string half = kHalf;
+		half.replace(half.find("Of four"), 7, "De cuatro");
+		half.replace(half.find("so\n"), 2, "eso");
+		const CodeExercise translated = code(half);
+		check(errors.empty() && translated.checks.size() == 1 && translated.checks[0].name == "De cuatro" && contains(translated.solution, "-- eso") &&
+			translated.file == "code/half.lua", "a code exercise in the language" + together(errors));
+		const CodeExercise other = code(std::string(half).replace(half.find("x / 2"), 5, "x / 3"));
+		check(other.checks.size() == 1 && other.checks[0].name == "Of four" && said(errors, { "es/code/half.lua", "solution" }),
+			"one whose code is another is named, and stays in English" + together(errors));
+		write_file(dir / "es" / "code" / "spare.lua", kHalf);
+		code(half);
+		check(errors.size() == 1 && said(errors, { "es/code/spare.lua", "no lesson" }), "and so is one no lesson has" + together(errors));
+
 		write_file(dir / "es" / "c.json", "{}");
 		course = load(R"({ "title": "Uno" })", errors);
 		check(course.lessons[0].title == "Uno" && said(errors, { "es/c.json", "no lesson" }), "a translation of no lesson is named; the rest still loads");
@@ -543,6 +615,11 @@ namespace {
 					if (!a.try_this.empty() && !w.contains("try")) missing(step + "'s things to try");
 					if (!a.task.empty() && !w.contains("task")) missing(step + "'s task");
 					if (a.image && !a.image->caption.empty() && !(w.contains("image") && w["image"].contains("caption"))) missing(step + "'s caption");
+					if (a.code && !fs::exists(dir / code / a.code->file, ec)) missing(step + "'s " + a.code->file);
+					if (a.code && b.code) {
+						for (size_t c = 0; c < a.code->checks.size() && c < b.code->checks.size(); ++c)
+							if (a.code->checks[c].name == b.code->checks[c].name) missing(a.code->file + ", its check \"" + a.code->checks[c].name + "\"");
+					}
 					const auto changed = [&](const std::string& what, size_t was, size_t is) {
 						problems.push_back(en.file + ": " + step + ", " + what + ": " + std::to_string(was) + " in English, " + std::to_string(is));
 					};
@@ -593,10 +670,12 @@ namespace {
 				const Step& b = s.steps[k];
 				const Step& c = e.steps[k];
 				words = words && a.title == b.title && a.text == b.text && a.try_this == b.try_this && a.task == b.task &&
-					(!a.image || (b.image && a.image->caption == b.image->caption));
+					(!a.image || (b.image && a.image->caption == b.image->caption)) &&
+					(!a.code || (b.code && a.code->start == b.code->start && a.code->checks[0].name == b.code->checks[0].name));
 				rest = rest && a.has_setup == c.has_setup && a.figure.has_value() == c.figure.has_value() &&
 					(!a.figure || (a.figure->kind == c.figure->kind && a.figure->goal == c.figure->goal && a.figure->target == c.figure->target)) &&
-					a.image.has_value() == c.image.has_value() && (!a.image || a.image->file == c.image->file);
+					a.image.has_value() == c.image.has_value() && (!a.image || a.image->file == c.image->file) &&
+					a.code.has_value() == c.code.has_value() && (!a.code || a.code->file == c.code->file);
 			}
 		}
 		check(course.lessons[0].title != english.lessons[0].title && course.parts[0].title != english.parts[0].title,
@@ -830,7 +909,7 @@ namespace {
 				++pages;
 				bool tasks = true;
 				for (const Step& step : lesson.steps)
-					tasks = tasks && ((step.figure && !step.figure->goal.empty()) == !step.task.empty());
+					tasks = tasks && ((step.figure && !step.figure->goal.empty()) || step.code) == !step.task.empty();
 				check(tasks, lesson.file + ": a page lesson, every exercise with its task");
 				continue;
 			}
@@ -890,6 +969,65 @@ namespace {
 		std::printf("       (%d page lessons, %d in the lab)\n", pages, static_cast<int>(lessons.size()) - pages);
 	}
 
+	// Every code exercise shipped, in every language: the reader can solve it, and starts
+	// with something left to do; its picture draws; and its letters are ones the code's
+	// font has (ui::code_font: ASCII, and Latin letters).
+	void test_shipped_exercises() {
+		namespace fs = std::filesystem;
+		std::error_code ec;
+		std::vector<std::string> languages{ "en" };
+		for (const auto& entry : fs::directory_iterator(fs::path(RAYTRAIL_LESSONS_DIR).parent_path() / "lang", ec))
+			if (entry.path().extension() == ".json") languages.push_back(entry.path().stem().string());
+
+		std::map<std::string, std::string> ids; // what each keeps the reader's code under
+		int count = 0;
+		for (const std::string& language : languages) {
+			std::vector<std::string> errors;
+			const Course course = load_course(RAYTRAIL_LESSONS_DIR, errors, language);
+			for (const Lesson& lesson : course.lessons) {
+				for (const Step& step : lesson.steps) {
+					if (!step.code) continue;
+					++count;
+					const CodeExercise& ex = *step.code;
+					const std::string name = language + ", " + ex.file + ": ";
+					if (const auto& [at, added] = ids.emplace(ex.id(), ex.file); !added) check(at->second == ex.file, name + "its name is its own");
+
+					CodeRun solution(ex, ex.solution);
+					std::string failed;
+					for (size_t i = 0; i < ex.checks.size(); ++i)
+						if (solution.results()[i].state != CodeResult::State::Passed) failed += " \"" + ex.checks[i].name + "\" gives " + solution.results()[i].given;
+					check(solution.solved(), name + "its solution passes every check" + failed + (solution.error() ? " " + solution.error()->text : ""));
+					const CodeRun start(ex, ex.start);
+					check(!start.error() && !start.solved(), name + "the code it starts with runs, and doesn't pass them all (" +
+						std::to_string(start.passed()) + " of " + std::to_string(ex.checks.size()) + ")");
+
+					if (ex.draws) {
+						bool drawn = solution.draws();
+						for (int y = 0; y < 27 && drawn; ++y)
+							for (int x = 0; x < 48 && drawn; ++x) {
+								float rgb[3];
+								drawn = solution.pixel((x + 0.5) * 2.0 / 27.0 - 48.0 / 27.0, (y + 0.5) * 2.0 / 27.0 - 1.0, rgb);
+							}
+						check(drawn, name + "its picture draws" + (solution.pixel_error() ? ": " + solution.pixel_error()->text : ""));
+						CodeRun first(ex, ex.start);
+						const CodeRun::Probe middle = solution.probe(0.0, 0.0), blank = first.probe(0.0, 0.0);
+						check(!middle.error && !middle.answers.empty() && !blank.error, name + "and the mouse on it has something to say, from the start");
+					}
+					std::string text = ex.start + ex.solution, strange;
+					for (const CodeCheck& c : ex.checks) text += c.call + c.answer;
+					for (size_t i = 0; i < text.size(); ++i) {
+						const unsigned char c = static_cast<unsigned char>(text[i]);
+						if (c < 0x80) continue;
+						if (c != 0xC2 && c != 0xC3) strange += text.substr(i, 4) + " "; // U+0080 to U+00FF
+						++i;
+					}
+					check(strange.empty(), name + "the code's font has its letters " + strange);
+				}
+			}
+		}
+		check(count > 0, "the course has code exercises: " + std::to_string(count) + ", all languages counted");
+	}
+
 } // namespace
 
 int main() {
@@ -905,6 +1043,7 @@ int main() {
 	test_course_format();
 	test_translation_format();
 	test_shipped_lessons();
+	test_shipped_exercises();
 	test_shipped_translations();
 	test_take_words();
 	std::printf("\n%s (%d failed)\n", g_failures == 0 ? "lessons: all passed" : "lessons: FAILED", g_failures);

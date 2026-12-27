@@ -81,11 +81,27 @@ target_link_libraries(sky_light_test PRIVATE engine raylib Jolt)
 
 add_test(NAME sky_light COMMAND sky_light_test)
 
+# Headless tests for the lessons' code exercises (editor/learn/code_exercise.hpp): the
+# file's parser and its errors, what the reader's Lua can reach, how it's stopped, what
+# it's told about its mistakes, its checks and its picture; and Lua code as text
+# (editor/ui/code_text.hpp), for the box it's written in.
+set(CODE_EXERCISE_SOURCES
+    "${CMAKE_SOURCE_DIR}/editor/src/learn/code_exercise.cpp"
+    "${CMAKE_SOURCE_DIR}/editor/src/ui/code_text.cpp"
+    "${CMAKE_SOURCE_DIR}/editor/src/ui/i18n.cpp"
+)
+add_executable(code_exercise_test code_exercise.cpp ${CODE_EXERCISE_SOURCES})
+target_include_directories(code_exercise_test PRIVATE "${CMAKE_SOURCE_DIR}/editor/include")
+target_link_libraries(code_exercise_test PRIVATE engine raylib Jolt)
+
+add_test(NAME code_exercise COMMAND code_exercise_test)
+
 # Headless tests for the lessons (editor/learn/lessons.hpp): the format's parser and
 # its errors, steps adding up, and every lesson shipped in editor/assets/lessons:
-# it reads, its scene opens, and the pixels its steps inspect are on the image; and
-# its translations (editor/assets/lessons/<language>), one per language the editor has.
-add_executable(lessons_test lessons.cpp "${CMAKE_SOURCE_DIR}/editor/src/learn/lessons.cpp")
+# it reads, its scene opens, the pixels its steps inspect are on the image, and its
+# code exercises can be solved; and its translations
+# (editor/assets/lessons/<language>), one per language the editor has.
+add_executable(lessons_test lessons.cpp "${CMAKE_SOURCE_DIR}/editor/src/learn/lessons.cpp" ${CODE_EXERCISE_SOURCES})
 target_include_directories(lessons_test PRIVATE "${CMAKE_SOURCE_DIR}/editor/include")
 target_compile_definitions(lessons_test PRIVATE RAYTRAIL_LESSONS_DIR="${CMAKE_SOURCE_DIR}/editor/assets/lessons")
 target_link_libraries(lessons_test PRIVATE engine raylib Jolt)

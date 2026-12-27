@@ -383,6 +383,7 @@ namespace editor::lessons {
 				else if (key == "try") step.try_this = get_paragraphs(value, key);
 				else if (key == "task") step.task = get_string(value, key);
 				else if (key == "figure") step.figure = get_figure(value);
+				else if (key == "code") step.code.emplace().file = get_string(value, key);
 				else if (key == "image") step.image = get_image(value);
 				else if (key == "setup") {
 					try {
@@ -396,10 +397,16 @@ namespace editor::lessons {
 			}
 			if (step.title.empty()) fail("it has no \"title\"");
 			if (step.text.empty()) fail("it has no \"text\"");
-			// An exercise has its words and its goal, or neither.
+			// An exercise has its words and what checks it, or neither.
 			const bool goal = step.figure && !step.figure->goal.empty();
 			if (goal && step.task.empty()) fail("its figure sets a \"goal\" but it has no \"task\" to say it");
-			if (!goal && !step.task.empty()) fail("it has a \"task\" but no figure with a \"goal\" to check it");
+			if (step.code) {
+				if (step.code->file.empty()) fail("its \"code\" names no file");
+				if (step.task.empty()) fail("it has a \"code\" exercise but no \"task\" to say what it's for");
+				if (step.figure || step.image) fail("it has a \"code\" exercise, which takes the place of a \"figure\" and an \"image\"");
+			} else if (!goal && !step.task.empty()) {
+				fail("it has a \"task\" but no figure with a \"goal\", nor \"code\", to check it");
+			}
 			for (const std::string& p : step.text) check_links(p);
 			for (const std::string& t : step.try_this) check_links(t);
 			check_links(step.task);
@@ -576,6 +583,7 @@ namespace editor::lessons {
 				step.try_this = words.try_this;
 				step.task = words.task;
 				if (step.image && words.image) step.image->caption = words.image->caption;
+				if (step.code && words.code && step.code->file == words.code->file) step.code = words.code;
 			}
 		}
 	}
@@ -613,15 +621,41 @@ namespace editor::lessons {
 				}
 			}
 			for (size_t i = 0; i < lesson->steps.size(); ++i) {
-				auto& image = lesson->steps[i].image;
-				if (!image) continue;
-				image->path = dir / image->file;
-				if (!std::filesystem::is_regular_file(image->path, ec)) {
-					errors.push_back(name + ": step " + std::to_string(i + 1) + ", its image " + in_quotes(image->file) + " isn't there");
-					return std::nullopt;
+				Step& step = lesson->steps[i];
+				const std::string where = name + ": step " + std::to_string(i + 1) + ", ";
+				if (step.code) {
+					std::optional<CodeExercise> code = load_exercise(dir / step.code->file, error);
+					if (!code) {
+						errors.push_back(where + "its code " + in_quotes(step.code->file) + ": " + error);
+						return std::nullopt;
+					}
+					code->file = step.code->file;
+					step.code = std::move(code);
+				}
+				if (step.image) {
+					step.image->path = dir / step.image->file;
+					if (!std::filesystem::is_regular_file(step.image->path, ec)) {
+						errors.push_back(where + "its image " + in_quotes(step.image->file) + " isn't there");
+						return std::nullopt;
+					}
 				}
 			}
 			return lesson;
+		}
+
+		// The code exercises in `dir` (its code/ folder) that no lesson of the course has.
+		std::vector<std::string> spare_exercises(const std::filesystem::path& dir, const Course& course) {
+			std::vector<std::string> spare;
+			std::error_code ec;
+			for (const auto& entry : std::filesystem::directory_iterator(dir / "code", ec)) {
+				const std::string file = "code/" + entry.path().filename().string();
+				const bool used = std::any_of(course.lessons.begin(), course.lessons.end(), [&](const Lesson& l) {
+					return std::any_of(l.steps.begin(), l.steps.end(), [&](const Step& s) { return s.code && s.code->file == file; });
+				});
+				if (!used) spare.push_back(file);
+			}
+			std::sort(spare.begin(), spare.end());
+			return spare;
 		}
 
 		// A part of course.json: its lessons loaded into `course` as they are listed.
@@ -659,6 +693,7 @@ namespace editor::lessons {
 
 	Course load_course(const std::filesystem::path& dir, std::vector<std::string>& errors, const std::string& language) {
 		namespace fs = std::filesystem;
+		const size_t errors_before = errors.size();
 		Course course;
 		std::vector<std::string> listed;
 		json j;
@@ -702,6 +737,9 @@ namespace editor::lessons {
 		}
 		std::sort(unlisted.begin(), unlisted.end());
 		for (const std::string& name : unlisted) errors.push_back(name + ": it isn't in course.json, so it isn't in the course");
+		const bool whole = errors.size() == errors_before; // (a lesson left out may be the one that has it)
+		if (whole)
+			for (const std::string& file : spare_exercises(dir, course)) errors.push_back(file + ": no lesson has this exercise");
 
 		// Its words in another language, from the folder named for it: what has no
 		// translation there stays as it is.
@@ -720,8 +758,23 @@ namespace editor::lessons {
 			json words;
 			std::string error;
 			if (read("course.json", words) && !translate(course, words, error)) errors.push_back(language + "/course.json: " + error);
-			for (Lesson& lesson : course.lessons)
+			for (Lesson& lesson : course.lessons) {
 				if (read(lesson.file, words) && !translate(lesson, words, error)) errors.push_back(language + "/" + lesson.file + ": " + error);
+				for (Step& step : lesson.steps) {
+					if (!step.code || !fs::exists(dir / language / step.code->file, ec)) continue;
+					std::optional<CodeExercise> code = load_exercise(dir / language / step.code->file, error);
+					if (code) error = code_differs(*step.code, *code);
+					if (!code || !error.empty()) {
+						errors.push_back(language + "/" + step.code->file + ": " + error);
+						continue;
+					}
+					code->file = step.code->file;
+					step.code = std::move(code);
+				}
+			}
+			if (whole)
+				for (const std::string& file : spare_exercises(dir / language, course))
+					errors.push_back(language + "/" + file + ": no lesson has this exercise");
 			for (const auto& entry : fs::directory_iterator(dir / language, ec)) {
 				const std::string name = entry.path().filename().string();
 				if (entry.path().extension() != ".json" || name == "course.json") continue;

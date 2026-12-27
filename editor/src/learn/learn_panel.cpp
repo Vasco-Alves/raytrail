@@ -18,13 +18,11 @@ namespace editor {
 	namespace {
 
 		namespace col = ui::col;
+		using ui::caps;
 
-		// A small dim caps label over a group ("PART 1").
-		void caps(const char* text, const ImVec4& colour = col::text_faint) {
-			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
-			ImGui::TextColored(colour, "%s", text);
-			ImGui::PopFont();
-		}
+		// What the reader writes in a code exercise is kept once it's this long, in
+		// seconds, without changing.
+		constexpr double kKeepAfter = 1.0;
 
 		// A lesson's mark on the map: a ring that fills as its steps are reached, and
 		// a tick once it is finished. `lit`: on a row under the mouse, whose highlight
@@ -83,6 +81,7 @@ namespace editor {
 		m_Dots.assign(count, 0.0f);
 		m_Reveal = m_ScrollTop = true;
 		m_Figure.reset();
+		m_Code.reset();
 		m_Counted = 0;
 		reached(m_Step, false);
 	}
@@ -113,6 +112,7 @@ namespace editor {
 		p.step = step;
 		if (done) p.done = true;
 		last = lesson.id;
+		m_CodeChanged = -1.0; // kept with it
 		if (on_progress) on_progress();
 	}
 
@@ -158,6 +158,10 @@ namespace editor {
 	}
 
 	void LearnPanel::on_imgui_render() {
+		if (m_CodeChanged >= 0.0 && ImGui::GetTime() - m_CodeChanged > kKeepAfter) {
+			m_CodeChanged = -1.0;
+			if (on_progress) on_progress();
+		}
 		const float s = ui::ui_scale();
 		if (page()) {
 			// A page of its own over Learn's place, its words in a column as wide as
@@ -573,8 +577,17 @@ namespace editor {
 		return true;
 	}
 
-	void LearnPanel::draw_visual(const lessons::Step& step, float width, float figure_h) {
+	void LearnPanel::draw_visual(const lessons::Step& step, float width, float figure_h, float code_h) {
 		const float s = ui::ui_scale();
+		if (step.code) {
+			const CodeView::Changed changed = m_Code.draw(*step.code, step.task, code[step.code->id()], width, code_h);
+			if (changed.code) m_CodeChanged = ImGui::GetTime();
+			if (changed.solved) {
+				++progress[m_Course.lessons[m_Lesson].id].solved;
+				if (on_progress) on_progress();
+			}
+			if (code_h <= 0.0f) ImGui::Dummy(ImVec2(0.0f, 8.0f * s));
+		}
 		if (step.figure) {
 			m_Figure.draw(*step.figure, width, figure_h);
 			ImGui::Dummy(ImVec2(0.0f, 8.0f * s));
@@ -766,7 +779,7 @@ namespace editor {
 			ImGui::Spacing();
 			const float width = ImGui::GetContentRegionAvail().x;
 			const float cap = (page() ? 470.0f : 380.0f) * s;
-			draw_visual(step, width, std::min(width * 0.56f, cap));
+			draw_visual(step, width, std::min(width * 0.56f, cap), 0.0f);
 			draw_words(width);
 		}
 		ImGui::EndChild();
@@ -797,7 +810,7 @@ namespace editor {
 		// The step's figure, as big as the page lets it be, its exercise under it. Room
 		// is kept for the exercise in every step of a lesson that has one, so that the
 		// figure keeps one size from step to step. (No scrollbar: one that came and
-		// went as the room was measured would shake the figure.)
+		// went as the room was measured would shake the figure.) A code exercise takes it all.
 		const lessons::Lesson& lesson = m_Course.lessons[m_Lesson];
 		column("##Stage", c.stage, ImGuiWindowFlags_NoScrollbar);
 		{
@@ -805,7 +818,7 @@ namespace editor {
 				[](const lessons::Step& st) { return st.figure && !st.figure->goal.empty(); });
 			const float room = exercises ? (m_ExerciseH > 0.0f ? m_ExerciseH : 88.0f * s) + 16.0f * s : 0.0f; // 88: a one-line task's box
 			const float figure_h = std::max(200.0f * s, std::min(c.stage * 0.75f, ImGui::GetContentRegionAvail().y - room - 8.0f * s));
-			draw_visual(lesson.steps[m_Step], ImGui::GetContentRegionAvail().x, figure_h);
+			draw_visual(lesson.steps[m_Step], ImGui::GetContentRegionAvail().x, figure_h, height);
 		}
 		ImGui::EndChild();
 

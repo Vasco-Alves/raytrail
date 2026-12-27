@@ -20,6 +20,8 @@ namespace editor::ui {
 		constexpr float kIconSize = 13.0f;
 		constexpr float kIconAdvance = 17.0f;
 
+		ImFont* s_CodeFont = nullptr;
+
 		struct KindColors { ImVec4 normal, hovered, active, text; };
 
 		KindColors kind_colors(Kind kind) {
@@ -64,8 +66,21 @@ namespace editor::ui {
 		icons.GlyphMinAdvanceX = kIconAdvance;
 		io.Fonts->AddFontFromMemoryCompressedTTF(fa_solid_900_compressed_data, (int)fa_solid_900_compressed_size, kIconSize, &icons);
 
+		ImFontConfig code;
+		code.SizePixels = kFontSize;
+		code.PixelSnapH = true; // a letter's place is a whole number of pixels: its column's
+		s_CodeFont = io.Fonts->AddFontDefaultVector(&code);
+		if (FileExists(kFontPath)) {
+			ImFontConfig rest;
+			rest.MergeMode = true;
+			rest.PixelSnapH = true;
+			io.Fonts->AddFontFromFileTTF(kFontPath, kFontSize, &rest);
+		}
+
 		io.FontDefault = font;
 	}
+
+	ImFont* code_font() { return s_CodeFont; }
 
 	float ui_scale() { return ImGui::GetStyle().FontScaleMain; }
 
@@ -274,6 +289,12 @@ namespace editor::ui {
 		ImGui::PushStyleColor(ImGuiCol_Text, col::text_dim);
 		ImGui::TextUnformatted(text);
 		ImGui::PopStyleColor();
+	}
+
+	void caps(const char* text, const ImVec4& colour) {
+		ImGui::PushFont(nullptr, kFontSizeSmall);
+		ImGui::TextColored(colour, "%s", text);
+		ImGui::PopFont();
 	}
 
 	void empty_state(const char* icon, const char* title, const char* hint) {

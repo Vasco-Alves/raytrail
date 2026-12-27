@@ -11,7 +11,7 @@ full text of its license. Help > About Raytrail lists them too, with links.
   2. zlib License
   3. Other notices: dirent.h, the Khronos Group
   4. Public domain, or no conditions
-  5. Fonts: Apache License 2.0, SIL Open Font License 1.1
+  5. Fonts: Apache License 2.0, SIL Open Font License 1.1, MIT License
   6. The demo's dragon
   7. The demo's sky
 
@@ -192,6 +192,11 @@ Font Awesome Free 6.1.1, the icons, built into Raytrail.exe
     The font is licensed under the SIL Open Font License, Version 1.1 (below).
     Font Awesome Free's terms: https://fontawesome.com/license/free (also in
     assets/fonts/FontAwesome-LICENSE.txt).
+ProggyForever, the font of the lessons' code, inside Dear ImGui
+    https://github.com/ocornut/proggyforever
+    Copyright (c) 2026 Disco Hello
+    Copyright (c) 2019, 2023 Tristan Grimmer
+    Licensed under the MIT License (its text is in section 1).
 
 The Apache License, Version 2.0:
 

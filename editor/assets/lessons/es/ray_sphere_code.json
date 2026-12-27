@@ -1,0 +1,30 @@
+{
+	"title": "Un rayo y una esfera, en código",
+	"summary": "La ecuación de segundo grado de un rayo y una esfera, en diez líneas escritas por ti: la imagen aparece cuando la función acierta.",
+	"steps": [
+		{
+			"title": "Una función que responde",
+			"text": [
+				"En *Donde un rayo se encuentra con una circunferencia*, un rayo se encontraba con una circunferencia, o con una esfera, en $$t = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$ En el papel eso es una fórmula. En un programa es una **función**: recibe un rayo y una esfera, y responde con el $t$ donde se encuentran.",
+				"Una imagen se hace preguntándole una y otra vez. Cada píxel lanza un rayo desde la cámara: si la función responde con un $t$, el píxel muestra ese punto de la esfera; si responde que no hay ninguno, el píxel muestra el cielo.",
+				"En el paso siguiente escribes tú esa función, en **Lua**, un lenguaje pequeño, hecho para ir dentro de otros programas (los scripts de un juego de Raytrail también se escriben en él). No hace falta que lo conozcas: lo que necesitas cabe en diez líneas, y están a un clic, encima del código."
+			],
+			"try": [
+				"Arrastra el rayo fuera de la esfera: ese es un rayo para el que la función no tiene ningún $t$ que dar."
+			]
+		},
+		{
+			"title": "Te toca: el choque más cercano",
+			"text": [
+				"Los tres números ya están en el código: $a$, $b$ y $c$, como en *Donde un rayo se encuentra con una circunferencia*. Falta la decisión. Con un discriminante negativo no hay choque, y la función devuelve `nil`. Si no, hay dos: $$t = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$ y la cámara ve **el primero que queda delante de ella**.",
+				"La imagen llama a tu función una vez por píxel. Con lo que devuelve calcula la normal y la muestra como un color.",
+				"La imagen enseña si vas bien; las pruebas, en qué fallas. Cada una es un rayo con respuesta conocida."
+			],
+			"try": [
+				"Escribe un bucle sin fin, `while true do end`: la lección lo corta y te dice en qué línea está.",
+				"Pon el ratón sobre un píxel: te dice lo que devuelve tu función para su rayo."
+			],
+			"task": "Haz que `hit_sphere` devuelva el $t$ del primer choque que queda delante de la cámara, o `nil` si no hay ninguno."
+		}
+	]
+}

@@ -1,0 +1,36 @@
+{
+    "title": "A ray and a sphere, in code",
+    "summary": "The quadratic of a ray and a sphere, in ten lines you write yourself: the picture appears when the function is right.",
+    "steps": [
+        {
+            "title": "A function that answers",
+            "text": [
+                "In *Where a ray meets a circle*, a ray met a circle, or a sphere, at $$t = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$ On paper that is a formula. In a program it is a **function**: it's given a ray and a sphere, and it answers with the $t$ where they meet.",
+                "A picture is made by asking it again and again. Each pixel sends a ray from the camera: if the function answers with a $t$, the pixel shows that point of the sphere; if it answers that there is none, the pixel shows the sky.",
+                "In the next step you write that function, in **Lua**, a small language made to go inside other programs (the scripts of a Raytrail game are written in it too). You don't need to know it: what it takes fits in ten lines, and they are one click away, over the code."
+            ],
+            "try": [
+                "Drag the ray off the sphere: that's a ray for which the function has no $t$ to give."
+            ],
+            "figure": { "kind": "ray_sphere", "show": [ "sphere", "hits" ] }
+        },
+        {
+            "title": "Your turn: the nearest hit",
+            "text": [
+                "The three numbers are in the code already: $a$, $b$ and $c$, as in *Where a ray meets a circle*. The decision is missing. With a negative discriminant there is no hit, and the function returns `nil`. Otherwise there are two: $$t = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$ and the camera sees **the first one that is in front of it**.",
+                "The picture calls your function once for each pixel. With what it returns, it works out the normal and shows it as a colour.",
+                "The picture shows whether you're on the right track; the checks, what is wrong. Each one is a ray whose answer is known."
+            ],
+            "try": [
+                "Write a loop without an end, `while true do end`: the lesson cuts it short and tells you which line it's in.",
+                "Put the mouse over a pixel: it tells you what your function returns for its ray."
+            ],
+            "task": "Make `hit_sphere` return the $t$ of the first hit in front of the camera, or `nil` if there is none.",
+            "code": "code/nearest_hit.lua"
+        }
+    ],
+    "references": [
+        { "title": "Ray Tracing in One Weekend: Adding a Sphere", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" },
+        { "title": "Programming in Lua", "by": "Roberto Ierusalimschy", "url": "https://www.lua.org/pil/contents.html" }
+    ]
+}

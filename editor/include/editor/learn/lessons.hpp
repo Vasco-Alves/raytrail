@@ -49,6 +49,14 @@
 // in a little LaTeX, $inline$ or $$on a line of their own$$. An image (a PNG, in
 // assets/lessons) shows under the step's figure, with its caption.
 //
+// In a figure's place a step can have a code exercise, which the reader writes in Lua:
+//
+//         "task": "Make `half` give half of what it's given.",
+//         "code": "code/half.lua"
+//
+// Its file (in assets/lessons/code) has the code it starts with, a solution, the picture
+// it draws and the checks it's to pass: learn/code_exercise.hpp says how one is written.
+//
 // A step's figure is drawn above its words (learn/figures.hpp). "show" names the
 // parts it shows besides what it always shows; they ease in and out as the steps go
 // by, and what was done to the figure (a point dragged) stays while the lesson lasts.
@@ -330,9 +338,15 @@
 //
 //   course.json:  { "parts": [ { "title": "...", "summary": "..." } ] }
 //
+// A code exercise is translated in a file of its own, of the same name: the same code
+// with its comments, its checks' names and their hints in the language
+// (es/code/half.lua).
+//
 // What a translation leaves out stays in English; the lessons test checks that each
 // language the editor has (assets/lang) translates all of it, keeping the formulas,
 // the links and a task's {targets}.
+
+#include "editor/learn/code_exercise.hpp"
 
 #include <raylib.h>
 #include <nlohmann/json_fwd.hpp>
@@ -423,8 +437,9 @@ namespace editor::lessons {
 		std::string title;
 		std::vector<std::string> text;     // paragraphs
 		std::vector<std::string> try_this; // things to try, one each
-		std::string task;                  // the figure's exercise, in words ("" without one)
+		std::string task;                  // the figure's exercise, or the code's, in words ("" without one)
 		std::optional<Figure> figure;
+		std::optional<CodeExercise> code;  // in a figure's place (read from its file with the course)
 		std::optional<Image> image;
 		Setup setup;
 		bool has_setup = false;            // the step has a "setup" (only a lesson with a scene can)
@@ -459,9 +474,10 @@ namespace editor::lessons {
 	std::optional<Lesson> parse(const nlohmann::json& json, std::string& error);
 
 	// The course in `dir`: course.json and the lessons it lists, their scenes resolved
-	// from there. A lesson that doesn't load is left out, with an error naming it, and
-	// so is a lesson file the course doesn't list. In a `language` other than English,
-	// its words are the ones in `dir`/<language> (see above), where it has them.
+	// from there and their code exercises read. A lesson that doesn't load is left out,
+	// with an error naming it, and so is a lesson file the course doesn't list, or an
+	// exercise no lesson has. In a `language` other than English, its words are the ones
+	// in `dir`/<language> (see above), where it has them.
 	Course load_course(const std::filesystem::path& dir, std::vector<std::string>& errors, const std::string& language = "en");
 
 	// A lesson's words, or the course's (its parts' titles and summaries), in another
@@ -472,7 +488,8 @@ namespace editor::lessons {
 
 	// The words of `from`, the same course loaded in another language, put in
 	// `course`, the rest kept as it is: the parts' and the lessons' titles and
-	// summaries, each step's words and its image's caption. (The language changed
+	// summaries, each step's words, its image's caption and its code exercise, the
+	// same code with other comments. (The language changed
 	// while a lesson is being taken: it stays where it is, its figure as it was.) A
 	// lesson `from` doesn't have, or has with other steps, keeps its words, and so do
 	// the parts if `from` has other parts.

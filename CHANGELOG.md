@@ -5,12 +5,20 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Graphics programming**, the course's seventh part, starts: the reader writes the code. Its first lesson, *A ray and a sphere, in code*, takes the quadratic of *Where a ray meets a circle* to a function in Lua that returns the nearest hit in front of the camera.
+  - **Code exercises:** the picture is drawn with what the reader writes, as they type, a few rows in each frame, and so are the checks run: each a ray whose answer is known, and the first that fails says why. With the mouse over a pixel, the page says what the function gives there.
+  - **Mistakes** are explained in the reader's language, on their line, for someone new to Lua: a missing `end`, `!=` for `~=`, a name nobody gave a value. A loop without an end is cut short in a few hundredths of a second, and its line named.
+  - **A box to write in:** the code's words in colours, its lines numbered and set in as they're typed, Tab and Shift+Tab for whole blocks, undo. *Lua in ten lines* opens under it and stays while you write.
+  - **What is written is kept** with the progress. *Start again* goes back to the first code (and *Bring my code back* undoes that), and *See a solution* is always there.
+  - **Each exercise is a file** in `editor/assets/lessons/code`, all Lua, so new ones need no compiling. `docs/LEARNING.md` says how one is made, and what the part's other nine lessons will be.
 - **Continuous integration**: GitHub Actions builds Raytrail and runs its tests on Windows and Linux on every push to `dev` and `master` and on every pull request, and packs a zip for each.
 
 ### Changed
+- **CMake 3.22 or later**, as raylib already asked for: the documentation said 3.21.
 - **The Linux zip runs on older systems**: it is made on Ubuntu 22.04 and needs glibc 2.35 or later. 2.0.0's needs 2.43.
 
 ### Fixed
+- **mini-ecs is up to date**: one of its headers used `std::fill` without including what declares it, and some compilers stopped there.
 - **The first build of a clone on Windows left raylib, GLFW and Lua unoptimized**, with their asserts on: the root `CMakeLists.txt` emptied C's compiler flags before C was enabled, and they were only right once CMake had run again in the same folder. 2.0.0's zip came from such a folder and isn't affected.
 
 ## [2.0.0] - 2026-12-27

@@ -23,6 +23,10 @@
 		{
 			"title": "Velocidad",
 			"summary": "Cómo encuentra un rayo la única cosa con la que choca sin probar todo lo que hay en la escena: una caja alrededor de cada forma, cajas dentro de cajas, por dónde cortarlas y un solo árbol para todas las copias de un modelo."
+		},
+		{
+			"title": "Programación gráfica",
+			"summary": "Escribirlo tú, unas pocas líneas cada vez: tu código dibuja la imagen de al lado mientras lo escribes, y te dice en qué falla."
 		}
 	]
 }

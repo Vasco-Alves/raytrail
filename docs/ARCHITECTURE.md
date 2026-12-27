@@ -165,7 +165,7 @@ Bind actions/axes by name (`raytrail::input::bind_action`, `bind_axis`, `bind_di
 
 ## Known gaps & future work
 
-Every structural item from the original review is done — the registry-driven architecture, the unified per-frame order, build hygiene (CMake ≥ 3.21, explicit source lists, warning-clean builds), the transform cycle guard and the rest of the stability pass; the full history lives in [CHANGELOG.md](../CHANGELOG.md). What knowingly remains:
+Every structural item from the original review is done — the registry-driven architecture, the unified per-frame order, build hygiene (CMake ≥ 3.22, explicit source lists, warning-clean builds), the transform cycle guard and the rest of the stability pass; the full history lives in [CHANGELOG.md](../CHANGELOG.md). What knowingly remains:
 
 - **EventBus has no unsubscribe** — fine while subscribers are process-lifetime (they are), but `this`-capturing handlers would dangle if a subscriber were ever recreated.
 - **macOS is untested in practice.** Linux builds from a clean recursive clone with the `linux-release` preset and passes the tests (GitHub Actions checks it on every push, with GCC 11 on Ubuntu 22.04 and GCC 15 on Ubuntu 26.04). macOS has presets but no validated build yet, and there the GPU path-tracer backend is permanently unavailable (no compute shaders in Apple's OpenGL — the CPU backend is the fallback, a Metal/wgpu backend the eventual answer).

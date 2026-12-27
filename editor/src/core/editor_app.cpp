@@ -1809,6 +1809,11 @@ namespace editor {
 							m_LearnPanel.progress[id] = progress;
 						}
 					}
+					// And what was written in its code exercises.
+					if (lj.contains("code") && lj["code"].is_object()) {
+						for (const auto& [id, c] : lj["code"].items())
+							if (c.is_object()) m_LearnPanel.code[id] = { c.value("text", std::string()), c.value("solved", false) };
+					}
 				}
 				// The hub opens on the side it was left on.
 				if (j.contains("hub_tab")) m_HubPanel.set_learn_tab(j.value("hub_tab", std::string()) == "learn");
@@ -1847,7 +1852,10 @@ namespace editor {
 		{
 			nlohmann::json lessons = nlohmann::json::object();
 			for (const auto& [id, p] : m_LearnPanel.progress) lessons[id] = { {"step", p.step}, {"done", p.done}, {"solved", p.solved} };
-			j["learn"] = { {"last", m_LearnPanel.last}, {"lessons", lessons} };
+			nlohmann::json code = nlohmann::json::object();
+			for (const auto& [id, c] : m_LearnPanel.code)
+				if (!c.code.empty() || c.solved) code[id] = { {"text", c.code}, {"solved", c.solved} };
+			j["learn"] = { {"last", m_LearnPanel.last}, {"lessons", lessons}, {"code", code} };
 		}
 		j["hub_tab"] = m_HubPanel.learn_tab() ? "learn" : "create";
 		if (m_Window.width > 0) {
@@ -1858,8 +1866,10 @@ namespace editor {
 			}
 			j["window"] = window;
 		}
+		// (Text pasted into an exercise may not be UTF-8, and dump() would throw.)
+		const std::string text = j.dump(4, ' ', false, nlohmann::json::error_handler_t::replace);
 		std::ofstream ofs("engine_config.json");
-		ofs << j.dump(4);
+		ofs << text;
 	}
 
 	void EditorApp::add_recent_project(const std::string& path) {
