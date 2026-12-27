@@ -1,8 +1,10 @@
 # Raytrail
 
+[![CI](https://github.com/Vasco-Alves/raytrail/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/Vasco-Alves/raytrail/actions/workflows/ci.yml?query=branch%3Adev)
+
 **A lab for learning how a path tracer makes an image, built on [raylib](https://www.raylib.com/). Build a scene, watch it trace on the CPU or the GPU, and open any pixel to see how it formed. The same scene also plays as a game.**
 
-> Version 2.0.0 · C++23 · MIT · Windows (primary), Linux (builds, lightly tested), macOS (experimental: CPU path tracing only — Apple's OpenGL has no compute shaders)
+> Version 2.0.0 · C++23 · MIT · Windows (primary), Linux (built and tested on every push; the editor itself, only lightly), macOS (experimental: CPU path tracing only — Apple's OpenGL has no compute shaders)
 
 ![The editor in Render mode: a pixel's paths over the image in the Path Inspector, and in 3D in the Trail View](docs/images/editor_hero.png)
 
@@ -123,7 +125,7 @@ The editor and the game runtime are two front-ends over the same engine API.
 
 Requires a C++23 compiler, CMake ≥ 3.21, and a GPU/driver with **OpenGL 4.3** (raylib requests a 4.3 context at startup; the GPU path-tracer backend uses compute shaders). The build statically links the MSVC runtime and pulls every dependency from `vendor/` via `add_subdirectory`, so make sure the submodules are present.
 
-On Linux, raylib also needs the X11 and OpenGL development packages, and the CPU path tracer only runs multithreaded when TBB is installed (without it the build still succeeds and that backend runs on one thread). On Debian/Ubuntu:
+On Linux, raylib also needs the X11 and OpenGL development packages, and the CPU path tracer only runs multithreaded when TBB is installed (without it the build still succeeds and that backend runs on one thread). On Debian/Ubuntu (tested on a clean Ubuntu 22.04 and a clean 26.04):
 
 ```bash
 sudo apt install build-essential cmake ninja-build git \
@@ -157,6 +159,8 @@ ctest --preset x64-debug
 ```
 
 Five dev tools build alongside them but stay out of CTest: `shader_check` compiles the engine's shaders (it opens a brief GL window), `raster_check` checks that the real-time views light a few small scenes as the path tracer does (run it after changing the shading of either), `specular_albedo_lut` regenerates the path tracer's specular albedo table from its GGX lobe, `bvh_bench` times the path tracer's BVH against an exhaustive search over the same primitives, and `render_bench` renders a scene file headlessly through the path tracer, as *Export to PNG* does, and reports the time per sample on either backend (`render_bench scene.json out.png --samples 256 --backend cpu`, `--view cost` for a debug view; run it without arguments for the options). Run the benchmarks from a Release build: `out/build/x64-release/bin/`.
+
+[GitHub Actions](.github/workflows/ci.yml) builds the Release presets and runs the twelve tests on every push to `dev` and `master` and on every pull request: on Windows with MSVC, and on Linux with GCC 11 (Ubuntu 22.04) and GCC 15 (Ubuntu 26.04), where it runs `raster_check` too, drawn by Mesa without a graphics card. Each run keeps a zip of its build for Windows and another for Linux, at the foot of its page.
 
 ## Running
 
@@ -261,7 +265,7 @@ cmake --build --preset x64-release
 cd out/build/x64-release && cpack -G ZIP -C Release
 ```
 
-This produces `raytrail-<version>-win64.zip` containing the editor, the game runtime, the assets, the docs and the third-party notices — a standalone, redistributable build.
+This produces `raytrail-<version>-win64.zip` containing the editor, the game runtime, the assets, the docs and the third-party notices — a standalone, redistributable build. On Linux, from `linux-release`, it is `raytrail-<version>-linux-x86_64.zip`; it needs TBB (`libtbb12`) and a glibc at least as new as that of the system it is made on, so the one to give out is GitHub Actions', made on Ubuntu 22.04, which runs from glibc 2.35 on.
 
 ## Roadmap / known limitations
 

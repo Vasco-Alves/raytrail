@@ -1,0 +1,114 @@
+# Builds Raytrail and runs its tests on Windows and Linux, and packs each platform's zip.
+# It publishes nothing: a run keeps its zips as artifacts, and releases are made by hand.
+name: CI
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run of the one before; on dev and master, none is.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      # The presets call cl.exe, which only a Visual Studio prompt finds: run what sets that
+      # prompt up, and keep the variables it changes for the steps below.
+      - name: Set up MSVC
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" > nul && set" | ForEach-Object {
+            $name, $value = $_ -split '=', 2
+            if ($value -cne [Environment]::GetEnvironmentVariable($name)) { "$name=$value" >> $env:GITHUB_ENV }
+          }
+
+      - name: Configure
+        run: cmake --preset x64-release
+
+      - name: Build
+        run: cmake --build --preset x64-release
+
+      - name: Test
+        run: ctest --preset x64-release
+
+      - name: Pack the zip
+        working-directory: out/build/x64-release
+        run: cpack -G ZIP -C Release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: out/build/x64-release/raytrail-*.zip
+          archive: false # it is a zip already
+          if-no-files-found: error
+
+  # Ubuntu 22.04 makes the zip: a program needs at least the glibc it was linked with, and
+  # that is the oldest Ubuntu whose GCC (11.4) builds this C++23. Ubuntu 26.04 is here for its
+  # GCC 15, whose optimizer breaks the reading of .hdr maps where GCC 11's doesn't:
+  # CMakeLists.txt has the way round it, and path_record fails if that stops working.
+  # They are containers because GitHub retires its own ubuntu-22.04 machines on 2027-04-17.
+  linux:
+    name: linux (Ubuntu ${{ matrix.ubuntu }})
+    runs-on: ubuntu-latest
+    container: ubuntu:${{ matrix.ubuntu }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['22.04', '26.04']
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The packages the README's Building section lists, and a screen for raster_check.
+      - name: Install the packages
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y build-essential cmake ninja-build git \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev \
+            libtbb-dev
+          apt-get install -y xvfb xauth
+
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Configure
+        run: cmake --preset linux-release
+
+      - name: Build
+        run: cmake --build --preset linux-release
+
+      - name: Test
+        run: ctest --preset linux-release
+
+      # The real-time views against the path tracer. Mesa draws them on the processor.
+      - name: raster_check
+        run: xvfb-run -a out/build/linux-release/bin/raster_check
+
+      - name: Pack the zip
+        if: matrix.ubuntu == '22.04'
+        working-directory: out/build/linux-release
+        run: |
+          cpack -G ZIP -C Release
+          echo "The newest glibc it needs: $(objdump -T bin/Raytrail bin/game | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)"
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.ubuntu == '22.04'
+        with:
+          path: out/build/linux-release/raytrail-*.zip
+          archive: false # it is a zip already
+          if-no-files-found: error
