@@ -126,10 +126,10 @@ add_test(NAME i18n COMMAND i18n_test)
 add_executable(specular_albedo_lut specular_albedo_lut.cpp)
 target_link_libraries(specular_albedo_lut PRIVATE engine raylib Jolt)
 
-# Dev tool: compiles the raytracer compute shader to validate GLSL edits. Opens a
-# brief GL window (compute needs a 4.3 context), so it's not registered with CTest.
+# Dev tool: compiles the engine's shaders to validate GLSL edits. Opens a hidden GL
+# window (compute needs a 4.3 context), so it's not registered with CTest.
 add_executable(shader_check shader_check.cpp)
-target_link_libraries(shader_check PRIVATE raylib)
+target_link_libraries(shader_check PRIVATE engine raylib Jolt)
 
 # Dev tool: checks that the real-time views light a few small scenes as the path
 # tracer does (lighting.fs has its own copy of the tracer's formulas); run it after

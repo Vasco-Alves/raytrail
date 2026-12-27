@@ -1,4 +1,5 @@
 #include "editor/core/editor_app.hpp"
+#include <raytrail/core/discrete_gpu.hpp>
 #include <raytrail/core/engine.hpp>
 
 int main() {

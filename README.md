@@ -86,6 +86,7 @@ One scene description, many consumers: the ECS is the single source of truth, an
 - **RT Play** — choose *Path tracer* in the menu beside the toolbar's **Play** and the scene plays through it in real time, built for retro/pixelated games: low internal resolution buys the per-frame samples, and a locked noise pattern turns residual grain into stable dithering. Export Game can ship the same renderer (its *Path-Traced* option).
 - **Feature toggles + quality presets** (Full / Lite / Flat) — turn off the *stochastic* features (indirect GI, soft shadows) and the image is noise-free at one sample per pixel, mirrors and sharp glass still intact, running at full framerate. The Flat preset (direct light + hard shadows) is a crisp, zero-noise renderer ideal for a simple game; presets and toggles ship with raytraced exports.
 - **Watchdog-safe GPU dispatch** — large frames render in row bands so heavy exports can't trigger an OS driver reset.
+- **The discrete GPU, and a window that stays alive** — on a laptop with two GPUs, the editor and the games it exports ask for the discrete one. The first time, its driver has to compile the path tracer (about 15 seconds on an NVIDIA GPU; then it keeps it): meanwhile the rasterizer's view stays on, with a notice, instead of a frozen window.
 - **PNG export** — its own resolution/samples/bounces, independent of the viewport, with progress and cancel.
 - **Animation** — keyframe the camera (position, look-at, FOV, exposure, focus), the sky *and* entity components (Transform, Material, lights, shapes); scrub, preview in the viewport, then render an image sequence ready for `ffmpeg`, at any speed. The lab can be keyed too (see above).
 
@@ -213,7 +214,7 @@ MyGame/
   data/               your project's content (scenes, scripts, models, audio)
 ```
 
-The exported game starts straight in play mode: physics, Lua scripts and audio run, and it renders from the scene's active Camera component. Build with `x64-release` before exporting for the fast runtime.
+The exported game starts straight in play mode: physics, Lua scripts and audio run, and it renders from the scene's active Camera component. A path-traced game starts with the rasterizer's picture on a PC whose graphics driver hasn't compiled the path tracer yet, and changes over once it has. Build with `x64-release` before exporting for the fast runtime.
 
 ## Scripting
 

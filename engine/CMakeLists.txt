@@ -7,6 +7,7 @@ set(SOURCES
     "src/input/input.cpp"
     "src/input/input_defaults.cpp"
     "src/render/renderer.cpp"
+    "src/render/compute_program.cpp"
     "src/render/environment_map.cpp"
     "src/render/sky_light.cpp"
     "src/systems/camera_system.cpp"

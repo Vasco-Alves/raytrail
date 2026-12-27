@@ -58,6 +58,7 @@ namespace editor {
 		bool m_IsFocused = false;
 		bool m_IsHovered = false;
 		bool m_SplitDragging = false; // the split screen's line, being dragged (Render mode, Compare)
+		double m_CompilingSince = -1.0; // ImGui's time when the path tracer's shader began to compile (< 0: it isn't)
 	};
 
 }

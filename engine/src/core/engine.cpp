@@ -203,6 +203,9 @@ namespace raytrail {
 		raytrail::assets::release_all();
 		raytrail::audio::shutdown();
 
+		// Out of sight first: a driver in the middle of compiling a shader (see
+		// ComputeProgram) holds the closing window until it's done.
+		SetWindowState(FLAG_WINDOW_HIDDEN);
 		CloseWindow();
 	}
 

@@ -125,6 +125,10 @@ namespace editor {
 		// Mount the engine assets folder
 		raytrail::vfs::mount("engine", "assets");
 
+		// While the driver compiles the path tracer's shader, the view shows the
+		// rasterized scene and says so (ViewportPanel).
+		m_Raytracer.compile_in_background = true;
+
 		// Window/taskbar icon (the .exe file icon is baked in via resources/app.rc).
 		{
 			Image icon = LoadImage("assets/icon.png");
@@ -225,6 +229,7 @@ namespace editor {
 	void EditorApp::on_shutdown() {
 		save_engine_config(); // the window as it is left
 		m_LearnPanel.unload_images();
+		m_Raytracer.on_stop(); // its textures, if it closes in Render mode
 		raytrail::physics::shutdown();
 		raytrail::render::shutdown();
 		m_ViewportPanel.on_shutdown();
@@ -448,15 +453,7 @@ namespace editor {
 		// While exporting, the progress modal drives the renders at the export
 		// resolution — pause the viewport pass so all time goes to the export.
 		if (m_SceneState == SceneState::Render && !m_IsExporting) {
-			// A view and techniques waiting for their compile toast to show (set_tracer).
-			if (m_PendingTracerFrames > 0 && --m_PendingTracerFrames == 0) {
-				m_Raytracer.debug_view = m_PendingView;
-				m_Raytracer.techniques = m_PendingTechniques;
-				m_Raytracer.compare = m_PendingCompare;
-				m_Raytracer.reset_accumulation();
-			}
-			if (!hold_for_sky_build(m_Raytracer.debug_view, m_Raytracer.techniques, m_Raytracer.compare))
-				m_Raytracer.on_update(raytrail::get_registry(), m_EditorCamera, m_EditorCameraTransform);
+			m_Raytracer.on_update(raytrail::get_registry(), m_EditorCamera, m_EditorCameraTransform);
 		}
 		update_render_pacing();
 
@@ -474,9 +471,7 @@ namespace editor {
 					break;
 				}
 			}
-			// (A game renders its image, every technique as it comes: see render_realtime_frame.)
-			if (!hold_for_sky_build(raytrail::systems::DebugView::Image, {}, raytrail::systems::RaytracerSystem::Compare::None))
-				m_Raytracer.render_realtime_frame(reg, *view_c, *view_t);
+			m_Raytracer.render_realtime_frame(reg, *view_c, *view_t);
 		}
 
 		poll_shortcuts();
@@ -523,8 +518,9 @@ namespace editor {
 
 		// The path tracer's image replaces the raster view in Render mode and in
 		// RT Play: drawing the scene (and its shadow map) there would be thrown away.
-		const bool rt_view = (m_SceneState == SceneState::Render) ||
-			(m_SceneState == SceneState::Play && m_RaytracePlayMode);
+		// But until it has one (its shader compiling), the raster view stands in.
+		const bool rt_view = ((m_SceneState == SceneState::Render) ||
+			(m_SceneState == SceneState::Play && m_RaytracePlayMode)) && m_Raytracer.has_image();
 		if (!rt_view && !learn_page) draw_raster_view(view_t, view_c);
 
 		// The path inspector's Trail View, rasterized like the viewport and before
@@ -650,8 +646,8 @@ namespace editor {
 		int active_gizmo = (m_SceneState == SceneState::Edit) ? m_GizmoType : -1;
 		bool is_rendering = (m_SceneState == SceneState::Render);
 		// The raytracer's output replaces the raster view in Render mode and in
-		// RT Play; passing nullptr shows the regular viewport texture.
-		bool show_rt_view = is_rendering || (m_SceneState == SceneState::Play && m_RaytracePlayMode);
+		// RT Play, once it has any; passing nullptr shows the regular viewport texture.
+		bool show_rt_view = (is_rendering || (m_SceneState == SceneState::Play && m_RaytracePlayMode)) && m_Raytracer.has_image();
 
 		if (is_rendering && panels.path_inspector) {
 			const bool had_trail_view = panels.trail_view;
@@ -1350,10 +1346,10 @@ namespace editor {
 	// all of them the path tracer rests, and the editor drops back to the
 	// monitor's rate instead of redrawing an unchanged image as fast as it can.
 	// Any change that restarts the accumulation (a camera move, an edit) lifts
-	// the cap again on the next frame.
+	// the cap again on the next frame. The same while its shader compiles.
 	void EditorApp::update_render_pacing() {
-		const bool idle = m_SceneState == SceneState::Render && !m_IsExporting &&
-			m_Raytracer.accumulate && m_Raytracer.get_sample_count() >= m_Raytracer.preview_samples;
+		const bool idle = m_SceneState == SceneState::Render && (m_Raytracer.compiling() || (!m_IsExporting &&
+			m_Raytracer.accumulate && m_Raytracer.get_sample_count() >= m_Raytracer.preview_samples));
 		if (idle == m_RenderIdle) return;
 		m_RenderIdle = idle;
 		apply_frame_pacing();
@@ -2157,7 +2153,6 @@ namespace editor {
 	void EditorApp::exit_render_mode() {
 		const LayoutFamily from = layout_family();
 		m_PathInspectorPanel.clear();
-		m_PendingTracerFrames = 0;
 		m_Raytracer.on_stop();           // free the VRAM and vectors
 		m_SceneState = SceneState::Edit;
 		apply_frame_pacing();            // re-cap to the monitor refresh
@@ -2285,7 +2280,8 @@ namespace editor {
 				const int done = m_Raytracer.get_sample_count();
 				const int target = std::max(1, m_Raytracer.preview_samples);
 				char overlay[64];
-				if (m_Raytracer.accumulate) snprintf(overlay, sizeof(overlay), tr("%d / %d samples"), done, target);
+				if (m_Raytracer.compiling()) snprintf(overlay, sizeof(overlay), "%s", tr("Compiling..."));
+				else if (m_Raytracer.accumulate) snprintf(overlay, sizeof(overlay), tr("%d / %d samples"), done, target);
 				else snprintf(overlay, sizeof(overlay), "%s", tr("Live (accumulation off)"));
 				const float fraction = m_Raytracer.accumulate ? std::min(1.0f, (float)done / (float)target) : 0.0f;
 				ImGui::PushStyleColor(ImGuiCol_FrameBg, col::field);
@@ -2416,41 +2412,11 @@ namespace editor {
 
 	void EditorApp::set_tracer(raytrail::systems::DebugView view, raytrail::systems::RaytracerSystem::Techniques techniques,
 		raytrail::systems::RaytracerSystem::Compare compare) {
-		using raytrail::systems::DebugView;
-		// On the GPU every view but these is the whole path tracer: a build of it
-		// the driver hasn't compiled yet takes seconds, with the window frozen.
-		const bool whole_tracer = view != DebugView::Normals && view != DebugView::Albedo && view != DebugView::BvhCost;
-		if (whole_tracer && m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU && m_Raytracer.gpu_ready() &&
-			!m_Raytracer.gpu_builds_ready(view, techniques, compare)) {
-			ui::toast(ui::ToastKind::Info,
-				view == DebugView::Noise ? tr("Compiling the GPU shader for the Noise view: the first time can take a few seconds.")
-				: view == DebugView::Bounces ? tr("Compiling the GPU shader for the Bounces view: the first time can take a few seconds.")
-				: tr("Compiling the GPU shader without the BVH: the first time can take a few seconds."));
-			m_PendingView = view;
-			m_PendingTechniques = techniques;
-			m_PendingCompare = compare;
-			m_PendingTracerFrames = 3;
-			return;
-		}
-		m_PendingTracerFrames = 0;
 		if (view == m_Raytracer.debug_view && techniques == m_Raytracer.techniques && compare == m_Raytracer.compare) return;
 		m_Raytracer.debug_view = view;
 		m_Raytracer.techniques = techniques;
 		m_Raytracer.compare = compare;
 		m_Raytracer.reset_accumulation();
-	}
-
-	bool EditorApp::hold_for_sky_build(raytrail::systems::DebugView view,
-		const raytrail::systems::RaytracerSystem::Techniques& techniques, raytrail::systems::RaytracerSystem::Compare compare) {
-		if (m_SkyBuildFrames > 0) return --m_SkyBuildFrames > 0;
-		const std::string& map = raytrail::scene::environment(raytrail::get_registry()).map;
-		if (map.empty() || map == m_SkyBuildAnnounced || m_Raytracer.current_backend != raytrail::systems::RenderBackend::GPU ||
-			!m_Raytracer.gpu_ready() || m_Raytracer.gpu_builds_ready(view, techniques, compare, true))
-			return false;
-		m_SkyBuildAnnounced = map;
-		ui::toast(ui::ToastKind::Info, tr("Compiling the GPU shader for HDR skies: the first time can take a few seconds."));
-		m_SkyBuildFrames = 3;
-		return true;
 	}
 
 	void EditorApp::draw_raytracer_settings() {
@@ -2509,10 +2475,8 @@ namespace editor {
 				property(tr("Show"), tr("The image, or a debug view of what the tracer works with\nand how hard it works."));
 				const char* names[IM_ARRAYSIZE(views)];
 				for (int i = 0; i < IM_ARRAYSIZE(views); ++i) names[i] = tr(views[i].name);
-				if (ImGui::Combo("##DebugView", &current, names, IM_ARRAYSIZE(names))) {
+				if (ImGui::Combo("##DebugView", &current, names, IM_ARRAYSIZE(names)))
 					set_tracer((DebugView)current, m_Raytracer.techniques, m_Raytracer.compare);
-					current = (int)m_Raytracer.debug_view; // a view waiting for its compile isn't on yet
-				}
 				if (m_Raytracer.debug_view == DebugView::BvhCost) {
 					property(tr("Scale"), tr("The cost shown brightest; costlier rays look the same."));
 					if (ImGui::SliderInt("##CostScale", &m_Raytracer.bvh_cost_max, 10, 1000, tr("%d tests"), ImGuiSliderFlags_Logarithmic)) {
@@ -2653,8 +2617,6 @@ namespace editor {
 		if (section_header("##Techniques", ICON_FA_FLASK, tr("Techniques"))) {
 			using Compare = raytrail::systems::RaytracerSystem::Compare;
 			auto& t = m_Raytracer.techniques;
-			const auto techniques_before = t;
-			const Compare compare_before = m_Raytracer.compare;
 			if (begin_properties("##TechniqueProps")) {
 				bool changed = false;
 				property(tr("Next Event Estimation"), tr("At each surface, a shadow ray toward every light: its direct light at once.\n"
@@ -2695,15 +2657,7 @@ namespace editor {
 					m_Raytracer.compare = static_cast<Compare>(compare);
 					changed = true;
 				}
-				if (changed) {
-					// Without the BVH the GPU renders with a build of the kernel of its
-					// own, compiled the first time it's needed (see set_tracer).
-					const auto chosen = t;
-					const Compare chosen_compare = m_Raytracer.compare;
-					t = techniques_before;
-					m_Raytracer.compare = compare_before;
-					set_tracer(m_Raytracer.debug_view, chosen, chosen_compare);
-				}
+				if (changed) m_Raytracer.reset_accumulation();
 				end_properties();
 			}
 			// What to look for.

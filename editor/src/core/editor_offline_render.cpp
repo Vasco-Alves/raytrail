@@ -435,7 +435,8 @@ namespace editor {
 			float progress = (float)done / (float)m_Raytracer.export_samples;
 			if (progress > 1.0f) progress = 1.0f;
 			char overlay[64];
-			snprintf(overlay, sizeof(overlay), tr("%d / %d samples"), done, m_Raytracer.export_samples);
+			if (m_Raytracer.compiling()) snprintf(overlay, sizeof(overlay), "%s", tr("Compiling..."));
+			else snprintf(overlay, sizeof(overlay), tr("%d / %d samples"), done, m_Raytracer.export_samples);
 			ImGui::ProgressBar(progress, ImVec2(340.0f * ui::ui_scale(), 0.0f), overlay);
 
 			// Render a chunk of samples per UI frame, sized so each UI frame does
@@ -446,6 +447,7 @@ namespace editor {
 			for (int i = 0; i < samples_per_frame
 				&& m_Raytracer.get_sample_count() < m_Raytracer.export_samples; ++i) {
 				m_Raytracer.on_update(raytrail::get_registry(), m_EditorCamera, m_EditorCameraTransform);
+				if (m_Raytracer.compiling()) break; // its shader: the next frame asks again
 			}
 
 			if (m_Raytracer.get_sample_count() >= m_Raytracer.export_samples) {
@@ -497,7 +499,8 @@ namespace editor {
 			float sample_prog = (float)done_samples / (float)target_samples;
 			if (sample_prog > 1.0f) sample_prog = 1.0f;
 			char sample_overlay[64];
-			snprintf(sample_overlay, sizeof(sample_overlay), tr("%d / %d samples"), done_samples, target_samples);
+			if (m_Raytracer.compiling()) snprintf(sample_overlay, sizeof(sample_overlay), "%s", tr("Compiling..."));
+			else snprintf(sample_overlay, sizeof(sample_overlay), tr("%d / %d samples"), done_samples, target_samples);
 			ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ui::col::alpha(ui::col::accent, 0.55f));
 			ImGui::ProgressBar(sample_prog, ImVec2(360.0f * ui::ui_scale(), 0.0f), sample_overlay);
 			ImGui::PopStyleColor();
@@ -512,6 +515,7 @@ namespace editor {
 			for (int i = 0; i < spf
 				&& m_Raytracer.get_sample_count() < frame_samples; ++i) {
 				m_Raytracer.on_update(raytrail::get_registry(), m_EditorCamera, m_EditorCameraTransform);
+				if (m_Raytracer.compiling()) break;
 			}
 
 			// Frame converged -> save it, move the playhead to the next frame.

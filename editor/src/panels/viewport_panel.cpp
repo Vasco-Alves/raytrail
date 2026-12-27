@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -244,6 +245,42 @@ namespace editor {
 			dl->PopClipRect();
 		}
 
+		// While the driver compiles the path tracer's shader (RaytracerSystem::
+		// compiling), over the rasterized scene that stands in: what the view waits
+		// for, and for how long it has.
+		void draw_compiling_notice(ImDrawList* dl, ImVec2 origin, ImVec2 size, double seconds) {
+			const float s = ui::ui_scale();
+			const float pad = 12.0f * s, gap = 10.0f * s, ring = ImGui::GetTextLineHeight() * 0.45f;
+			const float wrap = std::min(460.0f * s, size.x - 2.0f * (pad + gap) - 2.0f * ring - gap);
+			if (wrap < 110.0f * s) return; // (the toolbar says it too)
+			const char* title = tr("Compiling the path tracer for this GPU");
+			const char* about = tr("Only the first time: the driver keeps it. Until then, this is the rasterizer's view.");
+			// (Not from the start: a driver that stops the window while it compiles takes less.)
+			const std::string count = seconds < 3.0 ? std::string() : fmt("%d s", static_cast<int>(seconds));
+			const float count_w = ImGui::CalcTextSize("000 s").x, title_wrap = wrap - gap - count_w;
+			const ImVec2 title_sz = ImGui::CalcTextSize(title, nullptr, false, title_wrap);
+			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+			const ImVec2 about_sz = ImGui::CalcTextSize(about, nullptr, false, wrap);
+			ImGui::PopFont();
+
+			const float text_w = std::max(title_sz.x + gap + count_w, about_sz.x);
+			const float w = 2.0f * pad + 2.0f * ring + gap + text_w, h = 2.0f * pad + title_sz.y + 3.0f * s + about_sz.y;
+			const ImVec2 a(std::floor(origin.x + (size.x - w) * 0.5f), std::floor(origin.y + size.y - h - 18.0f * s));
+			dl->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
+			dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), ImGui::GetColorU32(ui::col::alpha(ui::col::chrome, 0.92f)), 6.0f * s);
+			dl->AddRect(a, ImVec2(a.x + w, a.y + h), ImGui::GetColorU32(ui::col::border), 6.0f * s);
+			const float turn = static_cast<float>(std::fmod(ImGui::GetTime(), 1.0)) * 2.0f * PI;
+			dl->PathArcTo(ImVec2(a.x + pad + ring, a.y + pad + 0.5f * ImGui::GetTextLineHeight()), ring, turn, turn + 1.5f * PI, 24);
+			dl->PathStroke(ImGui::GetColorU32(ui::col::accent_text), 0, 2.0f * s);
+			const float x = a.x + pad + 2.0f * ring + gap;
+			dl->AddText(nullptr, 0.0f, ImVec2(x, a.y + pad), ImGui::GetColorU32(ui::col::text), title, nullptr, title_wrap);
+			dl->AddText(ImVec2(a.x + w - pad - ImGui::CalcTextSize(count.c_str()).x, a.y + pad), ImGui::GetColorU32(ui::col::text_dim), count.c_str());
+			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+			dl->AddText(nullptr, 0.0f, ImVec2(x, a.y + pad + title_sz.y + 3.0f * s), ImGui::GetColorU32(ui::col::text_dim), about, nullptr, wrap);
+			ImGui::PopFont();
+			dl->PopClipRect();
+		}
+
 		// The numbers behind a debug view at the pixel under the mouse, as a
 		// tooltip: what the camera ray hits, what finding it cost, how many
 		// times the pixel's paths bounce.
@@ -451,7 +488,9 @@ namespace editor {
 		// The split screen's line, where the compared side begins (Raytracer
 		// Settings > Techniques > Compare), at the column the image splits at.
 		// While the mouse is on it, or drags it, clicks are the line's.
-		const bool comparing = is_render_mode && raytracer && raytracer->compare != raytrail::systems::RaytracerSystem::Compare::None;
+		const bool compiling = raytracer && raytracer->compiling(); // (its image isn't there yet: nor what's drawn over it)
+		const bool comparing = is_render_mode && raytracer && !compiling &&
+			raytracer->compare != raytrail::systems::RaytracerSystem::Compare::None;
 		float split_x = 0.0f;
 		bool split_hot = false;
 		if (comparing) {
@@ -472,8 +511,15 @@ namespace editor {
 			path_inspector->hover_ray(PathProjector(camera, cam_transform, { viewportPos.x, viewportPos.y }, { m_Bounds.x, m_Bounds.y }),
 				{ mouse.x, mouse.y });
 		}
-		if (is_render_mode && raytracer)
+		if (is_render_mode && raytracer && !compiling)
 			draw_view_legend(ImGui::GetWindowDrawList(), viewportPos, ImVec2(m_Bounds.x, m_Bounds.y), *raytracer);
+
+		if (compiling) {
+			if (m_CompilingSince < 0.0) m_CompilingSince = ImGui::GetTime();
+			draw_compiling_notice(ImGui::GetWindowDrawList(), viewportPos, ImVec2(m_Bounds.x, m_Bounds.y), ImGui::GetTime() - m_CompilingSince);
+		} else {
+			m_CompilingSince = -1.0;
+		}
 
 		// Mode identity: frame the viewport in the mode's color so the editor state reads at a glance (green = playing, purple = rendering).
 		if (is_render_mode || is_play_mode) {

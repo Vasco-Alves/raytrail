@@ -81,11 +81,7 @@ namespace editor {
 		void update_window_title();
 
 		// What the tracer shows and how it estimates it (the Raytracer Settings,
-		// a lesson). On the GPU a build of the kernel it hasn't compiled yet (the
-		// whole path tracer: the Bounces and Noise views, the image without the
-		// BVH) freezes the window for seconds while the driver compiles it, so a
-		// toast says so first and the change follows a few frames later, once the
-		// toast is on screen.
+		// a lesson).
 		void set_tracer(raytrail::systems::DebugView view, raytrail::systems::RaytracerSystem::Techniques techniques,
 			raytrail::systems::RaytracerSystem::Compare compare);
 
@@ -126,7 +122,7 @@ namespace editor {
 		// until the preview has all its samples.
 		void apply_frame_pacing();
 		void update_render_pacing();
-		bool m_RenderIdle = false; // Render mode with a converged preview
+		bool m_RenderIdle = false; // Render mode with a converged preview, or its shader compiling
 
 		// The dock layouts: Edit's, Render's and Learn's. Create swaps Edit's and
 		// Render's as it crosses between them (Play shares Edit's; with Per-Mode
@@ -383,28 +379,9 @@ namespace editor {
 		// --- Sub-Systems ---
 		raytrail::systems::RaytracerSystem m_Raytracer;
 
-		// A view and techniques whose GPU build still has to be compiled: they
-		// take over a few frames later, so that the toast saying the window is
-		// about to freeze while it compiles is on screen first (set_tracer).
-		raytrail::systems::DebugView m_PendingView = raytrail::systems::DebugView::Image;
-		raytrail::systems::RaytracerSystem::Techniques m_PendingTechniques{};
-		raytrail::systems::RaytracerSystem::Compare m_PendingCompare = raytrail::systems::RaytracerSystem::Compare::None;
-		int m_PendingTracerFrames = 0;
-
 		// The scene's environment as it was when a widget of Raytracer Settings >
 		// Environment began to change it: the undo step's state before.
 		raytrail::scene::Environment m_EnvironmentBeforeEdit;
-
-		// A sky with an HDR map renders on the GPU with builds of the kernel of its
-		// own, compiled the first time one is needed, with the window frozen for
-		// seconds. Before the tracer renders with one not compiled yet (`view`,
-		// `techniques`, `compare`, as it will render), a toast says so, and the
-		// tracer holds for a few frames, so that the toast is on screen first.
-		// True while it holds.
-		bool hold_for_sky_build(raytrail::systems::DebugView view, const raytrail::systems::RaytracerSystem::Techniques& techniques,
-			raytrail::systems::RaytracerSystem::Compare compare);
-		int m_SkyBuildFrames = 0;
-		std::string m_SkyBuildAnnounced; // the map the toast was for: said once per map
 
 		// --- Learn mode ---
 		LearnPanel m_LearnPanel;

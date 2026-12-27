@@ -5,6 +5,7 @@
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/render/bvh.hpp>
 #include <raytrail/render/bvh_walk.hpp>
+#include <raytrail/render/compute_program.hpp>
 #include <raytrail/render/environment_map.hpp>
 #include <raytrail/render/gpu_types.hpp>
 #include <raytrail/render/path_record.hpp>
@@ -68,24 +69,24 @@ namespace raytrail::systems {
 		void resize(int width, int height);
 
 		Texture2D* get_texture() { return &m_OutputTexture; }
-		// The GPU backend can render: its compute shader built (OpenGL 4.3). When
-		// it can't, on_update renders on the CPU whatever current_backend says.
-		bool       gpu_ready() const { return m_ComputeShaderProgram != 0; }
-		// The GPU renders a debug view: its build of the compute shader exists
-		// (compiled when on_update first renders the view). The views of the
-		// image's light render with the image's kernel. With a sky that has a
-		// map, the views that trace paths render with builds of their own (see
-		// m_MapPrograms).
-		bool       gpu_debug_ready(DebugView view) const { return gpu_build_ready(view, true, m_EnvMap != nullptr); }
-		// The same for the build without the BVH (the BVH technique off).
-		bool       gpu_no_bvh_ready(DebugView view) const { return gpu_build_ready(view, false, m_EnvMap != nullptr); }
+		// It holds a rendered image: not from on_start to the first sample, nor
+		// while the sample asked for waits for its shader (compiling).
+		bool       has_image() const { return m_HasImage; }
+		// The GPU backend can render: it has its shader's source (and OpenGL 4.3,
+		// which the window needs). When it can't, or the build of the shader a view
+		// needs fails, on_update renders on the CPU whatever current_backend says.
+		bool       gpu_ready() const { return !m_KernelSource.empty(); }
+		// The GPU renders with one of several builds of its shader (m_Builds), each
+		// compiled the first time on_update needs it. The driver keeps what it
+		// compiles, but a build it has never seen can take it seconds (about 15 an
+		// NVIDIA one). Off, on_update waits for it: a test, a tool. On, it comes back
+		// at once without rendering, and compiling() is true until the build is
+		// ready: for a host that goes on drawing meanwhile (see ComputeProgram).
+		bool       compile_in_background = false;
+		bool       compiling() const { return m_Compiling; }
 		// The build `view` renders with through the BVH or not, with a sky that
-		// has a map or not, exists.
-		bool       gpu_build_ready(DebugView view, bool bvh, bool map) const {
-			if (map && traces_paths(view)) return m_MapPrograms[bvh ? 0 : 1][map_program_index(view)].id != 0;
-			if (!bvh) return m_NoBvhPrograms[shows_light(view) ? 0 : 1 + debug_program_index(view)].id != 0;
-			return shows_light(view) ? gpu_ready() : m_DebugPrograms[debug_program_index(view)].id != 0;
-		}
+		// has a map or not, is compiled.
+		bool       gpu_build_ready(DebugView view, bool bvh, bool map) const { return build_of(view, bvh, map).program.id() != 0; }
 		// Returns false (and logs an error) when the file can't be written.
 		bool       export_to_png(const std::string& filepath);
 
@@ -244,7 +245,7 @@ namespace raytrail::systems {
 		// The views that trace the image: those, and Noise, which traces it as
 		// usual and shows how uncertain each pixel still is (raytracing::
 		// relative_error) instead of its light, on the heat scale. (On the GPU,
-		// with a build of the kernel of its own: see m_DebugPrograms.)
+		// with a build of the kernel of its own: see m_Builds.)
 		static bool traces_image(DebugView view) { return shows_light(view) || view == DebugView::Noise; }
 		// The views that trace whole paths (all but the camera ray's: Normals,
 		// Albedo, BVH Cost), and so meet the sky.
@@ -373,15 +374,11 @@ namespace raytrail::systems {
 		// The techniques column x of a width-wide image renders with.
 		Techniques techniques_at(int x, int width) const { return x < compare_column(width) ? techniques : compared_techniques(); }
 		// The GPU has every build `view` needs with these techniques and this
-		// comparison (each side's, through the BVH or not), under a sky with a
-		// map or not (`map`; by default, the sky as last taken): showing it that
-		// way compiles nothing.
-		bool gpu_builds_ready(DebugView view, const Techniques& tech, Compare cmp, bool map) const {
-			const auto ready = [&](bool bvh) { return gpu_build_ready(view, bvh, map); };
-			return ready(tech.bvh) && (cmp == Compare::None || ready(flipped(tech, cmp).bvh));
-		}
+		// comparison (each side's, through the BVH or not), under the sky as last
+		// taken: showing it that way compiles nothing.
 		bool gpu_builds_ready(DebugView view, const Techniques& tech, Compare cmp) const {
-			return gpu_builds_ready(view, tech, cmp, m_EnvMap != nullptr);
+			const auto ready = [&](bool bvh) { return gpu_build_ready(view, bvh, m_EnvMap != nullptr); };
+			return ready(tech.bvh) && (cmp == Compare::None || ready(flipped(tech, cmp).bvh));
 		}
 
 		// --- Environment: the scene's sky (scene/environment.hpp) ---
@@ -593,11 +590,13 @@ namespace raytrail::systems {
 		unsigned int m_capEmitters = 0;
 
 		// --- GPU Compute Variables ---
-		unsigned int m_ComputeShaderProgram = 0;
+		std::string m_KernelSource; // raytracer.comp's, as on_start read it
+		bool m_Compiling = false;   // the last on_update waited for a build
+		bool m_HasImage = false;
 		void render_gpu_path(raytrail::Registry& registry, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform);
 
-		// Compute-shader uniform locations, queried once when the program links
-		// (in on_start) instead of every frame — render_gpu_path runs every frame
+		// Compute-shader uniform locations, queried once when a build is ready
+		// instead of every frame — render_gpu_path runs every frame
 		// in RT Play, and a glGetUniformLocation per uniform per frame is pure
 		// overhead since the locations never change.
 		struct GpuUniformLocs {
@@ -616,51 +615,41 @@ namespace raytrail::systems {
 			int noise_scale = -1;                  // the Noise build only
 			int num_primitives = -1;               // the builds without the BVH only
 		};
-		GpuUniformLocs m_Loc{};
 		static void cache_gpu_uniform_locations(unsigned int program, GpuUniformLocs& loc);
 
-		// The debug views' builds of the compute shader (see raytracer.comp):
-		// [0] for the camera ray's views (Normals, Albedo, BVH Cost), [1] for
-		// Bounces, [2] for Noise (the image's trace, with the squares of its
-		// samples summed). Each is compiled the first time one of its views is
-		// shown, so that the image's kernel carries none of their code: even
-		// the Noise view's few lines in it made the image 1.4 times slower
-		// (measured). When one can't be built, on_update shows its views on
-		// the CPU.
-		struct DebugProgram {
-			unsigned int   id = 0;
-			bool           failed = false; // don't retry every frame
+		// The builds of the shader (see raytracer.comp): one for each kind of view,
+		// so that none carries another's code. In the image's, even the few lines
+		// the Noise view needs made every image 1.4 times slower (measured).
+		enum class Kernel {
+			Image,     // the image, and its light by bounce
+			CameraRay, // the views of the camera ray's hit: Normals, Albedo, BVH Cost
+			Bounces,   // the whole path, and how far it went
+			Noise,     // the image's trace, with the squares of its samples summed
+			Count
+		};
+		static Kernel kernel_of(DebugView view) {
+			return shows_light(view) ? Kernel::Image : view == DebugView::Bounces ? Kernel::Bounces
+				: view == DebugView::Noise ? Kernel::Noise : Kernel::CameraRay;
+		}
+		struct Build {
+			raytrail::render::ComputeProgram program;
 			GpuUniformLocs loc{};
 		};
-		DebugProgram m_DebugPrograms[3];
-		static int debug_program_index(DebugView view) {
-			return view == DebugView::Bounces ? 1 : view == DebugView::Noise ? 2 : 0;
+		// Of each kind: [0] through the BVH, [1] without it (NO_BVH, the BVH
+		// technique switched off); and of those that trace paths, [1] for a sky with
+		// an HDR map (ENV_MAP), whose code in the others made every image 1.4 times
+		// slower too, a gradient sky's included (measured).
+		Build m_Builds[static_cast<size_t>(Kernel::Count)][2][2];
+		const Build& build_of(DebugView view, bool bvh, bool map) const {
+			return m_Builds[static_cast<size_t>(kernel_of(view))][bvh ? 0 : 1][map && traces_paths(view) ? 1 : 0];
 		}
-		bool ensure_debug_program(DebugView view);
-		// The same builds without the BVH (NO_BVH), for the BVH technique
-		// switched off: [0] the image's, then the debug views' as above. Each
-		// is compiled the first time a side of the image needs it.
-		DebugProgram m_NoBvhPrograms[4];
-		DebugProgram& no_bvh_program(DebugView view) {
-			return m_NoBvhPrograms[shows_light(view) ? 0 : 1 + debug_program_index(view)];
+		Build& build_of(DebugView view, bool bvh, bool map) {
+			return const_cast<Build&>(static_cast<const RaytracerSystem*>(this)->build_of(view, bvh, map));
 		}
-		// The builds for a sky with an HDR map (ENV_MAP), [0] through the BVH and
-		// [1] without it: [0] the image's, [1] Bounces, [2] Noise (the views that
-		// trace paths). Each is compiled the first time it's needed, so that the
-		// other builds carry none of the map's code: in the image's kernel it
-		// made every image 1.4 times slower, a gradient sky's too (measured).
-		DebugProgram m_MapPrograms[2][3];
-		static int map_program_index(DebugView view) {
-			return view == DebugView::Bounces ? 1 : view == DebugView::Noise ? 2 : 0;
-		}
-		// Compiles the shader's source with `defines` after its #version line
-		// into p; false (and p failed, logged) when it doesn't build.
-		bool build_program(DebugProgram& p, const std::string& defines, const char* what);
-		// The build a view renders with, through the BVH or not: makes sure it
-		// exists (false when it can't be built), and gives its id and uniforms.
-		bool ensure_program(DebugView view, bool bvh);
-		struct ProgramRef { unsigned int id = 0; const GpuUniformLocs* loc = nullptr; };
-		ProgramRef program_for(DebugView view, bool bvh);
+		// The build a view renders with now, through the BVH or not: starts
+		// compiling it the first time, and says how it's going.
+		raytrail::render::ComputeProgram::State update_build(DebugView view, bool bvh);
+		void unload_builds();
 	};
 
 } // namespace raytrail::systems
