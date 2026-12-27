@@ -303,4 +303,17 @@ namespace raytrail::input {
 		if (!s_gate_open) return 0.0f;
 		return GetMouseWheelMove();
 	}
+
+	bool in_use() {
+		const Vector2 moved = GetMouseDelta(), wheel = GetMouseWheelMoveV();
+		if (moved.x != 0.0f || moved.y != 0.0f || wheel.x != 0.0f || wheel.y != 0.0f) return true;
+		for (int b = MOUSE_BUTTON_LEFT; b <= MOUSE_BUTTON_BACK; ++b)
+			if (IsMouseButtonDown(b) || IsMouseButtonReleased(b)) return true;
+		for (int k = KEY_SPACE; k <= KEY_KB_MENU; ++k) {
+			// raylib has these two down for as long as their light is on.
+			if (k == KEY_CAPS_LOCK || k == KEY_NUM_LOCK) continue;
+			if (IsKeyDown(k) || IsKeyReleased(k)) return true;
+		}
+		return false;
+	}
 }

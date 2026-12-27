@@ -43,7 +43,8 @@ The engine exposes a small free-function API (`raytrail::init`, `raytrail::run`,
 4. pumps streamed music (`raytrail::audio::update()`),
 5. brackets `app.on_render()` between `BeginDrawing` / `EndDrawing`,
 6. processes deferred ECS deletions, releasing native handles (audio/model/texture) first,
-7. applies a pending scene switch (Lua's `Scene.load` defers to here, the only point where no system is iterating the registry; mid-play the physics world is rebuilt around the new scene).
+7. applies a pending scene switch (Lua's `Scene.load` defers to here, the only point where no system is iterating the registry; mid-play the physics world is rebuilt around the new scene),
+8. waits for input, if the front-end asked it to (`raytrail::set_idle_wait`) and none has come: the editor does when nobody is using it (see *At rest*).
 
 `world_update` runs physics *before* the transform pass, so a body moved by physics gets its world matrix rebuilt the same frame (no one-frame lag). The **spatial-audio** system and all **rendering/tooling** stay consumer-side — the editor calls them in `on_update` / `on_render`, since the audio listener and the viewport are front-end-specific.
 
@@ -57,6 +58,7 @@ raytrail::run:
       (if playing) script_dispatch_collisions          // on_collision_enter/exit from that step
       transform_update                                 // hierarchy → world matrices (post-physics)
   EditorApp::on_update(dt):
+      update_idle(dt)                          // anyone there, anything moving? (At rest)
       file-drop import, editor camera fly/orbit (or the Trail View's)
       animation preview playback (applies the evaluated track state)
       (if rendering) raytracer.on_update(...)  // paused while an offline export/render owns it
@@ -67,9 +69,19 @@ raytrail::run:
       viewport: render::render_world(editor cam) + gizmo/light/physics debug draw
       ImGui: panels, toolbar, menus, modals
   registry.process_deletions(...)
+  glfwWaitEventsTimeout(0.1)                   // at rest only
 ```
 
 The canonical simulation order now lives in `raytrail::world_update`; the older `system_order_updates.txt` sketch predates it. Editor-only concerns (camera, tooling, spatial audio) layer on top in `on_update` / `on_render`.
+
+### At rest
+
+Left alone, the editor draws ten frames a second. `EditorApp::update_idle` counts the seconds since anyone used the keyboard or the mouse (`input::in_use`) or anything moved on screen, and after six it asks the loop to wait a tenth of a second between frames.
+
+- **The wait is for events** (GLFW's `glfwWaitEventsTimeout`), so the first input ends it and its frame starts at once, 0.2 ms later. It comes after `EndDrawing`: raylib reads the events there, and what comes from then on is new to the next frame, a key just pressed. Its time goes into that frame's `dt`, and so into ImGui's clock. raylib only counts it one frame later, and the first double click would seem slower than it was.
+- **Whether something moves is seen in what ImGui draws**: its vertices, compared ten times a second (but for the status bar's and the stats overlay's, which tell the frame rate). A lesson's figure, a toast or an animation added later keeps the full rate without saying so. What moves and changes none of them is named in `moves_unseen`: Play, a render with samples to go, an export, the animation's preview, a path's playback, a code exercise's picture, streamed music.
+- **What settles has to arrive**, or it's never still: `ui::approach` ends at its target (the `lessons` test checks it), and a lesson's page is laid out the same with its scroll bar or without.
+- **Minimized**, raylib stops the loop, except while an export runs (`FLAG_WINDOW_ALWAYS_RUN`).
 
 ## ECS model
 

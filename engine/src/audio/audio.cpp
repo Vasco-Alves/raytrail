@@ -1,4 +1,5 @@
 #include "raytrail/audio/audio.hpp"
+#include <algorithm>
 #include <unordered_map>
 #include <string>
 #include <cstdint>
@@ -230,6 +231,11 @@ namespace raytrail::audio {
 		for (auto& kv : s_music_by_path) {
 			if (kv.second.playing) UpdateMusicStream(kv.second.music);
 		}
+	}
+
+	bool music_playing() {
+		return std::any_of(s_music_by_path.begin(), s_music_by_path.end(),
+			[](const auto& kv) { return kv.second.playing && IsMusicStreamPlaying(kv.second.music); });
 	}
 
 } // namespace raytrail::audio

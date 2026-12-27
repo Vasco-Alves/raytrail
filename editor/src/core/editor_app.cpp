@@ -318,7 +318,9 @@ namespace editor {
 	void EditorApp::on_resize(int width, int height) {}
 
 	void EditorApp::on_update(float dt) {
+		m_FrameTime = dt;
 		track_window();
+		update_idle(dt);
 
 		if (raytrail::input::action_pressed("Quit") && !ImGui::GetIO().WantCaptureKeyboard) {
 			request_exit(); // prompts about unsaved changes instead of dropping them
@@ -491,7 +493,7 @@ namespace editor {
 
 	void EditorApp::on_render() {
 		if (!m_IsProjectLoaded) {
-			m_HubPanel.on_imgui_render();
+			m_HubPanel.on_imgui_render(m_FrameTime);
 			return;
 		}
 
@@ -533,7 +535,7 @@ namespace editor {
 
 		// 2. Render the UI
 		ClearBackground(BLACK);
-		rlImGuiBegin();
+		rlImGuiBeginDelta(m_FrameTime);
 		ImGuizmo::BeginFrame();
 		// The view a flight began over takes the focus, as a click would give it
 		// (ImGui doesn't see the right button that began it: see begin_fly).
@@ -1353,6 +1355,67 @@ namespace editor {
 		if (idle == m_RenderIdle) return;
 		m_RenderIdle = idle;
 		apply_frame_pacing();
+	}
+
+	// Whether something moves is seen in what ImGui draws: a lesson's figure, a toast
+	// leaving, a page sliding in, or whatever is added later. Only what moves without
+	// changing any of that has to be named, in moves_unseen: a picture's contents. One
+	// forgotten there goes at ten frames a second when nobody touches anything.
+	void EditorApp::update_idle(float dt) {
+		constexpr float kIdleAfter = 6.0f;  // seconds; more than a figure rests between two rounds
+		constexpr float kIdleWait = 0.1f;   // seconds between frames; fewer frames save nothing more
+		constexpr float kLookEvery = 0.1f;
+		constexpr float kCaretAfter = 5.0f; // Windows' own text cursor stops blinking after as long
+
+		dt = std::min(dt, 0.25f); // what stopped the loop (a file dialog, a long load) wasn't rest
+
+		const bool used = raytrail::input::in_use();
+		bool stirred = used || moves_unseen();
+		m_Unlooked += dt;
+		if (!stirred && m_Unlooked >= kLookEvery) {
+			m_Unlooked = 0.0f;
+			stirred = drawing_changed();
+		}
+		m_Unused = used ? 0.0f : m_Unused + dt;
+		m_Still = stirred ? 0.0f : m_Still + dt;
+
+		const bool idle = m_Still > kIdleAfter;
+		m_Awake = idle ? 0.0f : m_Awake + dt;
+		raytrail::set_idle_wait(idle ? kIdleWait : 0.0f);
+
+		// A text field left with its cursor blinking would never let it idle.
+		ImGui::GetIO().ConfigInputTextCursorBlink = m_Unused < kCaretAfter;
+
+		// raylib stops the loop while the window is minimized. Not during an export,
+		// which nobody has to look at: it goes on.
+		if (m_IsExporting != IsWindowState(FLAG_WINDOW_ALWAYS_RUN)) {
+			if (m_IsExporting) SetWindowState(FLAG_WINDOW_ALWAYS_RUN);
+			else ClearWindowState(FLAG_WINDOW_ALWAYS_RUN);
+		}
+	}
+
+	bool EditorApp::drawing_changed() {
+		const ImDrawData* drawn = ImGui::GetDrawData();
+		if (!drawn) return true; // the first frame is still to come
+		// These two tell the frame rate, another every frame.
+		const ImGuiWindow* bar = ImGui::FindWindowByName("##StatusBar");
+		const ImGuiWindow* stats = ImGui::FindWindowByName("##StatsOverlay");
+		std::vector<ImDrawVert> drawing;
+		drawing.reserve(drawn->TotalVtxCount);
+		for (const ImDrawList* list : drawn->CmdLists) {
+			if ((bar && list == bar->DrawList) || (stats && list == stats->DrawList)) continue;
+			drawing.insert(drawing.end(), list->VtxBuffer.begin(), list->VtxBuffer.end());
+		}
+		const bool changed = drawing.size() != m_Drawing.size()
+			|| std::memcmp(drawing.data(), m_Drawing.data(), drawing.size() * sizeof(ImDrawVert)) != 0;
+		m_Drawing = std::move(drawing);
+		return changed;
+	}
+
+	bool EditorApp::moves_unseen() const {
+		return m_SceneState == SceneState::Play || (m_SceneState == SceneState::Render && !m_RenderIdle)
+			|| m_IsExporting || m_AnimationPanel.is_previewing() || m_PathInspectorPanel.playing()
+			|| m_LearnPanel.painting() || raytrail::audio::music_playing(); // (each frame reads the music's next stretch)
 	}
 
 	void EditorApp::open_scene(const std::string& vfs_path) {
@@ -2392,9 +2455,15 @@ namespace editor {
 			for (auto e : raytrail::get_registry().view<raytrail::components::TransformComponent>()) { (void)e; ++entity_count; }
 			char right[160];
 			if (m_SceneState == SceneState::Render) {
-				snprintf(right, sizeof(right), tr("%s  %dx%d     %d entities     %d FPS"),
-					m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU",
-					m_Raytracer.get_width(), m_Raytracer.get_height(), entity_count, GetFPS());
+				const char* backend = m_Raytracer.current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU";
+				if (at_full_rate())
+					snprintf(right, sizeof(right), tr("%s  %dx%d     %d entities     %d FPS"),
+						backend, m_Raytracer.get_width(), m_Raytracer.get_height(), entity_count, GetFPS());
+				else
+					snprintf(right, sizeof(right), tr("%s  %dx%d     %d entities     idle"),
+						backend, m_Raytracer.get_width(), m_Raytracer.get_height(), entity_count);
+			} else if (!at_full_rate()) {
+				snprintf(right, sizeof(right), tr("%d entities     idle"), entity_count);
 			} else {
 				snprintf(right, sizeof(right), tr("%d entities     %d FPS  (%.1f ms)"), entity_count, GetFPS(), GetFrameTime() * 1000.0f);
 			}
@@ -2847,7 +2916,8 @@ namespace editor {
 			ImGui::SetNextWindowPos({ vp->WorkPos.x + vp->WorkSize.x - 12.0f, vp->WorkPos.y + 48.0f }, ImGuiCond_Always, { 1.0f, 0.0f });
 			ImGui::SetNextWindowBgAlpha(0.55f);
 			if (ImGui::Begin("##StatsOverlay", nullptr, overlay_flags)) {
-				ImGui::Text(tr("FPS: %d (%.2f ms)"), GetFPS(), GetFrameTime() * 1000.0f);
+				if (at_full_rate()) ImGui::Text(tr("FPS: %d (%.2f ms)"), GetFPS(), GetFrameTime() * 1000.0f);
+				else ImGui::TextUnformatted(tr("FPS: idle"));
 				int entity_count = 0;
 				for (auto e : raytrail::get_registry().view<raytrail::components::TransformComponent>()) { (void)e; ++entity_count; }
 				ImGui::Text(tr("Entities: %d"), entity_count);

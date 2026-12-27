@@ -39,6 +39,9 @@ namespace editor {
 		// A lesson begins: what was shown of the last one goes.
 		void reset();
 
+		// The picture isn't all there yet, and the last frame painted some more of it.
+		bool painting() const { return m_Next >= 0 && ImGui::GetFrameCount() <= m_PaintedAt + 1; }
+
 	private:
 		using Run = lessons::CodeRun;
 
@@ -75,6 +78,7 @@ namespace editor {
 		int m_Columns = 0, m_Rows = 0; // its pixels in use
 		int m_Zoom = 1;                // the screen's for each of them
 		int m_Next = -1;       // the next to paint: the rough ones first; -1 once all are
+		int m_PaintedAt = -1;  // the frame that last painted
 		bool m_Any = false;    // something was painted: there's a picture to show
 		float m_Seconds = 0.0f;     // spent on the picture being painted,
 		float m_LastSeconds = 0.0f; // and on the last one finished

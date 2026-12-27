@@ -777,7 +777,10 @@ namespace editor {
 			if (m_ScrollTop) ImGui::SetScrollY(0.0f);
 			m_ScrollTop = false;
 			ImGui::Spacing();
-			const float width = ImGui::GetContentRegionAvail().x;
+			// The scroll bar's room is kept even without one. A figure is as high as its
+			// width says: a step that only just fits with the bar wouldn't without it, and
+			// the bar would come and go every frame.
+			const float width = ImGui::GetWindowWidth() - style.ScrollbarSize;
 			const float cap = (page() ? 470.0f : 380.0f) * s;
 			draw_visual(step, width, std::min(width * 0.56f, cap), 0.0f);
 			draw_words(width);

@@ -124,6 +124,21 @@ namespace editor {
 		void update_render_pacing();
 		bool m_RenderIdle = false; // Render mode with a converged preview, or its shader compiling
 
+		// With nobody at the keyboard or the mouse and nothing moving on screen for a
+		// while, the editor idles: ten frames a second, to spare the battery and the
+		// fan. The first input ends it at once (raytrail::set_idle_wait).
+		void update_idle(float dt);
+		bool drawing_changed();    // ImGui drew something else than when last asked
+		bool moves_unseen() const; // something moves that ImGui's drawing doesn't tell
+		// Whether the frame rate tells how fast the editor goes: not while it idles,
+		// nor for a moment after, which raylib's average still counts.
+		bool at_full_rate() const { return m_Awake > 0.8f; }
+		// Seconds since someone used the keyboard or the mouse, since they did or
+		// something moved, since the drawing was looked at, and since it last idled.
+		float m_Unused = 0.0f, m_Still = 0.0f, m_Unlooked = 0.0f, m_Awake = 1.0f;
+		std::vector<ImDrawVert> m_Drawing; // what ImGui had drawn when it was
+		float m_FrameTime = 0.0f; // on_update's, for ImGui's clock to go by
+
 		// The dock layouts: Edit's, Render's and Learn's. Create swaps Edit's and
 		// Render's as it crosses between them (Play shares Edit's; with Per-Mode
 		// Layouts off they are one), and Learn has its own whatever it is doing.

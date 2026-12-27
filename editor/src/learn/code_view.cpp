@@ -94,6 +94,7 @@ namespace editor {
 
 	void CodeView::paint() {
 		if (m_Next < 0 || !m_Run->draws()) return;
+		m_PaintedAt = ImGui::GetFrameCount();
 		using Clock = std::chrono::steady_clock;
 		const auto t0 = Clock::now();
 		const auto seconds = [&] { return std::chrono::duration<double>(Clock::now() - t0).count(); };

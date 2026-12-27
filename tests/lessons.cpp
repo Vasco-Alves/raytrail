@@ -13,8 +13,11 @@
 // Each code exercise (editor/learn/code_exercise.hpp) can be solved: its solution passes
 // every check and draws its picture, and the code it starts with doesn't; in every
 // language, its code the same.
+// What a figure eases (editor/ui/ease.hpp) arrives, and soon: the editor only rests
+// once nothing moves.
 
 #include "editor/learn/lessons.hpp"
+#include "editor/ui/ease.hpp"
 #include "editor/ui/link_address.hpp"
 #include "editor/panels/path_view.hpp" // PathProjector
 
@@ -643,6 +646,22 @@ namespace {
 
 	// The language changed while a lesson is being taken: the course takes the other
 	// language's words, and nothing else, so the lesson stays where it was.
+	void test_easing() {
+		bool arrives = true;
+		float longest = 0.0f;
+		for (const float dt : { 0.001f, 1.0f / 240.0f, 1.0f / 60.0f, 0.1f })
+			for (const float rate : { 3.0f, 7.0f })
+				for (const float target : { 0.0f, 1.0f, -2.5f, 23.0f, 1600.0f }) {
+					float v = target == 0.0f ? 1.0f : 0.0f, t = 0.0f;
+					for (; v != target && t < 6.0f; t += dt) v = editor::ui::approach(v, target, dt, rate);
+					arrives = arrives && v == target;
+					longest = std::max(longest, t);
+				}
+		char what[96];
+		std::snprintf(what, sizeof what, "an eased value arrives at any frame rate (the slowest in %.1f s)", longest);
+		check(arrives, what);
+	}
+
 	void test_take_words() {
 		std::vector<std::string> errors;
 		const std::filesystem::path dir = RAYTRAIL_LESSONS_DIR;
@@ -1046,6 +1065,7 @@ int main() {
 	test_shipped_exercises();
 	test_shipped_translations();
 	test_take_words();
+	test_easing();
 	std::printf("\n%s (%d failed)\n", g_failures == 0 ? "lessons: all passed" : "lessons: FAILED", g_failures);
 	return g_failures == 0 ? 0 : 1;
 }

@@ -28,6 +28,11 @@ namespace raytrail {
 	// is a sample) and restore it for normal UI work to spare the GPU.
 	void set_target_fps(int fps);
 
+	// With nothing moving on screen there is no hurry for the next frame: run() then
+	// waits up to this many seconds for something to happen, and the first input or
+	// window event starts it at once. 0 (as it starts): no wait, frame after frame.
+	void set_idle_wait(double seconds);
+
 	int get_window_width();
 	int get_window_height();
 

@@ -53,7 +53,7 @@ namespace editor {
 		m_TriedLoadBackground = false; // reload if the hub ever shows again
 	}
 
-	void ProjectHubPanel::on_imgui_render() {
+	void ProjectHubPanel::on_imgui_render(float dt) {
 		// ------------------------------------------------------------------
 		// Background: a branded render stretched to the window (falls back to
 		// a plain dark clear when the asset is missing).
@@ -72,7 +72,7 @@ namespace editor {
 			DrawTexturePro(m_Background, src, dst, { 0.0f, 0.0f }, 0.0f, WHITE);
 		}
 
-		rlImGuiBegin();
+		rlImGuiBeginDelta(dt);
 
 		// ------------------------------------------------------------------
 		// The card: header, then "new project" (left) and recents (right).

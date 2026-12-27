@@ -21,8 +21,11 @@ namespace editor::ui {
 	}
 
 	// `v` moved toward `target` over `dt` seconds, as a critically damped spring
-	// would: fast at first, settling softly; `rate` is how quick.
+	// would: fast at first, settling softly; `rate` is how quick. It does get there:
+	// the last bit, too small to see, is a single step (the editor rests when nothing
+	// moves, and ever smaller steps never end).
 	inline float approach(float v, float target, float dt, float rate = 7.0f) {
+		if (std::abs(target - v) < 1e-4f * std::max(1.0f, std::abs(target))) return target;
 		return v + (target - v) * (1.0f - std::exp(-rate * dt));
 	}
 

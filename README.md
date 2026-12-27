@@ -53,7 +53,7 @@ Render mode is where the path tracer works in the open:
 
 | Mode | What it is | Frame pacing |
 | --- | --- | --- |
-| **EDIT** | Arrange the scene: gizmos, inspector, hierarchy, undo/redo | capped to monitor refresh |
+| **EDIT** | Arrange the scene: gizmos, inspector, hierarchy, undo/redo | capped to monitor refresh; 10 FPS when left alone |
 | **PLAY** *(green)* | The scene as a game: Jolt physics, Lua scripts, 3D audio | capped to monitor refresh |
 | **RENDER** *(purple)* | The scene as film: progressive CPU/GPU path tracing | uncapped — every frame is a sample |
 
