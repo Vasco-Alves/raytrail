@@ -1,0 +1,67 @@
+{
+    "title": "Where a ray meets a circle",
+    "summary": "The ray's equation put into the circle's: a quadratic whose answers are where they meet. Then the same for a sphere, in the path tracer.",
+    "scene": "scenes/one_ray_per_pixel.json",
+    "steps": [
+        {
+            "title": "A ray, and a circle",
+            "text": [
+                "Two things from the last lessons. A ray, $$\\mathbf{P}(t) = \\mathbf{O} + t\\,\\mathbf{D}, \\quad t \\geq 0$$ and a circle, every point $\\mathbf{P}$ with $$\\lVert \\mathbf{P} - \\mathbf{C} \\rVert^2 = r^2$$",
+                "Where the ray meets the circle, its point $\\mathbf{P}(t)$ is on both, so it makes the circle's equation true. The question is which $t$ do that.",
+                "Beside this page is a scene: the marked pixel's ray, from the eye to the red sphere, and the Trail View showing it from the side. The same question, in 3D, is how the path tracer finds that point."
+            ],
+            "try": [
+                "Watch the dashed line from $\\mathbf{C}$ as $\\mathbf{P}$ runs along the ray: its length matches $r$ as $\\mathbf{P}$ crosses the circle."
+            ],
+            "figure": { "kind": "ray_circle", "show": [ "point", "circle" ] },
+            "setup": {
+                "camera": { "position": [ 0.4, 2.4, 7.2 ], "target": [ 0.0, 0.8, 0.0 ], "fov": 45 },
+                "inspect": { "at": [ -1.3, 1.0, 0.0 ] },
+                "path_steps": 1,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "A quadratic in t",
+            "text": [
+                "Put $\\mathbf{O} + t\\,\\mathbf{D}$ in place of $\\mathbf{P}$ and multiply it out (a vector dotted with itself is its length squared). What is left is a quadratic in $t$: $$a\\,t^2 + b\\,t + c = 0$$ with $a = \\mathbf{D} \\cdot \\mathbf{D}$, $b = 2\\,\\mathbf{D} \\cdot (\\mathbf{O} - \\mathbf{C})$ and $c = \\lVert \\mathbf{O} - \\mathbf{C} \\rVert^2 - r^2$.",
+                "Its answers come from the formula for any quadratic: $$t = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$ With $\\mathbf{D}$ a unit vector, $a$ is simply 1."
+            ],
+            "figure": { "kind": "ray_circle", "show": [ "circle", "hits" ] }
+        },
+        {
+            "title": "The discriminant decides",
+            "text": [
+                "The *discriminant* $b^2 - 4ac$, under the square root, decides. Below zero there is no answer: the ray misses. At zero there is one: it grazes the circle. Above zero there are two: it goes in at $t_1$ and out at $t_2$. The nearer, $t_1$, is the point the camera sees.",
+                "A negative $t$ is behind the ray's start, where the ray never goes. If $t_1 < 0 \\leq t_2$, the ray starts inside the circle and leaves it at $t_2$."
+            ],
+            "try": [
+                "Drag the ray off the circle and back: the discriminant turns red, then green.",
+                "Drag $\\mathbf{O}$ inside the circle: $t_1$ falls behind it, and only $t_2$ is ahead."
+            ],
+            "figure": { "kind": "ray_circle", "show": [ "circle", "hits" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Grazing is the case in between: one point of contact, and a discriminant of zero. Hold the tip of the direction and take the mouse far out along the ray: the further from $\\mathbf{O}$, the finer the aim."
+            ],
+            "task": "Aim the ray so that it only just grazes the circle.",
+            "figure": { "kind": "ray_circle", "show": [ "circle", "hits" ], "goal": { "graze": true } }
+        },
+        {
+            "title": "And a sphere",
+            "text": [
+                "Nothing changes in 3D. A sphere is the circle's equation with a third coordinate, the vectors have three components, and the same quadratic gives the same $t_1$ and $t_2$.",
+                "`intersect_sphere` in Raytrail's path tracer does just this, for every ray and every sphere. In the Scene View, the marked pixel's ray ends on the red sphere at its $t_1$.",
+                "*Ray Tracing in One Weekend* works this out in its chapter *Adding a Sphere*, with the code that goes with it."
+            ],
+            "figure": { "kind": "ray_sphere", "show": [ "sphere", "hits" ] }
+        }
+    ],
+    "references": [
+        { "title": "Ray Tracing in One Weekend: Adding a Sphere", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" },
+        { "title": "A Minimal Ray-Tracer: Ray-Sphere Intersection", "by": "Scratchapixel", "url": "https://www.scratchapixel.com/lessons/3d-basic-rendering/minimal-ray-tracer-rendering-simple-shapes/ray-sphere-intersection.html" },
+        { "title": "Line–sphere intersection", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Line%E2%80%93sphere_intersection" }
+    ]
+}

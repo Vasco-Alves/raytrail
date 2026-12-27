@@ -1,0 +1,76 @@
+{
+	"title": "Muestreo por importancia",
+	"summary": "Mandar más muestras allí de donde viene más luz: una muestra ponderada según lo probable que era, un número aleatorio convertido en una dirección, y la misma imagen con menos ruido.",
+	"steps": [
+		{
+			"title": "Ponderada según lo probable que era",
+			"text": [
+				"*La ecuación de renderizado* terminó con una estimación de una suma: elegir una dirección al azar, tomar la luz que trae y dividirla entre lo probable que era esa dirección. Aquí está esa estimación en su forma más sencilla. La curva amarilla es una función $f$, un poco de luz por todas partes y un punto brillante; el área bajo ella es la suma que se busca. Una muestra es un punto $x$ elegido al azar con una densidad $p$, aquí uniforme: $p(x) = 1$ de 0 a 1.",
+				"Cada muestra dice $f(x)/p(x)$: lo que encontró, dividido entre lo probable que era que cayera allí. La mayoría caen donde $f$ es tenue y dicen poco; las pocas que caen en el punto brillante dicen mucho. Su media, $$\\frac{1}{N} \\sum_{i=1}^{N} \\frac{f(x_i)}{p(x_i)}$$ llega a la suma, pero oscila a medida que llegan: esa oscilación es el ruido."
+			]
+		},
+		{
+			"title": "Elegidas donde está la luz",
+			"text": [
+				"Ahora elige $x$ con una densidad que tenga la forma de $f$: más muestras donde $f$ es brillante y menos donde es tenue. Cada una sigue diciendo $f(x)/p(x)$, así que una muestra en el punto brillante, donde caen muchas, dice menos, y una en la parte tenue, donde caen pocas, dice más. Todas dicen casi lo mismo, y la media se estabiliza antes.",
+				"Eso es el **muestreo por importancia**: elegir las muestras donde es grande lo que se suma. El deslizador da a la densidad una forma que va de uniforme a la de la propia $f$; la banda es lo que suele alejarse una muestra de la suma, su $\\sigma$. Con $p = f/I$, siendo $I$ la suma, cada muestra diría exactamente $I$. Un trazador no puede hacer eso, porque $I$ es justo lo que busca, pero cualquier densidad más parecida a la forma de $f$ ayuda."
+			],
+			"try": [
+				"Mueve el deslizador de 0 a 1 y fíjate en lo que dicen las muestras, y en su media."
+			]
+		},
+		{
+			"title": "De un número aleatorio a una dirección",
+			"text": [
+				"¿Cómo elige un trazador una dirección con la densidad que quiere? Parte de lo que da un ordenador, un número aleatorio $u$ entre 0 y 1, con todos los valores igual de probables. Los rebotes según el coseno, en el corte de la figura, tienen la densidad $p(\\theta) = \\cos\\theta/2$, para ángulos de hasta 90° a cada lado de la normal. Sumada desde la izquierda, da la **distribución acumulada**, la fracción de rebotes hasta cada ángulo: $$u = \\frac{\\sin\\theta + 1}{2}$$",
+				"Lee la curva al revés: desde $u$, en el eje del lado, ve en horizontal hasta la curva y baja hasta su ángulo, $\\theta = \\arcsin(2u - 1)$. Los valores de $u$ repartidos por igual se convierten en ángulos apiñados alrededor de la normal, tantos en cada tramo como dice el coseno. Es el **muestreo por transformada inversa**, y sirve para cualquier densidad que se pueda sumar."
+			],
+			"try": [
+				"Arrastra $u$ arriba y abajo: cerca del centro, un cambio de $u$ gira poco el rebote; cerca de los extremos, mucho."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"El ángulo del rebote se mide desde la normal: hacia la derecha por encima de 0, hacia la izquierda por debajo."
+			],
+			"task": "Encuentra el $u$ que hace salir el rebote con $\\theta = {k}$°."
+		},
+		{
+			"title": "Adónde va un rebote",
+			"text": [
+				"Cuando un camino rebota en una superficie mate, el trazador elige su nueva dirección al azar. Valdría cualquier dirección por encima de la superficie, pero no todas cuentan igual: la luz que cae de lleno sobre el suelo cuenta entera, y la que llega con un ángulo rasante, casi nada (el coseno, de la lección sobre la luz directa).",
+				"Así que el trazador elige las direcciones según el coseno: más cerca de la normal y menos hacia el horizonte. Los rayos tenues son 128 rebotes desde el punto marcado en el suelo, con una marca en cada uno, todas a la misma distancia del punto, para que se vea adónde van: apiñados arriba, escasos abajo. Raytrail los elige como en *Superficies difusas*, hacia un punto al azar de una esfera de radio 1 centrada en $\\mathbf{P} + \\mathbf{n}$: en 3D, eso da exactamente la densidad del coseno, sin ninguna curva que leer al revés."
+			],
+			"try": [
+				"Arrastra en la Vista de trayectorias para ver las marcas de lado."
+			]
+		},
+		{
+			"title": "Todas las direcciones por igual",
+			"text": [
+				"El muestreo uniforme elige todas las direcciones por encima de la superficie por igual, y las marcas se reparten de manera uniforme, tantas cerca del horizonte como arriba. De media es igual de correcto, porque cada muestra se pondera según lo probable que era su dirección. Pero los rayos rasantes, tantos como los demás, traen poca luz, así que la estimación oscila más de una muestra a otra.",
+				"Elegir las direcciones en proporción a lo que es probable que traigan es el muestreo por importancia: el mismo resultado, con menos ruido para el mismo número de muestras."
+			]
+		},
+		{
+			"title": "Uno junto al otro",
+			"text": [
+				"La vista está dividida, tras 128 muestras: rebotes según el coseno a la izquierda y uniformes a la derecha, en la vista Ruido. Debajo del ruido, es la misma imagen. El lado derecho tiene más ruido donde la luz llega rebotando, en la pared del fondo y en las sombras; la luz directa, que encuentran los rayos de sombra, no depende de adónde vayan los rebotes."
+			],
+			"try": [
+				"Vuelve a la vista Imagen (Ajustes del trazador, Vista) para ver el ruido en sí."
+			]
+		},
+		{
+			"title": "Un lóbulo estrecho",
+			"text": [
+				"Una superficie brillante refleja la mayor parte de su luz cerca de la dirección de espejo, en un lóbulo estrecho. Elegir sus rebotes de manera uniforme desperdiciaría casi todos. El trazador los saca del propio lóbulo (con las normales visibles de GGX), y las marcas sobre la bola dorada se apiñan alrededor de su reflejo.",
+				"Cuanto más rugosa es la superficie, más ancho es el lóbulo; con rugosidad 0, un espejo, se estrecha hasta una sola dirección."
+			],
+			"try": [
+				"Selecciona la bola dorada (Gold Ball) y cambia su Rugosidad en el Inspector: el lóbulo se ensancha y se estrecha."
+			]
+		}
+	]
+}

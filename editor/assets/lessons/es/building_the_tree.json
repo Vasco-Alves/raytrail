@@ -1,0 +1,61 @@
+{
+	"title": "Construir el árbol",
+	"summary": "Por dónde cortar en dos las formas de una caja: la probabilidad de que un rayo cruce cada mitad, lo que cuesta cada corte y cuál es el más barato.",
+	"steps": [
+		{
+			"title": "¿Por dónde cortar?",
+			"text": [
+				"Un árbol se construye de arriba abajo: toma las formas de una caja, córtalas en dos y haz lo mismo con cada mitad. Cualquier corte da la imagen correcta, porque un rayo encuentra las mismas formas en cualquier árbol, pero no con el mismo coste. Un mal corte deja cajas demasiado grandes, o que se solapan, y los rayos entran en ellas para nada.",
+				"Aquí tienes una fila de formas que cortar. Por el centro, o con la mitad de las formas a cada lado, son las dos maneras rápidas. Ninguna mira las cajas que deja."
+			],
+			"try": [
+				"Arrastra el corte por la fila y fíjate en las dos cajas. ¿Por dónde cortarías tú?"
+			]
+		},
+		{
+			"title": "¿Cuántos rayos cruzan una caja?",
+			"text": [
+				"Una caja es buena si entran en ella pocos rayos. ¿Cuántos entrarán? La figura lanza rayos al azar a través de una caja, y cuenta cuántos cruzan también otra más pequeña que hay dentro. Su proporción se acerca al borde de la pequeña dividido entre el de la grande, esté donde esté la pequeña: $$\\frac{w + h}{W + H}$$",
+				"Cuenta el borde, no el área: una caja larga y fina casi no tiene área, y aun así la cruzan muchos rayos. En el espacio pasa lo mismo con la superficie de una caja, el área de sus seis caras: si $S$ es la de la grande y $S_1$ la de la pequeña, un rayo que cruza la grande cruza también la pequeña con una probabilidad de $S_1/S$."
+			],
+			"try": [
+				"Haz la caja pequeña larga y fina, y luego cuadrada, con la misma $w + h$: la proporción se queda donde estaba."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"La caja grande mide 6 de ancho y 4 de alto. Las esquinas de la pequeña se mueven de media en media unidad."
+			],
+			"task": "Elige el tamaño de la caja pequeña para que la cruce una proporción de {k} de los rayos que cruzan la grande."
+		},
+		{
+			"title": "Lo que cuesta un corte",
+			"text": [
+				"Ahora un corte puede tener precio. Un rayo que cruza la caja entera prueba las formas de la izquierda solo si cruza la caja izquierda, y las de la derecha solo si cruza la derecha. De media, son $$\\frac{S_L}{S}\\,n_L + \\frac{S_R}{S}\\,n_R$$ pruebas: las formas de cada lado, $n_L$ y $n_R$, por la probabilidad de que el rayo las necesite.",
+				"Esta es la **heurística del área de superficie**, SAH por sus siglas en inglés. Es una heurística, una buena suposición, porque las mitades se volverán a cortar, y porque los rayos de una escena no van del todo al azar. El corte más barato es el que deja cajas pequeñas alrededor de muchas formas, y el espacio vacío fuera de las dos."
+			],
+			"try": [
+				"Arrastra el corte hasta el punto más bajo, y luego hasta donde deja la mitad de las formas a cada lado. ¿Cuánto más cuesta ese?"
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Otra fila. La suma se escribe mientras arrastras, y su resultado aparece cuando sueltas. Antes de probar todos los cortes, busca el que deja las cajas más pequeñas alrededor de más formas."
+			],
+			"task": "Encuentra el corte más barato."
+		},
+		{
+			"title": "Cuándo parar",
+			"text": [
+				"Para cada caja, Raytrail calcula lo que cuestan todos los cortes a lo largo de cada uno de los tres ejes, y hace el más barato. Se para, y deja una hoja, cuando una caja tiene cuatro formas o menos, o cuando ningún corte es más barato que probarlas todas.",
+				"El primer corte de esta escena no pasa entre las bolas y los cubos. Deja el suelo solo a un lado y las cien formas al otro: el suelo es tan grande que casi todos los rayos cruzan su caja, y una caja que lo compartiera sería igual de grande. El recorrido del rayo marcado empieza ahí, en la vista y en la Vista de trayectorias.",
+				"Merece la pena. En esta escena, un rayo de cámara necesita unas 6 pruebas con este árbol; con uno que dejara la mitad de las formas a cada lado, necesitaría 13."
+			],
+			"try": [
+				"Pausa el recorrido en su primera caja (Inspector de caminos, Recorrido del BVH) y mira las dos cajas que tiene dentro."
+			]
+		}
+	]
+}

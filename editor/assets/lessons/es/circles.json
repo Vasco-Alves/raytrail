@@ -1,0 +1,41 @@
+{
+	"title": "Circunferencias",
+	"summary": "Todos los puntos a una misma distancia de un centro: la ecuación de la circunferencia, y cómo distinguir dentro de fuera.",
+	"steps": [
+		{
+			"title": "A una distancia de un centro",
+			"text": [
+				"Una **circunferencia** es el conjunto de los puntos que están a la misma distancia, su **radio** $r$, de un punto, su **centro** $\\mathbf{C}$. Un punto $\\mathbf{Q}$ está en ella exactamente cuando $$\\lVert \\mathbf{Q} - \\mathbf{C} \\rVert = r$$",
+				"Si está a menos de $r$ del centro, está dentro; si está más lejos, fuera."
+			],
+			"try": [
+				"Arrastra $\\mathbf{Q}$ hacia dentro y hacia fuera de la circunferencia.",
+				"Arrastra el punto que está sobre la circunferencia para cambiar su radio, y $\\mathbf{C}$ para moverla entera."
+			]
+		},
+		{
+			"title": "La ecuación de la circunferencia",
+			"text": [
+				"Eleva al cuadrado los dos lados, para quitarte la raíz cuadrada de la longitud, y escríbelo en coordenadas: $$(x - c_x)^2 + (y - c_y)^2 = r^2$$ Todo punto $(x, y)$ que la cumple está en la circunferencia, y ningún otro punto la cumple.",
+				"Al cuadrado, la prueba cuesta menos y dice lo mismo: compara $\\lVert \\mathbf{Q} - \\mathbf{C} \\rVert^2$ con $r^2$. Menos: dentro. Más: fuera."
+			],
+			"try": [
+				"Aleja $\\mathbf{C}$ del origen y mira cómo cambia la ecuación con él."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Los puntos saltan de medio en medio. Con el radio en $2.5$, $r^2 = 6.25$: busca un paso en horizontal y otro en vertical cuyos cuadrados sumen eso."
+			],
+			"task": "Pon $\\mathbf{Q}$ exactamente sobre la circunferencia, en cualquier sitio menos donde está el punto del propio radio."
+		},
+		{
+			"title": "En 3D, una esfera",
+			"text": [
+				"La misma ecuación con una tercera coordenada es una **esfera**: $$(x - c_x)^2 + (y - c_y)^2 + (z - c_z)^2 = r^2$$ la forma más sencilla que dibuja un trazador de rayos, y la primera que dibujan todos.",
+				"La siguiente lección junta un rayo y una circunferencia: ¿dónde la cruza el rayo?"
+			]
+		}
+	]
+}

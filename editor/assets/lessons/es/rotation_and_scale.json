@@ -1,0 +1,51 @@
+{
+	"title": "Rotación y escala",
+	"summary": "Girar y estirar con matrices, y una cosa tras otra: el orden importa.",
+	"steps": [
+		{
+			"title": "Girar",
+			"text": [
+				"Girar el plano un ángulo $\\theta$ alrededor del origen lleva $\\mathbf{i}$ a $(\\cos\\theta, \\sin\\theta)$, un punto de la circunferencia unidad, y $\\mathbf{j}$, un cuarto de vuelta más allá, a $(-\\sin\\theta, \\cos\\theta)$. Esas son las columnas de la **matriz de rotación**: $$R = \\begin{bmatrix} \\cos\\theta & -\\sin\\theta \\\\ \\sin\\theta & \\cos\\theta \\end{bmatrix}$$",
+				"Un ángulo positivo gira en sentido antihorario. Las longitudes y los ángulos se quedan como estaban: una rotación solo gira."
+			],
+			"try": [
+				"Mueve $\\theta$ y fíjate en la matriz: dos de sus números son siempre iguales, y los otros dos, opuestos."
+			]
+		},
+		{
+			"title": "Estirar",
+			"text": [
+				"Una **escala** estira cada eje en su propia medida: $$S = \\begin{bmatrix} s_x & 0 \\\\ 0 & s_y \\end{bmatrix}$$ $s_x = 2$ hace todo el doble de ancho; uno negativo refleja el plano en un eje."
+			],
+			"try": [
+				"Haz $s_x$ negativo: la F mira hacia el otro lado.",
+				"Haz $s_x$ y $s_y$ iguales: la F conserva su forma y solo cambia de tamaño."
+			]
+		},
+		{
+			"title": "Una detrás de otra",
+			"text": [
+				"Aplicar una matriz después de otra es aplicar su **producto**, que también es una matriz. Escalar primero y girar después es $R\\,S$, leído de derecha a izquierda, que es como se calcula $R\\,S\\,\\mathbf{p}$: primero $S$, sobre $\\mathbf{p}$.",
+				"El orden importa. Escalar primero estira la F a lo largo de sus propios ejes, y luego la gira; girar primero y escalar después la estira a lo largo de los ejes del plano, y la inclina. La F discontinua es el otro orden, $S\\,R\\,\\mathbf{p}$."
+			],
+			"try": [
+				"Pon un giro y una escala desigual, y compara las dos F.",
+				"Haz $s_x$ y $s_y$ iguales: entonces el orden da igual."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Primero se estira y luego se gira: saca el ángulo por el palo de la F, y luego los estiramientos, por sus brazos. Una reflexión y media vuelta pueden parecerse: lo que cuenta es cómo queda colocada."
+			],
+			"task": "Encaja la F en su fantasma discontinuo."
+		},
+		{
+			"title": "Girar en 3D",
+			"text": [
+				"En el espacio, un objeto gira alrededor de un eje. Cada giro, alrededor de x, de y o de z, tiene una matriz como $R$ que deja el eje de giro tal como está; mire hacia donde mire un objeto, se llega ahí con tres de ellos, uno detrás de otro.",
+				"Eso es lo que guarda la Rotación del Inspector de Raytrail: tres ángulos, en grados, alrededor de x, y y z, combinados en un orden fijo. Como en el plano, otro orden dejaría el objeto mirando hacia otro lado."
+			]
+		}
+	]
+}

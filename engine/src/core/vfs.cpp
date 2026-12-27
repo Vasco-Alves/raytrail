@@ -1,9 +1,9 @@
-#include "mini-engine-raylib/core/vfs.hpp"
+#include "raytrail/core/vfs.hpp"
 
 #include <unordered_map>
 #include <filesystem>
 
-namespace me::vfs {
+namespace raytrail::vfs {
 
 	namespace {
 		// TODO: once vfspp gets integrated, replace this map with vfspp::VirtualFileSystem
@@ -33,4 +33,4 @@ namespace me::vfs {
 		return virtual_path;
 	}
 
-} // namespace me::vfs
+} // namespace raytrail::vfs

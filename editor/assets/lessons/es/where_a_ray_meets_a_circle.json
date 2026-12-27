@@ -1,0 +1,50 @@
+{
+	"title": "Donde un rayo se encuentra con una circunferencia",
+	"summary": "La ecuación del rayo, metida en la de la circunferencia: una ecuación de segundo grado cuyas soluciones dicen dónde se encuentran. Después, lo mismo con una esfera, en el path tracer.",
+	"steps": [
+		{
+			"title": "Un rayo y una circunferencia",
+			"text": [
+				"Dos cosas de las lecciones anteriores. Un rayo, $$\\mathbf{P}(t) = \\mathbf{O} + t\\,\\mathbf{D}, \\quad t \\geq 0$$ y una circunferencia, todos los puntos $\\mathbf{P}$ que cumplen $$\\lVert \\mathbf{P} - \\mathbf{C} \\rVert^2 = r^2$$",
+				"Donde el rayo se encuentra con la circunferencia, su punto $\\mathbf{P}(t)$ está en los dos, así que cumple la ecuación de la circunferencia. La pregunta es para qué $t$ ocurre eso.",
+				"Junto a esta página hay una escena: el rayo del píxel marcado, del ojo a la esfera roja, y la Vista de trayectorias, que lo muestra de lado. La misma pregunta, en 3D, es cómo encuentra el path tracer ese punto."
+			],
+			"try": [
+				"Fíjate en la línea discontinua que sale de $\\mathbf{C}$ mientras $\\mathbf{P}$ recorre el rayo: su longitud coincide con $r$ cuando $\\mathbf{P}$ cruza la circunferencia."
+			]
+		},
+		{
+			"title": "Una ecuación de segundo grado en t",
+			"text": [
+				"Pon $\\mathbf{O} + t\\,\\mathbf{D}$ en lugar de $\\mathbf{P}$ y desarrolla (el producto escalar de un vector consigo mismo es su longitud al cuadrado). Lo que queda es una ecuación de segundo grado en $t$: $$a\\,t^2 + b\\,t + c = 0$$ con $a = \\mathbf{D} \\cdot \\mathbf{D}$, $b = 2\\,\\mathbf{D} \\cdot (\\mathbf{O} - \\mathbf{C})$ y $c = \\lVert \\mathbf{O} - \\mathbf{C} \\rVert^2 - r^2$.",
+				"Sus soluciones salen de la fórmula que vale para cualquier ecuación de segundo grado: $$t = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$ Si $\\mathbf{D}$ es un vector unitario, $a$ es simplemente 1."
+			]
+		},
+		{
+			"title": "El discriminante decide",
+			"text": [
+				"El *discriminante* $b^2 - 4ac$, bajo la raíz cuadrada, es el que decide. Por debajo de cero no hay solución: el rayo no la toca. En cero hay una: roza la circunferencia. Por encima de cero hay dos: entra en $t_1$ y sale en $t_2$. La más cercana, $t_1$, es el punto que ve la cámara.",
+				"Un $t$ negativo queda detrás de donde empieza el rayo, por donde el rayo nunca pasa. Si $t_1 < 0 \\leq t_2$, el rayo empieza dentro de la circunferencia y sale de ella en $t_2$."
+			],
+			"try": [
+				"Arrastra el rayo fuera de la circunferencia y luego devuélvelo: el discriminante se pone rojo y después verde.",
+				"Arrastra $\\mathbf{O}$ dentro de la circunferencia: $t_1$ queda por detrás y solo $t_2$ por delante."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Rozar es el caso intermedio: un solo punto de contacto y un discriminante igual a cero. Agarra la punta de la dirección y aleja el ratón a lo largo del rayo: cuanto más lejos de $\\mathbf{O}$, más afinas la puntería."
+			],
+			"task": "Apunta el rayo para que apenas roce la circunferencia."
+		},
+		{
+			"title": "Y una esfera",
+			"text": [
+				"En 3D no cambia nada. Una esfera es la ecuación de la circunferencia con una tercera coordenada, los vectores tienen tres componentes y la misma ecuación de segundo grado da los mismos $t_1$ y $t_2$.",
+				"`intersect_sphere`, en el path tracer de Raytrail, hace justo esto, para cada rayo y cada esfera. En la Vista de escena, el rayo del píxel marcado acaba sobre la esfera roja, en su $t_1$.",
+				"*Ray Tracing in One Weekend* lo resuelve en su capítulo *Adding a Sphere*, con el código que lo acompaña."
+			]
+		}
+	]
+}

@@ -1,0 +1,54 @@
+{
+	"title": "Rayos y cajas",
+	"summary": "Por qué un rayo prueba una caja antes que la forma que hay dentro, y cómo: los tiempos que pasa entre cada pareja de lados de la caja, la última entrada y la primera salida.",
+	"steps": [
+		{
+			"title": "Una caja alrededor de cada forma",
+			"text": [
+				"Averiguar dónde choca un rayo con una forma puede dar mucho trabajo: un modelo son miles de triángulos, y hay que probar el rayo contra todos. Sin embargo, la mayoría de los rayos no pasan ni cerca. Por eso un trazador de rayos mete la forma en una caja, la más pequeña que la contiene con los lados a lo largo de los ejes, y prueba primero la caja. Un rayo que no toca la caja no puede chocar con nada de lo que hay dentro: una prueba en vez de miles.",
+				"La forma de la figura tiene 14 triángulos. A un rayo que cruza su caja todavía hay que probarlo contra todos, y puede que se cuele sin tocarlos: la caja es más grande que lo que contiene, así que lo único que dice es **no** o **quizá**."
+			],
+			"try": [
+				"Arrastra $\\mathbf{O}$, o el rayo por cualquiera de sus puntos, hasta que corte una esquina de la caja sin tocar la forma."
+			]
+		},
+		{
+			"title": "Entrar y salir entre dos lados",
+			"text": [
+				"Para probar una caja, toma sus lados de dos en dos. El izquierdo y el derecho, alargados sin fin, dejan entre ellos una franja, que en inglés se llama **slab**. El rayo entra en ella en una $t$ y sale en otra.",
+				"Encontrar las dos es fácil, porque solo cuenta la $x$. En $t$, el rayo está en $\\mathbf{O} + t\\,\\mathbf{D}$, así que su $x$ es $O_x + t\\,D_x$, y llega a un lado que está en $x = a$ cuando $$t = \\frac{a - O_x}{D_x}$$ La figura lo calcula para los dos lados, y la barra roja de abajo es el tramo de $t$ que el rayo pasa entre ellos."
+			],
+			"try": [
+				"Lleva $\\mathbf{O}$ a la derecha de la caja y gira el rayo hacia la izquierda: ahora llega primero al lado derecho. La $t$ más pequeña es siempre la entrada."
+			]
+		},
+		{
+			"title": "En las dos a la vez",
+			"text": [
+				"El lado de abajo y el de arriba forman otra franja, con sus propios dos tiempos, en verde. La caja está donde se cruzan las dos franjas, así que el rayo está en la caja mientras está en **las dos a la vez**. Entra cuando ha entrado en ambas, en la **última** entrada: $t_{in}$, la mayor de las dos. Sale en cuanto sale de cualquiera de ellas, en la **primera** salida: $t_{out}$, la menor.",
+				"Si $t_{in} \\leq t_{out}$, el rayo atraviesa la caja. Si no, salió de una franja antes de entrar en la otra, y no la toca. Y si $t_{out} < 0$, la caja queda detrás del punto donde empieza el rayo."
+			],
+			"try": [
+				"Gira despacio el rayo hasta que se salga por una esquina de la caja: el tramo común a las dos franjas se encoge hasta desaparecer justo cuando el rayo la deja."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"$\\mathbf{D}$ mide una unidad, así que $t$ cuenta unidades a lo largo del rayo, y $t_{out} - t_{in}$ es cuánto rayo hay dentro de la caja."
+			],
+			"task": "Gira el rayo, por el punto de su extremo, hasta que $t_{out} - t_{in} = {k}$."
+		},
+		{
+			"title": "En el espacio",
+			"text": [
+				"Una caja en el espacio tiene tres parejas de lados, y por tanto tres franjas, una por cada eje. Nada más cambia: el rayo está en la caja desde la última entrada hasta la primera salida, ahora de tres.",
+				"Esa es toda la prueba, que en inglés se llama **slab method**: seis restas, seis divisiones y unas pocas comparaciones, haya lo que haya en la caja. Raytrail se ahorra además casi todas las divisiones. Calcula $1/D_x$, $1/D_y$ y $1/D_z$ una sola vez para cada rayo, y multiplica por ellos en cada caja, porque multiplicar es mucho más rápido que dividir.",
+				"Un rayo que va a lo largo de un eje no llega nunca a los lados de los otros dos: ahí su $D$ es 0, y no se puede dividir entre 0. Raytrail pone en su lugar un número diminuto, $10^{-8}$. Los tiempos salen enormes, y las comparaciones siguen diciendo lo correcto."
+			],
+			"try": [
+				"Fíjate en las barras mientras se mueve el rayo: solo atraviesa la caja cuando las tres comparten un tramo."
+			]
+		}
+	]
+}

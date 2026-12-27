@@ -1,0 +1,62 @@
+{
+	"title": "Árboles dentro de árboles",
+	"summary": "Diez dragones de cien mil triángulos, y solo uno en memoria: un árbol para el modelo, otro para la escena, y un rayo que baja del uno al otro.",
+	"steps": [
+		{
+			"title": "Un millón de triángulos",
+			"text": [
+				"Una bola o un cubo es una sola prueba. Un modelo detallado, no: está hecho de triángulos, y cada uno de estos dragones tiene cien mil. La solución es la misma que para una escena. Sus triángulos van en cajas, y las cajas, en otras cajas: el modelo tiene su propio BVH, y un rayo encuentra el triángulo en el que cae, entre cien mil, después de unas treinta pruebas.",
+				"Pero aquí hay diez dragones, un millón de triángulos. ¿Hay que guardarlos todos, y repartirlos todos en cajas? Fíjate bien: son un solo dragón, diez veces. Solo cambian su sitio, su giro, su tamaño y su color."
+			],
+			"try": [
+				"Mantén pulsado el botón derecho del ratón sobre la vista, vuela alrededor de los dragones con W, A, S y D y compáralos: las escamas del lomo son exactamente las mismas."
+			]
+		},
+		{
+			"title": "Un árbol, muchas copias",
+			"text": [
+				"Por eso Raytrail guarda el dragón una sola vez, con su árbol, y diez **copias** que no tienen ningún triángulo: solo una matriz $M$, que dice dónde está la copia, y un material. En la figura, el modelo es un pez de 13 triángulos. A la izquierda está el mundo, con tres copias; a la derecha, el espacio propio del modelo, con el único pez que hay, derecho y dentro de sus cajas.",
+				"Esas cajas solo le encajan al pez ahí. Así que la copia se queda como está, y lo que se mueve es el rayo. La inversa de la matriz de la copia lo lleva al espacio del modelo, como llevaba los puntos en *Coordenadas locales y del mundo*: $$\\mathbf{O}_{\\text{local}} = M^{-1}\\,\\mathbf{O}, \\quad \\mathbf{D}_{\\text{local}} = M^{-1}\\,\\mathbf{D}$$ Allí baja por el único árbol, y la $t$ de lo que encuentra es la misma que en el mundo. Por eso se pueden comparar los impactos en copias distintas y quedarse con el más cercano."
+			],
+			"try": [
+				"Arrastra el rayo para que cruce dos copias: a la derecha se convierte en dos rayos, cada uno tal como lo ve una copia."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Deshaz $M = T\\,R\\,S$ de fuera adentro: quita el desplazamiento, deshaz el giro y divide entre la escala. $\\mathbf{O}$ es un punto, y pasa por las tres cosas. $\\mathbf{D}$ es una dirección, y moverla no la cambia (*Traslación*): solo se deshace su giro y se divide entre la escala.",
+				"Para comprobar tu rayo, fíjate en el triángulo iluminado de la izquierda: a la derecha tiene que dar en ese mismo."
+			],
+			"task": "Pon el rayo donde lo ve el modelo: arrastra $\\mathbf{O}_{\\text{local}}$ a su sitio, y luego la punta de $\\mathbf{D}_{\\text{local}}$."
+		},
+		{
+			"title": "Dentro de un dragón",
+			"text": [
+				"La escena tiene su propio árbol, el de las últimas lecciones, y en él cada copia es una sola forma, con su caja. Así que un rayo baja por dos árboles. El de la escena lo lleva hasta los pocos dragones que le quedan cerca; después, en el espacio del modelo, el del dragón lo lleva hasta unos pocos triángulos. Las tarjetas gráficas que trazan rayos también funcionan así: al de la escena lo llaman estructura de aceleración de **nivel superior** (*top-level*), y al de cada modelo, de **nivel inferior** (*bottom-level*).",
+				"El rayo marcado cae en el dragón grande. Sigue su recorrido en el Inspector de caminos: primero las cajas de la escena y después, en violeta, las del propio dragón, giradas como él. Unas veinte cajas y un par de triángulos más tarde, tiene su impacto. Sin ningún árbol, habría tenido que probar un millón de triángulos."
+			],
+			"try": [
+				"Pausa el recorrido donde entra en el dragón, y sigue desde ahí paso a paso con las flechas."
+			]
+		},
+		{
+			"title": "Lo que cuesta",
+			"text": [
+				"En la vista Coste del BVH, a los dragones los dibujan sus propias cajas. La red fina que los cubre marca dónde acaba una caja y empieza la siguiente: ahí un rayo tiene que mirar en las dos. Las líneas más brillantes son los contornos y los pliegues: un rayo que roza un dragón entra en una caja tras otra antes de encontrar un triángulo, o no encuentra ninguno. Uno que cae en un dragón necesita unas 37 pruebas de media.",
+				"Los dos árboles también ahorran trabajo antes de los rayos. Construir el del dragón es lo que más tarda, pero se construye una sola vez, al cargar el modelo. El de la escena se construye de nuevo cada vez que algo se mueve, y eso no es nada: once formas. Así, un dragón puede pasearse por la escena sin que haya que volver a ordenar ni un triángulo.",
+				"Y ahorran memoria. En la tarjeta gráfica, los triángulos del dragón y su árbol ocupan casi nueve megabytes, una sola vez. Cada copia añade doscientos bytes."
+			],
+			"try": [
+				"Pasa el ratón por el contorno de un dragón y luego por su panza, y compara las cuentas."
+			]
+		},
+		{
+			"title": "El camino entero",
+			"text": [
+				"De vuelta a la imagen, y al camino entero de un píxel, reproducido desde el principio. La cámara envía un rayo por el píxel (*Un rayo por píxel*), y dos árboles encuentran en qué cae. Allí, los rayos de sombra preguntan a las luces qué llega a ese punto (*Sombras y luz directa*), y un rayo de rebote, dirigido hacia donde más importa la luz (*Muestreo por importancia*), sigue hasta la siguiente superficie (*Luz que rebota*), hasta que el camino sale de la escena o la ruleta lo para (*Ruleta rusa*). La media de muchos caminos así es el color del píxel (*Ruido*).",
+				"Eso es un path tracer de principio a fin, y has visto funcionar todas sus piezas. El de Raytrail está en `raytracer.comp`, que se ejecuta en la tarjeta gráfica, y sus árboles, en `bvh.hpp`: ya queda poco en ellos que no conozcas."
+			]
+		}
+	]
+}

@@ -1,0 +1,54 @@
+{
+	"title": "Puntos y coordenadas",
+	"summary": "Dónde están las cosas: un punto del plano como dos números, cuánto se aparta del origen en horizontal y cuánto hacia arriba.",
+	"steps": [
+		{
+			"title": "El plano",
+			"text": [
+				"La geometría empieza por los lugares. Imagina una hoja plana que se extiende sin fin en todas las direcciones: el **plano**. Un **punto** es un lugar en él, sin ningún tamaño.",
+				"Para decir *dónde* está un punto, fijamos un punto desde el que medir, el **origen**, y dos rectas que se cruzan en él en ángulo recto: el **eje x**, en horizontal, y el **eje y**, hacia arriba. Cada eje lleva marcada una escala, de unidad en unidad, y el origen es el $0$ de los dos."
+			],
+			"try": [
+				"Arrastra **P** por el plano. Se ajusta a la cuadrícula, de unidad en unidad."
+			]
+		},
+		{
+			"title": "Coordenadas",
+			"text": [
+				"Cada punto es un par de números, sus **coordenadas**: cuánto se aparta del origen en horizontal, $x$, y cuánto hacia arriba, $y$. Se escriben en ese orden, entre paréntesis: $\\mathbf{P} = (x, y)$.",
+				"Traza una línea desde **P** en vertical hasta el eje x y cae en $x$; en horizontal hasta el eje y, y cae en $y$. Son los pies de P en los ejes.",
+				"Dos números dan un punto, y un punto da dos números: no hace falta nada más para decir dónde está."
+			],
+			"try": [
+				"Pon **P** sobre el eje x: ¿cuánto vale ahí su $y$?",
+				"¿Dónde tiene que estar **P** para que sus dos números sean $0$?"
+			]
+		},
+		{
+			"title": "A la izquierda y abajo",
+			"text": [
+				"A la izquierda del origen, la $x$ es negativa, y por debajo, la $y$. El signo marca el sentido: $-3$ son tres unidades en sentido contrario.",
+				"Los ejes cortan el plano en cuatro **cuadrantes**, cada uno con sus signos: (+, +) arriba a la derecha, y luego (−, +), (−, −) y (+, −), dando la vuelta en sentido antihorario."
+			],
+			"try": [
+				"Lleva **P** por los cuatro cuadrantes y mira cómo cambian los signos.",
+				"Pon **P** sobre un eje: ¿en qué cuadrante está entonces?"
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Lee los números de un punto primero en horizontal y después hacia arriba. Para encontrar un punto a partir de sus números, avanza por el eje x hasta $x$ y luego sube o baja hasta $y$. Pulsa «Otro» para tener otro punto, tantas veces como quieras."
+			],
+			"task": "Pon **P** en $({x}, {y})$."
+		},
+		{
+			"title": "Los píxeles también son puntos",
+			"text": [
+				"Una imagen también es una cuadrícula de puntos: sus píxeles, cada uno en una columna y una fila. Un path tracer calcula el color de cada píxel a partir de dónde está.",
+				"Hay una diferencia en la que cae todo el mundo. En una pantalla, las filas se cuentan *hacia abajo*, empezando por arriba, así que la $y$ de un píxel crece hacia abajo. El plano de estas figuras tiene la $y$ hacia arriba, como en matemáticas; las imágenes la tienen hacia abajo. No las confundas y nada acabará boca abajo.",
+				"En 3D, un tercer eje, $z$, sale del plano, y un punto necesita tres números, $(x, y, z)$. El Inspector de Raytrail los muestra para cada objeto de una escena, en el apartado Transformación."
+			]
+		}
+	]
+}

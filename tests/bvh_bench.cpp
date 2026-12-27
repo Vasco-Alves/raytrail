@@ -15,9 +15,9 @@
 #include <raylib.h>
 #include <raymath.h>
 
-#include <mini-engine-raylib/render/bvh.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-ecs/registry.hpp>
+#include <raytrail/render/bvh.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/ecs/ecs.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-using namespace me::raytracing;
+using namespace raytrail::raytracing;
 using Clock = std::chrono::steady_clock;
 
 namespace {
@@ -252,8 +252,8 @@ namespace {
 	// ------------------------------------------------------------------
 
 	Result bench_tlas(size_t count, std::mt19937& rng) {
-		using namespace me::components;
-		me::Registry reg;
+		using namespace raytrail::components;
+		raytrail::Registry reg;
 
 		// Constant density: ~27 cubic units per object, random position and orientation.
 		float side = 3.0f * std::cbrt(static_cast<float>(count));
@@ -297,7 +297,7 @@ namespace {
 
 		RaySet rays = make_rays({ 0.0f, 0.0f, 0.0f }, 0.5f * side, 1.5f * side, 128);
 		auto trace = [&](const BVH& tree, size_t i) {
-			return tree.traverse(rays.origins[i], rays.dirs[i], rays.invs[i], FLT_MAX, reg);
+			return tree.traverse(rays.origins[i], rays.dirs[i], rays.invs[i], FLT_MAX);
 		};
 
 		std::vector<size_t> all(rays.size());
@@ -341,7 +341,7 @@ namespace {
 } // namespace
 
 int main(int argc, char** argv) {
-	std::string model_path = argc > 1 ? argv[1] : ME_DEMO_MODEL;
+	std::string model_path = argc > 1 ? argv[1] : RAYTRAIL_DEMO_MODEL;
 
 #ifdef NDEBUG
 	std::printf("bvh_bench: Release build, single thread, 128x128 primary rays per scene\n");

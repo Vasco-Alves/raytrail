@@ -1,15 +1,15 @@
 #pragma once
 
 #pragma once
-#include "mini-engine-raylib/assets/assets.hpp"
+#include "raytrail/assets/assets.hpp"
 #include <raylib.h>
 
 // Forward Declaration
-namespace me::raytracing {
+namespace raytrail::raytracing {
 	class TriangleBVH;
 }
 
-namespace me::assets {
+namespace raytrail::assets {
 
 	// --- Internal Texture Access ---
 	const ::Texture2D* internal_get_texture(TextureId id);
@@ -18,6 +18,6 @@ namespace me::assets {
 	// --- Internal Model Access ---
 	const ::Model* internal_get_model(ModelId id);
 	const char* internal_get_model_path(ModelId id);
-	const me::raytracing::TriangleBVH* internal_get_model_bvh(ModelId id);
+	const raytrail::raytracing::TriangleBVH* internal_get_model_bvh(ModelId id);
 
-} // namespace me::assets
+} // namespace raytrail::assets

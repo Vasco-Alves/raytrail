@@ -1,0 +1,102 @@
+{
+    "title": "Noise",
+    "summary": "Each pixel is an average of random paths: why the image starts out grainy, how fast the grain clears, and why samples spread evenly clear it sooner.",
+    "scene": "scenes/room.json",
+    "steps": [
+        {
+            "title": "One path per pixel",
+            "text": [
+                "With one sample, each pixel's colour comes from a single path, and a path is a matter of chance: where it crosses the pixel, which way each bounce goes, which spot of the light each shadow ray aims at. One path finds the light and its neighbour misses it, so the image is grainy.",
+                "Each path is a guess at the pixel's true colour: right on average, wrong one by one. The true colour is the average over every path the pixel could take, far more than could ever be traced."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.0, 2.0, 7.6 ], "target": [ 0.0, 1.95, 0.0 ], "fov": 42 },
+                "sky": 0,
+                "ambient": 0,
+                "samples": 1
+            }
+        },
+        {
+            "title": "Guessing by chance",
+            "text": [
+                "A simpler guess works the same way. A circle of radius 1 sits in a square of side 2, and covers $\\pi$ of its 4 units of area: a share of $\\pi/4$. Throw points at random all over the square and count those that land in the circle. Their share is a guess at $\\pi/4$, so four times it is a guess at $\\pi$.",
+                "With a few points the guess is rough, and each new one moves it; with thousands it is close. Working out an answer from random samples like this is the **Monte Carlo method**, named after the casino. A pixel is guessed the same way: its paths are the points, and the average of what they bring back is its colour."
+            ],
+            "try": [
+                "Watch the guess as the points come in. After 4096 the figure throws them again, and the guess goes another way."
+            ],
+            "figure": { "kind": "monte_carlo" }
+        },
+        {
+            "title": "The average of many",
+            "text": [
+                "How fast does the guess get better? The graph follows it as the points come in, four times as many at each mark. One point alone says 4 or 0, off from $\\pi$ by about $\\sigma = 1.64$, its **standard deviation**: how far one guess typically is from the answer. The average of $N$ points is typically off by $$\\frac{\\sigma}{\\sqrt{N}}$$ as the band round $\\pi$ shows. Four times the points, half the error.",
+                "Beside the figure the image is at 16 samples now, each pixel the mean of 16 paths, its grain a quarter of what it was. The same law is why an image clears fast at first and slowly after: going from 100 samples to 400 takes three times as long as the first 100 did, for half the noise again."
+            ],
+            "try": [
+                "Raise Preview Samples (Raytracer Settings, Sampling) to 64, then to 256, and compare the grain."
+            ],
+            "figure": { "kind": "monte_carlo", "show": [ "error" ] },
+            "setup": {
+                "samples": 16
+            }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "With 64 points the guess is typically off by $1.64/\\sqrt{64} \\approx 0.21$. The slider sets the number of points by its logarithm, $\\log_2 N$: each step along it doubles them."
+            ],
+            "task": "Set the number of points so that the guess is typically {k} times closer to $\\pi$ than with 64.",
+            "figure": { "kind": "monte_carlo", "show": [ "error" ], "goal": { "shrink": "random" } }
+        },
+        {
+            "title": "Where the noise is",
+            "text": [
+                "The Noise view shows how uncertain each pixel still is: the spread of its samples over the square root of how many there are, against its brightness. Bright means still uncertain.",
+                "The noise isn't the same everywhere. Where the panel lights a surface directly, the paths agree and the pixel settles fast. Where the light only arrives by bouncing, in the corners and the shadows, a few paths find a lot and most find little, and the pixel takes much longer."
+            ],
+            "try": [
+                "Hover over the image: the tooltip gives a pixel's error after the samples so far, and after four times as many."
+            ],
+            "setup": {
+                "view": "noise",
+                "noise_scale": 40,
+                "samples": 256
+            }
+        },
+        {
+            "title": "One point, many paths",
+            "text": [
+                "The Path Inspector shows a point on the floor and 128 of its samples, each leaving in a direction of its own: the faint rays. What each brings back differs. Those that bounce toward the bright floor and walls bring a little; the rare ones that find the panel's light from a bounce bring a lot.",
+                "Under Samples, the Path Inspector gives their mean, give or take its standard error, and a graph of the mean as the samples come in: it swings at first, each new path moving it, then settles inside a band that narrows as one over the square root of the samples."
+            ],
+            "try": [
+                "Hover over the graph: it reads out the mean after each number of samples."
+            ],
+            "setup": {
+                "view": "image",
+                "inspect": { "point": [ -1.45, 0.0, 0.9 ] },
+                "path_samples": 128,
+                "path_steps": 3,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "Samples spread evenly",
+            "text": [
+                "Random points clump in places and leave gaps in others, and part of the error comes from that. Put one point at random in each cell of a grid instead, a **stratified** pattern, and they cover the square evenly. The green dots are guesses made so, a few for each number of points from 16 on: they close in on $\\pi$ faster than the band narrows.",
+                "Raytrail spreads the spots where a pixel's samples cross it evenly too, with Halton's points (from *Antialiasing*), and its edges settle sooner for it. The ways its paths bounce are drawn at random, with fresh random numbers at every bounce."
+            ],
+            "figure": { "kind": "monte_carlo", "show": [ "error", "stratified" ] },
+            "setup": {
+                "inspect": false,
+                "trail_view": false
+            }
+        }
+    ],
+    "references": [
+        { "title": "Monte Carlo method", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Monte_Carlo_method" },
+        { "title": "Ray Tracing: The Rest of Your Life: estimating pi, and stratified samples", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingTheRestOfYourLife.html" },
+        { "title": "Physically Based Rendering: Stratified Sampling", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Monte_Carlo_Integration/Improving_Efficiency#StratifiedSampling" }
+    ]
+}

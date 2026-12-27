@@ -1,0 +1,70 @@
+{
+    "title": "Vectors",
+    "summary": "A move from one point to another: how far across and how far up, wherever it starts.",
+    "steps": [
+        {
+            "title": "From one point to another",
+            "text": [
+                "A **vector** is a move: so far across and so far up. The move that takes point **A** to point **B** is the vector from A to B, drawn as an arrow from one to the other.",
+                "Its numbers are how much each coordinate changes on the way, B's coordinates less A's: $$\\mathbf{v} = \\mathbf{B} - \\mathbf{A} = (b_x - a_x,\\; b_y - a_y)$$",
+                "Vectors are written in bold, $\\mathbf{v}$, to tell them from plain numbers like $x$."
+            ],
+            "try": [
+                "Drag **A** and **B**, and work out $\\mathbf{v}$ before you read it."
+            ],
+            "figure": { "kind": "vector", "show": [ "label" ] }
+        },
+        {
+            "title": "Its components",
+            "text": [
+                "A vector's two numbers are its **components**: the change in $x$, written $\\Delta x$ (*delta x*), and the change in $y$, $\\Delta y$. Going from A to B is the same as going $\\Delta x$ across, then $\\Delta y$ up: the two legs in the figure.",
+                "A component can be negative, for a move to the left or down. It can be $0$ too: then the move is straight up or down, or straight across."
+            ],
+            "try": [
+                "Make $\\Delta y$ zero: the arrow lies flat.",
+                "Swap A and B round: both components change sign, and the arrow turns round."
+            ],
+            "figure": { "kind": "vector", "show": [ "components", "label" ] }
+        },
+        {
+            "title": "A vector has no place",
+            "text": [
+                "A vector says how to move, not where from. Move A and B together, by the same amount, and the vector stays the same. The faint arrows are that same vector again, starting from other points.",
+                "That is the difference between a point and a vector. A point is a place; a vector is a step that can be taken from anywhere."
+            ],
+            "try": [
+                "Drag A one unit to the right, then B one unit to the right: $\\mathbf{v}$ is as it was."
+            ],
+            "figure": { "kind": "vector", "show": [ "label", "copies" ] }
+        },
+        {
+            "title": "Points and vectors",
+            "text": [
+                "Start the vector at the origin instead, and its tip lands on the point with the same numbers. So a point's coordinates can be read as the vector from the origin to it: its **position vector**.",
+                "Two rules follow, and they're worth keeping. A point plus a vector is a point, the place the move takes it to: $\\mathbf{A} + \\mathbf{v} = \\mathbf{B}$. And a point minus a point is a vector, the move between them: $\\mathbf{B} - \\mathbf{A} = \\mathbf{v}$."
+            ],
+            "figure": { "kind": "vector", "show": [ "label", "origin" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Think of it as a move: how far across, then how far up. Any A will do, as long as B is the right move away from it."
+            ],
+            "task": "Move **A** and **B** so that $\\mathbf{B} - \\mathbf{A} = ({x}, {y})$.",
+            "figure": { "kind": "vector", "show": [ "components" ], "goal": { "make": "random" } }
+        },
+        {
+            "title": "In three dimensions",
+            "text": [
+                "In 3D a vector has a third component, the change in $z$, and nothing else changes: B less A is still the move from A to B, and it still has no place of its own.",
+                "A path tracer is full of them. A ray's direction, the way a surface faces, the way to a light: each is a vector of three numbers, and every rule in this lesson holds for them."
+            ],
+            "figure": { "kind": "vector", "show": [ "components", "label" ] }
+        }
+    ],
+    "references": [
+        { "title": "Vectors, Chapter 1 of Essence of linear algebra", "by": "3Blue1Brown", "url": "https://www.youtube.com/watch?v=fNk_zzaMoSs", "watch": true },
+        { "title": "Vectors, chapter 2 of Immersive Linear Algebra", "by": "J. Ström, K. Åström and T. Akenine-Möller", "url": "http://immersivemath.com/ila/ch02_vectors/ch02.html" },
+        { "title": "Euclidean vector", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Euclidean_vector" }
+    ]
+}

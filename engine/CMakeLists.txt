@@ -7,10 +7,13 @@ set(SOURCES
     "src/input/input.cpp"
     "src/input/input_defaults.cpp"
     "src/render/renderer.cpp"
+    "src/render/environment_map.cpp"
+    "src/render/sky_light.cpp"
     "src/systems/camera_system.cpp"
     "src/scripting/script_manager.cpp"
     "src/systems/script_system.cpp"
     "src/scene/scene_manager.cpp"
+    "src/scene/environment.cpp"
     "src/systems/transform_system.cpp"
     "src/core/vfs.cpp" 
     "src/core/logger.cpp"
@@ -44,8 +47,8 @@ endif()
 # Version header, generated from the root project(VERSION ...) so there is exactly
 # one place to bump it. Written into the build tree, never the source tree.
 configure_file(
-    "include/mini-engine-raylib/core/version.hpp.in"
-    "${CMAKE_CURRENT_BINARY_DIR}/generated/mini-engine-raylib/core/version.hpp"
+    "include/raytrail/core/version.hpp.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/raytrail/core/version.hpp"
     @ONLY
 )
 
@@ -58,15 +61,15 @@ target_include_directories(engine PUBLIC
     "${CMAKE_SOURCE_DIR}/vendor/JoltPhysics"
     
     # --- SHORTCUT DIRECTORIES ---
-    "include/mini-engine-raylib"
-    "include/mini-engine-raylib/assets"
-    "include/mini-engine-raylib/audio"
-    "include/mini-engine-raylib/core"
-    "include/mini-engine-raylib/ecs"
-    "include/mini-engine-raylib/input"
-    "include/mini-engine-raylib/render"
-    "include/mini-engine-raylib/scene"
-    "include/mini-engine-raylib/systems"
+    "include/raytrail"
+    "include/raytrail/assets"
+    "include/raytrail/audio"
+    "include/raytrail/core"
+    "include/raytrail/ecs"
+    "include/raytrail/input"
+    "include/raytrail/render"
+    "include/raytrail/scene"
+    "include/raytrail/systems"
 )
 
 # 5. Link Dependencies

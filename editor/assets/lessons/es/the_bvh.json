@@ -1,0 +1,78 @@
+{
+	"title": "El BVH",
+	"summary": "Cómo encuentra un rayo la única forma con la que choca entre cien, sin probarlas todas: cajas dentro de cajas, y un recorrido que baja por ellas.",
+	"steps": [
+		{
+			"title": "¿Con qué forma choca un rayo?",
+			"text": [
+				"Cada rayo tiene que encontrar la superficie más cercana con la que se cruza, y puede ser la de cualquier forma: la última de la lista puede estar más cerca que todas las demás. Así que la manera sencilla es probarlas todas y quedarse con el impacto más cercano, como en *Muchos objetos*. La figura lo hace con doce formas: doce pruebas para encontrar una.",
+				"En la vista hay cien, y hace falta un rayo para cada píxel, cada rebote y cada sombra, una y otra vez. Son cien pruebas para cada uno, casi todas de formas que no están ni cerca del rayo."
+			],
+			"try": [
+				"Arrastra el rayo de un lado a otro: vaya donde vaya, necesita 12 pruebas."
+			]
+		},
+		{
+			"title": "Cajas dentro de cajas",
+			"text": [
+				"Una caja alrededor de cada forma abarata cada prueba (*Rayos y cajas*), pero siguen quedando cien cajas que probar. Así que las cajas también se meten en cajas. Una rodea todas las formas. Sus formas se reparten en dos mitades, cada una con su propia caja, y cada mitad se vuelve a repartir, hasta que en cada caja quedan solo unas pocas.",
+				"Eso es una **jerarquía de volúmenes envolventes**, un BVH por sus siglas en inglés. Dibujada de arriba abajo es un árbol: la **raíz** es la caja que lo rodea todo, y las **hojas**, en los extremos, contienen las formas. Se construye una vez, antes de cualquier rayo, y después lo usan todos los rayos. La próxima lección trata de cómo elegir las mitades."
+			]
+		},
+		{
+			"title": "Caja a caja",
+			"text": [
+				"Un rayo baja por el árbol desde la raíz. En cada caja, se prueba contra las cajas de las dos mitades. Una mitad que no toca se deja fuera, con todo lo que contiene. Si cruza las dos, la más cercana va primero y la otra espera. En una hoja, las formas se prueban una a una.",
+				"Empezar por la más cercana sale a cuenta. En cuanto el rayo ha chocado con algo, una caja que espera y que empieza más allá de ese impacto no puede contener nada más cercano: se salta sin abrirla."
+			],
+			"try": [
+				"Arrastra el rayo: el árbol muestra en qué acaba su recorrido. Suéltalo, y vuelve a empezar, paso a paso."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Baja tú por el árbol con este rayo: desde la raíz, primero la mitad más cercana, dejando fuera las mitades que no toca y cualquier caja que empiece más allá de su primer impacto."
+			],
+			"task": "Haz clic en las hojas cuyas formas se prueban con este rayo, entre las formas o en el árbol."
+		},
+		{
+			"title": "En la escena",
+			"text": [
+				"El Inspector de caminos hace lo mismo con el árbol de la propia escena: baja por él con el rayo de cámara del píxel marcado, paso a paso, en la vista y en la Vista de trayectorias. Las hojas de Raytrail contienen hasta cuatro formas, y las cajas que esperan lo hacen en una **pila**, donde la última que se pone es la primera que se saca.",
+				"Sigue las frases del recorrido en el Inspector de caminos. Al final, cuenta el trabajo: unas pocas cajas visitadas y un puñado de formas probadas, no cien."
+			],
+			"try": [
+				"Pausa el recorrido y avanza paso a paso con las flechas (Inspector de caminos, Recorrido del BVH).",
+				"En la Vista de trayectorias, activa Seguir el rayo para ir bajando por las cajas con el recorrido."
+			]
+		},
+		{
+			"title": "Lo que cuesta cada rayo",
+			"text": [
+				"La vista Coste del BVH muestra, para cada píxel, cuánto trabajo hizo su rayo de cámara: las cajas en las que entró y las formas que probó. Los rayos que pasan cerca de muchas formas son los que más cuestan; los que caen en suelo despejado, lejos de ellas, cuestan solo un puñado.",
+				"Desde esta cámara, un rayo entra de media en unas 4 cajas y prueba 2 formas, y ninguno necesita más de unas 24 en total."
+			],
+			"try": [
+				"Pasa el ratón sobre la imagen: el recuadro emergente cuenta las cajas visitadas y las formas probadas."
+			]
+		},
+		{
+			"title": "Sin el BVH",
+			"text": [
+				"La vista está dividida: con el BVH a la izquierda, sin él a la derecha. Sin él, cada rayo prueba todas las formas, 101 contando el suelo, vaya donde vaya: el mismo brillo en todas partes."
+			]
+		},
+		{
+			"title": "La misma imagen, con otro coste",
+			"text": [
+				"De vuelta a la imagen, todavía dividida: los dos lados son exactamente iguales, píxel a píxel. El BVH cambia lo que cuesta un rayo, nunca lo que encuentra.",
+				"Lo que ahorra crece con la escena. La figura cuenta las pruebas de cada rayo, cajas y formas juntas, tal como las hizo Raytrail entre bolas repartidas al azar. Una a una, el doble de bolas necesita el doble de pruebas. Por el árbol solo necesita unas pocas más, por un nivel más: 42 pruebas para encontrar una bola entre 65536.",
+				"Con muy pocas formas hay poco que ahorrar. Una caja también cuesta una prueba, y puede ser más rápido probar una docena de formas una a una que bajar por un árbol."
+			],
+			"try": [
+				"Arrastra la marca por la línea, de 16 formas a 65536."
+			]
+		}
+	]
+}

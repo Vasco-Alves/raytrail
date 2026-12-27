@@ -1,0 +1,60 @@
+{
+	"title": "Superficies difusas",
+	"summary": "Una superficie mate esparce en todas direcciones la luz que le llega: cómo elige un trazador de rayos un rebote, por qué con el coseno, el rayo que choca con su propia superficie, y la gamma.",
+	"steps": [
+		{
+			"title": "Luz esparcida en todas direcciones",
+			"text": [
+				"Una superficie mate, como el papel, la tiza o la madera sin barnizar, se ve igual la mires desde donde la mires: la luz que le llega sale en todas direcciones. Un trazador de rayos lo sigue al revés. Donde un rayo cae en una superficie mate, el siguiente rayo sale en una dirección elegida al azar.",
+				"La primera manera del libro da a todas las direcciones por encima de la superficie la misma probabilidad. En la figura, cada línea es un rebote, elegido al caer el rayo, y el recuadro cuenta sus ángulos respecto a la normal."
+			],
+			"try": [
+				"Fíjate en cómo se igualan las barras del recuadro a medida que se suman rebotes: todos los ángulos por igual."
+			]
+		},
+		{
+			"title": "Como dice el coseno",
+			"text": [
+				"Las superficies mate de verdad no son exactamente así. La **ley de Lambert** dice que la luz que envía una superficie así en una dirección es proporcional al coseno del ángulo que forma esa dirección con la normal: el máximo recto hacia fuera, cada vez menos hacia la superficie y nada a lo largo de ella. Así que los rebotes deberían salir más a menudo cerca de la normal: en cada dirección, en proporción al coseno de su ángulo.",
+				"*Ray Tracing in One Weekend* los elige con un truco ingenioso: un punto al azar sobre una esfera de radio 1 apoyada en la superficie en $\\mathbf{P}$, con centro en $\\mathbf{P} + \\mathbf{n}$. La dirección de $\\mathbf{P}$ a ese punto sale justo como dice el coseno. El path tracer de Raytrail hace lo mismo, `normalize(n + r)`, con `r` un vector unitario aleatorio. En la figura, la circunferencia es esa esfera, cortada por el centro: en cada dirección, llega tan lejos como la proporción de rebotes que salen hacia allí."
+			],
+			"try": [
+				"Fíjate en cómo las barras crecen hasta tomar la forma de la curva: más altas en el centro, a lo largo de la normal, y bajando hasta desaparecer a los lados."
+			]
+		},
+		{
+			"title": "En el laboratorio",
+			"text": [
+				"Junto a esta página, el Inspector de caminos muestra un punto del suelo mate y 128 de sus muestras, que salen cada una en su propia dirección. Vistas de lado en la Vista de trayectorias, se apiñan alrededor de la normal y escasean hacia el suelo: el coseno, en tres dimensiones.",
+				"Además, cada rebote conserva solo parte de la luz. El color de una superficie, su **albedo**, es la parte de cada color que devuelve: el suelo gris conserva más o menos el 80 por ciento de cada uno; la esfera roja, la mayor parte del rojo y poco del verde y del azul. Por eso las esquinas son más oscuras, y por eso la esfera roja tiñe el suelo que tiene al lado."
+			],
+			"try": [
+				"Arrastra en la Vista de trayectorias para ver los rebotes de lado y luego desde arriba."
+			]
+		},
+		{
+			"title": "Sin chocar con su propia superficie",
+			"text": [
+				"Un rebote empieza donde cayó el rayo anterior, en la superficie. Pero $\\mathbf{P}$ se calcula con números redondeados a unas siete cifras, así que queda un pelo fuera de la superficie, tan a menudo por debajo como por encima. Desde debajo, el rebote choca enseguida con la superficie de la que sale, a un $t$ diminuto, y el punto parece estar en sombra. En toda una superficie, se ve como motas oscuras: el **acné de sombra**.",
+				"El remedio es ignorar los impactos tan cercanos: un rayo solo cuenta los impactos a partir de $t_{min} = 0.001$. Así lo hace el libro, y también el path tracer de Raytrail, que además empieza cada rayo nuevo una milésima de unidad hacia fuera, a lo largo de la normal."
+			],
+			"try": [
+				"La figura se acerca cuatrocientas veces más y, aun así, el error está dibujado mucho más grande de lo que es: uno de verdad mide más o menos una diezmillonésima del tamaño de la escena, pero es igual de capaz de dejar un punto en el lado equivocado."
+			]
+		},
+		{
+			"title": "Gamma",
+			"text": [
+				"La luz que calcula un path tracer es proporcional a la energía: el doble de luz, un número el doble de grande. Una pantalla no muestra los números así. Si recibe un valor $v$ de 0 a 1, emite más o menos $v^2$ de su luz: la mitad se queda en solo un cuarto. Escritas tal cual, las imágenes salen demasiado oscuras, con los grises amontonados junto al negro.",
+				"Así que, antes de escribir una imagen, se le saca la raíz cuadrada a su luz, y la pantalla, al elevarla al cuadrado, devuelve la luz que se calculó. El libro lo llama corrección gamma, gamma 2, y el path tracer de Raytrail también la aplica, después de ajustar la luz al rango de la pantalla."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Para mostrar una parte $L$ de la luz, la imagen guarda $v = \\sqrt{L}$, y la pantalla, al elevarlo al cuadrado, vuelve a dar $L$."
+			],
+			"task": "Guarda el valor $v$ que muestra {k} de la luz."
+		}
+	]
+}

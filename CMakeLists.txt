@@ -3,9 +3,9 @@ cmake_minimum_required(VERSION 3.21)
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 
 project(
-    "mini-engine-raylib"
-    VERSION 1.1.1
-    DESCRIPTION "A small scene engine built on raylib: play scenes as games or path-trace them into film"
+    "raytrail"
+    VERSION 2.0.0
+    DESCRIPTION "A lab for learning how a path tracer makes an image, built on raylib"
     LANGUAGES CXX
 )
 
@@ -51,6 +51,14 @@ else()
     set(OPENGL_VERSION "4.3" CACHE STRING "OpenGL version (4.3 required for compute shaders)" FORCE)
 endif()
 add_subdirectory(vendor/raylib)
+# Radiance .hdr images, which raylib's config.h leaves out: the scene's sky can be
+# an HDR map (scene/environment.hpp). stb_image, already built into raylib for PNG,
+# reads them as floats.
+target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_HDR=1)
+# GCC 15's jump threading (on from -O2) breaks stb_image's reading of an .hdr that isn't
+# compressed: the rows after the first come out wrong. (tests/path_record.cpp reads one.)
+set_source_files_properties(vendor/raylib/src/rtextures.c TARGET_DIRECTORY raylib
+    PROPERTIES COMPILE_OPTIONS "$<$<C_COMPILER_ID:GNU>:-fno-thread-jumps>")
 
 # nlohmann_json
 set(JSON_BuildTests OFF CACHE INTERNAL "")
@@ -108,21 +116,22 @@ add_subdirectory(tests)
 install(TARGETS editor game RUNTIME DESTINATION . COMPONENT runtime)
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/engine/assets/" DESTINATION assets COMPONENT runtime)
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/editor/assets/" DESTINATION assets COMPONENT runtime)
-install(FILES README.md LICENSE CHANGELOG.md DESTINATION . COMPONENT runtime)
+# THIRD_PARTY_NOTICES.txt: the notices the libraries' licenses ask a binary to carry.
+install(FILES README.md LICENSE CHANGELOG.md THIRD_PARTY_NOTICES.txt DESTINATION . COMPONENT runtime)
 
 set(CPACK_GENERATOR ZIP)
-set(CPACK_PACKAGE_NAME "mini-engine-raylib")
+set(CPACK_PACKAGE_NAME "raytrail")
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
 
 # Platform tag in the archive name (one release ships one zip per platform).
 if(WIN32)
-    set(ME_PLATFORM_TAG "win64")
+    set(RAYTRAIL_PLATFORM_TAG "win64")
 elseif(APPLE)
-    set(ME_PLATFORM_TAG "macos-${CMAKE_SYSTEM_PROCESSOR}")
+    set(RAYTRAIL_PLATFORM_TAG "macos-${CMAKE_SYSTEM_PROCESSOR}")
 else()
-    set(ME_PLATFORM_TAG "linux-${CMAKE_SYSTEM_PROCESSOR}")
+    set(RAYTRAIL_PLATFORM_TAG "linux-${CMAKE_SYSTEM_PROCESSOR}")
 endif()
-set(CPACK_PACKAGE_FILE_NAME "mini-engine-raylib-${PROJECT_VERSION}-${ME_PLATFORM_TAG}")
+set(CPACK_PACKAGE_FILE_NAME "raytrail-${PROJECT_VERSION}-${RAYTRAIL_PLATFORM_TAG}")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
 # ELF binaries carry their symbol table inline, so an unstripped Linux archive is
 # several times the size of the Windows one (whose symbols live in separate .pdb

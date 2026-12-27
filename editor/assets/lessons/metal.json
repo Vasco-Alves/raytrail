@@ -1,0 +1,80 @@
+{
+    "title": "Metal",
+    "summary": "A mirror sends a ray off at the angle it came in at, and a rougher metal blurs it: the formula, the fuzz, and a metal's colour.",
+    "scene": "scenes/materials.json",
+    "steps": [
+        {
+            "title": "A mirror",
+            "text": [
+                "Polished metal doesn't send light every which way: it reflects it, like a mirror. A ray that lands on it leaves at the same angle to the normal as it came in at, on the other side of it.",
+                "Beside this page, the sphere in the middle is a mirror. What you see in it is the rest of the scene: the balls in front, the spheres beside it, the sky above, the ground below."
+            ],
+            "try": [
+                "Drag the ray's tip: the angle in and the angle out stay equal."
+            ],
+            "figure": { "kind": "reflect", "show": [ "normal" ] },
+            "setup": {
+                "camera": { "position": [ 0.0, 1.8, 6.5 ], "target": [ 0.0, 1.0, 0.0 ], "fov": 40 },
+                "view": "image"
+            }
+        },
+        {
+            "title": "The formula",
+            "text": [
+                "The reflection comes from the ray's direction $\\mathbf{D}$ and the normal $\\mathbf{n}$. Split $\\mathbf{D}$ in two: its part along the normal, $(\\mathbf{D} \\cdot \\mathbf{n})\\,\\mathbf{n}$, which points into the surface, and the rest, which runs along it. A mirror turns the first part round and keeps the rest: $$\\mathbf{R} = \\mathbf{D} - 2\\,(\\mathbf{D} \\cdot \\mathbf{n})\\,\\mathbf{n}$$",
+                "Taking the part away once brings $\\mathbf{D}$ level with the surface; taking it away twice sends it back out. That is `reflect` in the book, and in Raytrail's shader, where GLSL has it built in."
+            ],
+            "try": [
+                "Watch the orange arrow, the part of $\\mathbf{D}$ into the surface, come back out as the green one."
+            ],
+            "figure": { "kind": "reflect", "show": [ "normal", "formula" ] }
+        },
+        {
+            "title": "Fuzz",
+            "text": [
+                "Few metals are perfect mirrors. Brushed steel or old copper blur what they reflect: their surface is rough at a scale too small to see, and each spot of it faces a little differently.",
+                "The book's model is simple. It nudges each reflection by a random arrow as long as the **fuzz**, its tip anywhere on a sphere round the tip of $\\mathbf{R}$. With no fuzz, it's a mirror; the more fuzz, the more the reflections spread, and the blurrier they are. A reflection nudged into the metal is absorbed."
+            ],
+            "try": [
+                "Slide the fuzz from 0 to 1 and watch the reflections fan out."
+            ],
+            "figure": { "kind": "reflect", "show": [ "fuzz" ] },
+            "setup": {
+                "camera": { "position": [ 3.3, 1.8, 6.0 ], "target": [ 3.3, 1.0, 0.0 ], "fov": 40 }
+            }
+        },
+        {
+            "title": "Metals in Raytrail",
+            "text": [
+                "Beside this page are a gold sphere, a little rough (Roughness 0.3 in its Material), and a copper one, rougher still (0.6). Raytrail's path tracer doesn't use the book's fuzz for metals, but a model of a rough surface as countless tiny mirrors, GGX, met in the lesson *Importance sampling*. It blurs in the same way, and is closer to real metals; its Roughness plays the part of the fuzz.",
+                "The Path Inspector shows a point of the copper sphere and 128 of its samples. They leave round the mirror direction, in a lobe that a smoother metal would make narrower. A metal's colour tints all it reflects: gold sends on more red and green than blue, so everything in it looks golden."
+            ],
+            "try": [
+                "Drag in the Trail View to see the lobe from the side."
+            ],
+            "setup": {
+                "inspect": { "point": [ 4.4, 1.0, 1.0 ] },
+                "path_samples": 128,
+                "path_steps": 3,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "The angle in is the angle out, so aim at where $\\mathbf{T}$ would be seen in the mirror: as far under the mirror as it is above. It's how a snooker player banks a ball off the cushion."
+            ],
+            "task": "Aim the ray, from where it starts, so that its reflection passes through $\\mathbf{T}$.",
+            "figure": { "kind": "reflect", "show": [ "normal" ], "goal": { "bank": "random" } },
+            "setup": {
+                "inspect": false,
+                "trail_view": false
+            }
+        }
+    ],
+    "references": [
+        { "title": "Ray Tracing in One Weekend: Metal", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" },
+        { "title": "Specular reflection", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Specular_reflection" },
+        { "title": "PBR: Theory", "by": "LearnOpenGL", "url": "https://learnopengl.com/PBR/Theory" }
+    ]
+}

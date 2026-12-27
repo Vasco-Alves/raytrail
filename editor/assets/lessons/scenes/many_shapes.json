@@ -1,0 +1,922 @@
+{
+    "version": 1,
+    "entities": [
+        {
+            "id": 1,
+            "components": {
+                "Transform": {"x": 0.0, "y": 0.0, "z": 0.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 12.0, "sy": 1.0, "sz": 12.0, "parent": 0, "children": []},
+                "Tag": {"name": "Ground"},
+                "MeshRenderer": {"type": 2, "color_r": 200, "color_g": 200, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 200, "color_g": 200, "color_b": 200, "color_a": 255, "roughness": 0.9, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 2,
+            "components": {
+                "Transform": {"x": 0.0, "y": 20.0, "z": 0.0, "rot_x": 50.0, "rot_y": 150.0, "rot_z": 0.0, "sx": 1.0, "sy": 1.0, "sz": 1.0, "parent": 0, "children": []},
+                "Tag": {"name": "Sun"},
+                "DirectionalLight": {"color_r": 255, "color_g": 250, "color_b": 240, "intensity": 1.1, "angular_radius": 1.0, "cast_shadows": true, "shadow_extent": 60.0, "shadow_resolution": 2048}
+            }
+        },
+        {
+            "id": 3,
+            "components": {
+                "Transform": {"x": -3.6, "y": 0.22, "z": -3.6, "rot_x": 0.0, "rot_y": 0, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 0"},
+                "MeshRenderer": {"type": 0, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 4,
+            "components": {
+                "Transform": {"x": -3.6, "y": 0.28, "z": -2.8, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 1"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 5,
+            "components": {
+                "Transform": {"x": -3.6, "y": 0.28, "z": -2.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 2"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 6,
+            "components": {
+                "Transform": {"x": -3.6, "y": 0.22, "z": -1.1999999999999997, "rot_x": 0.0, "rot_y": 33, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 3"},
+                "MeshRenderer": {"type": 0, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 7,
+            "components": {
+                "Transform": {"x": -3.6, "y": 0.28, "z": -0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 4"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 8,
+            "components": {
+                "Transform": {"x": -3.6, "y": 0.28, "z": 0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 5"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 9,
+            "components": {
+                "Transform": {"x": -3.6, "y": 0.22, "z": 1.2000000000000006, "rot_x": 0.0, "rot_y": 66, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 6"},
+                "MeshRenderer": {"type": 0, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 10,
+            "components": {
+                "Transform": {"x": -3.6, "y": 0.28, "z": 2.0000000000000004, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 7"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 11,
+            "components": {
+                "Transform": {"x": -3.6, "y": 0.28, "z": 2.8000000000000003, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 8"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 12,
+            "components": {
+                "Transform": {"x": -3.6, "y": 0.22, "z": 3.6, "rot_x": 0.0, "rot_y": 9, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 9"},
+                "MeshRenderer": {"type": 0, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 13,
+            "components": {
+                "Transform": {"x": -2.8, "y": 0.28, "z": -3.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 10"},
+                "MeshRenderer": {"type": 1, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 14,
+            "components": {
+                "Transform": {"x": -2.8, "y": 0.28, "z": -2.8, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 11"},
+                "MeshRenderer": {"type": 1, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 15,
+            "components": {
+                "Transform": {"x": -2.8, "y": 0.22, "z": -2.0, "rot_x": 0.0, "rot_y": 59, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 12"},
+                "MeshRenderer": {"type": 0, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 16,
+            "components": {
+                "Transform": {"x": -2.8, "y": 0.28, "z": -1.1999999999999997, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 13"},
+                "MeshRenderer": {"type": 1, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 17,
+            "components": {
+                "Transform": {"x": -2.8, "y": 0.28, "z": -0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 14"},
+                "MeshRenderer": {"type": 1, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 18,
+            "components": {
+                "Transform": {"x": -2.8, "y": 0.22, "z": 0.3999999999999999, "rot_x": 0.0, "rot_y": 2, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 15"},
+                "MeshRenderer": {"type": 0, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 19,
+            "components": {
+                "Transform": {"x": -2.8, "y": 0.28, "z": 1.2000000000000006, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 16"},
+                "MeshRenderer": {"type": 1, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 20,
+            "components": {
+                "Transform": {"x": -2.8, "y": 0.28, "z": 2.0000000000000004, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 17"},
+                "MeshRenderer": {"type": 1, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 21,
+            "components": {
+                "Transform": {"x": -2.8, "y": 0.22, "z": 2.8000000000000003, "rot_x": 0.0, "rot_y": 35, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 18"},
+                "MeshRenderer": {"type": 0, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 22,
+            "components": {
+                "Transform": {"x": -2.8, "y": 0.28, "z": 3.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 19"},
+                "MeshRenderer": {"type": 1, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 23,
+            "components": {
+                "Transform": {"x": -2.0, "y": 0.28, "z": -3.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 20"},
+                "MeshRenderer": {"type": 1, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 24,
+            "components": {
+                "Transform": {"x": -2.0, "y": 0.22, "z": -2.8, "rot_x": 0.0, "rot_y": 85, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 21"},
+                "MeshRenderer": {"type": 0, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 25,
+            "components": {
+                "Transform": {"x": -2.0, "y": 0.28, "z": -2.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 22"},
+                "MeshRenderer": {"type": 1, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 26,
+            "components": {
+                "Transform": {"x": -2.0, "y": 0.28, "z": -1.1999999999999997, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 23"},
+                "MeshRenderer": {"type": 1, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 27,
+            "components": {
+                "Transform": {"x": -2.0, "y": 0.22, "z": -0.3999999999999999, "rot_x": 0.0, "rot_y": 28, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 24"},
+                "MeshRenderer": {"type": 0, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 28,
+            "components": {
+                "Transform": {"x": -2.0, "y": 0.28, "z": 0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 25"},
+                "MeshRenderer": {"type": 1, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 29,
+            "components": {
+                "Transform": {"x": -2.0, "y": 0.28, "z": 1.2000000000000006, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 26"},
+                "MeshRenderer": {"type": 1, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 30,
+            "components": {
+                "Transform": {"x": -2.0, "y": 0.22, "z": 2.0000000000000004, "rot_x": 0.0, "rot_y": 61, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 27"},
+                "MeshRenderer": {"type": 0, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 31,
+            "components": {
+                "Transform": {"x": -2.0, "y": 0.28, "z": 2.8000000000000003, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 28"},
+                "MeshRenderer": {"type": 1, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 32,
+            "components": {
+                "Transform": {"x": -2.0, "y": 0.28, "z": 3.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 29"},
+                "MeshRenderer": {"type": 1, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 33,
+            "components": {
+                "Transform": {"x": -1.1999999999999997, "y": 0.22, "z": -3.6, "rot_x": 0.0, "rot_y": 21, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 30"},
+                "MeshRenderer": {"type": 0, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 34,
+            "components": {
+                "Transform": {"x": -1.1999999999999997, "y": 0.28, "z": -2.8, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 31"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 35,
+            "components": {
+                "Transform": {"x": -1.1999999999999997, "y": 0.28, "z": -2.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 32"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 36,
+            "components": {
+                "Transform": {"x": -1.1999999999999997, "y": 0.22, "z": -1.1999999999999997, "rot_x": 0.0, "rot_y": 54, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 33"},
+                "MeshRenderer": {"type": 0, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 37,
+            "components": {
+                "Transform": {"x": -1.1999999999999997, "y": 0.28, "z": -0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 34"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 38,
+            "components": {
+                "Transform": {"x": -1.1999999999999997, "y": 0.28, "z": 0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 35"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 39,
+            "components": {
+                "Transform": {"x": -1.1999999999999997, "y": 0.22, "z": 1.2000000000000006, "rot_x": 0.0, "rot_y": 87, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 36"},
+                "MeshRenderer": {"type": 0, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 40,
+            "components": {
+                "Transform": {"x": -1.1999999999999997, "y": 0.28, "z": 2.0000000000000004, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 37"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 41,
+            "components": {
+                "Transform": {"x": -1.1999999999999997, "y": 0.28, "z": 2.8000000000000003, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 38"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 42,
+            "components": {
+                "Transform": {"x": -1.1999999999999997, "y": 0.22, "z": 3.6, "rot_x": 0.0, "rot_y": 30, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 39"},
+                "MeshRenderer": {"type": 0, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 43,
+            "components": {
+                "Transform": {"x": -0.3999999999999999, "y": 0.28, "z": -3.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 40"},
+                "MeshRenderer": {"type": 1, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 44,
+            "components": {
+                "Transform": {"x": -0.3999999999999999, "y": 0.28, "z": -2.8, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 41"},
+                "MeshRenderer": {"type": 1, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 45,
+            "components": {
+                "Transform": {"x": -0.3999999999999999, "y": 0.22, "z": -2.0, "rot_x": 0.0, "rot_y": 80, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 42"},
+                "MeshRenderer": {"type": 0, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 46,
+            "components": {
+                "Transform": {"x": -0.3999999999999999, "y": 0.28, "z": -1.1999999999999997, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 43"},
+                "MeshRenderer": {"type": 1, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 47,
+            "components": {
+                "Transform": {"x": -0.3999999999999999, "y": 0.28, "z": -0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 44"},
+                "MeshRenderer": {"type": 1, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 48,
+            "components": {
+                "Transform": {"x": -0.3999999999999999, "y": 0.22, "z": 0.3999999999999999, "rot_x": 0.0, "rot_y": 23, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 45"},
+                "MeshRenderer": {"type": 0, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 49,
+            "components": {
+                "Transform": {"x": -0.3999999999999999, "y": 0.28, "z": 1.2000000000000006, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 46"},
+                "MeshRenderer": {"type": 1, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 50,
+            "components": {
+                "Transform": {"x": -0.3999999999999999, "y": 0.28, "z": 2.0000000000000004, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 47"},
+                "MeshRenderer": {"type": 1, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 51,
+            "components": {
+                "Transform": {"x": -0.3999999999999999, "y": 0.22, "z": 2.8000000000000003, "rot_x": 0.0, "rot_y": 56, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 48"},
+                "MeshRenderer": {"type": 0, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 52,
+            "components": {
+                "Transform": {"x": -0.3999999999999999, "y": 0.28, "z": 3.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 49"},
+                "MeshRenderer": {"type": 1, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 53,
+            "components": {
+                "Transform": {"x": 0.3999999999999999, "y": 0.28, "z": -3.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 50"},
+                "MeshRenderer": {"type": 1, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 54,
+            "components": {
+                "Transform": {"x": 0.3999999999999999, "y": 0.22, "z": -2.8, "rot_x": 0.0, "rot_y": 16, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 51"},
+                "MeshRenderer": {"type": 0, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 55,
+            "components": {
+                "Transform": {"x": 0.3999999999999999, "y": 0.28, "z": -2.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 52"},
+                "MeshRenderer": {"type": 1, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 56,
+            "components": {
+                "Transform": {"x": 0.3999999999999999, "y": 0.28, "z": -1.1999999999999997, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 53"},
+                "MeshRenderer": {"type": 1, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 57,
+            "components": {
+                "Transform": {"x": 0.3999999999999999, "y": 0.22, "z": -0.3999999999999999, "rot_x": 0.0, "rot_y": 49, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 54"},
+                "MeshRenderer": {"type": 0, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 58,
+            "components": {
+                "Transform": {"x": 0.3999999999999999, "y": 0.28, "z": 0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 55"},
+                "MeshRenderer": {"type": 1, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 59,
+            "components": {
+                "Transform": {"x": 0.3999999999999999, "y": 0.28, "z": 1.2000000000000006, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 56"},
+                "MeshRenderer": {"type": 1, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 60,
+            "components": {
+                "Transform": {"x": 0.3999999999999999, "y": 0.22, "z": 2.0000000000000004, "rot_x": 0.0, "rot_y": 82, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 57"},
+                "MeshRenderer": {"type": 0, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 61,
+            "components": {
+                "Transform": {"x": 0.3999999999999999, "y": 0.28, "z": 2.8000000000000003, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 58"},
+                "MeshRenderer": {"type": 1, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 62,
+            "components": {
+                "Transform": {"x": 0.3999999999999999, "y": 0.28, "z": 3.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 59"},
+                "MeshRenderer": {"type": 1, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 63,
+            "components": {
+                "Transform": {"x": 1.2000000000000006, "y": 0.22, "z": -3.6, "rot_x": 0.0, "rot_y": 42, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 60"},
+                "MeshRenderer": {"type": 0, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 64,
+            "components": {
+                "Transform": {"x": 1.2000000000000006, "y": 0.28, "z": -2.8, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 61"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 65,
+            "components": {
+                "Transform": {"x": 1.2000000000000006, "y": 0.28, "z": -2.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 62"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 66,
+            "components": {
+                "Transform": {"x": 1.2000000000000006, "y": 0.22, "z": -1.1999999999999997, "rot_x": 0.0, "rot_y": 75, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 63"},
+                "MeshRenderer": {"type": 0, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 67,
+            "components": {
+                "Transform": {"x": 1.2000000000000006, "y": 0.28, "z": -0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 64"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 68,
+            "components": {
+                "Transform": {"x": 1.2000000000000006, "y": 0.28, "z": 0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 65"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 69,
+            "components": {
+                "Transform": {"x": 1.2000000000000006, "y": 0.22, "z": 1.2000000000000006, "rot_x": 0.0, "rot_y": 18, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 66"},
+                "MeshRenderer": {"type": 0, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 70,
+            "components": {
+                "Transform": {"x": 1.2000000000000006, "y": 0.28, "z": 2.0000000000000004, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 67"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 71,
+            "components": {
+                "Transform": {"x": 1.2000000000000006, "y": 0.28, "z": 2.8000000000000003, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 68"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 72,
+            "components": {
+                "Transform": {"x": 1.2000000000000006, "y": 0.22, "z": 3.6, "rot_x": 0.0, "rot_y": 51, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 69"},
+                "MeshRenderer": {"type": 0, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 73,
+            "components": {
+                "Transform": {"x": 2.0000000000000004, "y": 0.28, "z": -3.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 70"},
+                "MeshRenderer": {"type": 1, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 74,
+            "components": {
+                "Transform": {"x": 2.0000000000000004, "y": 0.28, "z": -2.8, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 71"},
+                "MeshRenderer": {"type": 1, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 75,
+            "components": {
+                "Transform": {"x": 2.0000000000000004, "y": 0.22, "z": -2.0, "rot_x": 0.0, "rot_y": 11, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 72"},
+                "MeshRenderer": {"type": 0, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 76,
+            "components": {
+                "Transform": {"x": 2.0000000000000004, "y": 0.28, "z": -1.1999999999999997, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 73"},
+                "MeshRenderer": {"type": 1, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 77,
+            "components": {
+                "Transform": {"x": 2.0000000000000004, "y": 0.28, "z": -0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 74"},
+                "MeshRenderer": {"type": 1, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 78,
+            "components": {
+                "Transform": {"x": 2.0000000000000004, "y": 0.22, "z": 0.3999999999999999, "rot_x": 0.0, "rot_y": 44, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 75"},
+                "MeshRenderer": {"type": 0, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 79,
+            "components": {
+                "Transform": {"x": 2.0000000000000004, "y": 0.28, "z": 1.2000000000000006, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 76"},
+                "MeshRenderer": {"type": 1, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 80,
+            "components": {
+                "Transform": {"x": 2.0000000000000004, "y": 0.28, "z": 2.0000000000000004, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 77"},
+                "MeshRenderer": {"type": 1, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 81,
+            "components": {
+                "Transform": {"x": 2.0000000000000004, "y": 0.22, "z": 2.8000000000000003, "rot_x": 0.0, "rot_y": 77, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 78"},
+                "MeshRenderer": {"type": 0, "color_r": 60, "color_g": 110, "color_b": 220, "wireframe": false},
+                "Material": {"color_r": 60, "color_g": 110, "color_b": 220, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 82,
+            "components": {
+                "Transform": {"x": 2.0000000000000004, "y": 0.28, "z": 3.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 79"},
+                "MeshRenderer": {"type": 1, "color_r": 230, "color_g": 230, "color_b": 225, "wireframe": false},
+                "Material": {"color_r": 230, "color_g": 230, "color_b": 225, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 83,
+            "components": {
+                "Transform": {"x": 2.8000000000000003, "y": 0.28, "z": -3.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 80"},
+                "MeshRenderer": {"type": 1, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 84,
+            "components": {
+                "Transform": {"x": 2.8000000000000003, "y": 0.22, "z": -2.8, "rot_x": 0.0, "rot_y": 37, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 81"},
+                "MeshRenderer": {"type": 0, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 85,
+            "components": {
+                "Transform": {"x": 2.8000000000000003, "y": 0.28, "z": -2.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 82"},
+                "MeshRenderer": {"type": 1, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 86,
+            "components": {
+                "Transform": {"x": 2.8000000000000003, "y": 0.28, "z": -1.1999999999999997, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 83"},
+                "MeshRenderer": {"type": 1, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 87,
+            "components": {
+                "Transform": {"x": 2.8000000000000003, "y": 0.22, "z": -0.3999999999999999, "rot_x": 0.0, "rot_y": 70, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 84"},
+                "MeshRenderer": {"type": 0, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 88,
+            "components": {
+                "Transform": {"x": 2.8000000000000003, "y": 0.28, "z": 0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 85"},
+                "MeshRenderer": {"type": 1, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 89,
+            "components": {
+                "Transform": {"x": 2.8000000000000003, "y": 0.28, "z": 1.2000000000000006, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 86"},
+                "MeshRenderer": {"type": 1, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 90,
+            "components": {
+                "Transform": {"x": 2.8000000000000003, "y": 0.22, "z": 2.0000000000000004, "rot_x": 0.0, "rot_y": 13, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 87"},
+                "MeshRenderer": {"type": 0, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 91,
+            "components": {
+                "Transform": {"x": 2.8000000000000003, "y": 0.28, "z": 2.8000000000000003, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 88"},
+                "MeshRenderer": {"type": 1, "color_r": 240, "color_g": 200, "color_b": 60, "wireframe": false},
+                "Material": {"color_r": 240, "color_g": 200, "color_b": 60, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 92,
+            "components": {
+                "Transform": {"x": 2.8000000000000003, "y": 0.28, "z": 3.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 89"},
+                "MeshRenderer": {"type": 1, "color_r": 160, "color_g": 90, "color_b": 200, "wireframe": false},
+                "Material": {"color_r": 160, "color_g": 90, "color_b": 200, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 93,
+            "components": {
+                "Transform": {"x": 3.6, "y": 0.22, "z": -3.6, "rot_x": 0.0, "rot_y": 63, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 90"},
+                "MeshRenderer": {"type": 0, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 94,
+            "components": {
+                "Transform": {"x": 3.6, "y": 0.28, "z": -2.8, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 91"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 95,
+            "components": {
+                "Transform": {"x": 3.6, "y": 0.28, "z": -2.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 92"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 96,
+            "components": {
+                "Transform": {"x": 3.6, "y": 0.22, "z": -1.1999999999999997, "rot_x": 0.0, "rot_y": 6, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 93"},
+                "MeshRenderer": {"type": 0, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 97,
+            "components": {
+                "Transform": {"x": 3.6, "y": 0.28, "z": -0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 94"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 98,
+            "components": {
+                "Transform": {"x": 3.6, "y": 0.28, "z": 0.3999999999999999, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 95"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 99,
+            "components": {
+                "Transform": {"x": 3.6, "y": 0.22, "z": 1.2000000000000006, "rot_x": 0.0, "rot_y": 39, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 96"},
+                "MeshRenderer": {"type": 0, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 100,
+            "components": {
+                "Transform": {"x": 3.6, "y": 0.28, "z": 2.0000000000000004, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 97"},
+                "MeshRenderer": {"type": 1, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 101,
+            "components": {
+                "Transform": {"x": 3.6, "y": 0.28, "z": 2.8000000000000003, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Ball 98"},
+                "MeshRenderer": {"type": 1, "color_r": 70, "color_g": 180, "color_b": 90, "wireframe": false},
+                "Material": {"color_r": 70, "color_g": 180, "color_b": 90, "color_a": 255, "roughness": 0.5, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 102,
+            "components": {
+                "Transform": {"x": 3.6, "y": 0.22, "z": 3.6, "rot_x": 0.0, "rot_y": 72, "rot_z": 0.0, "sx": 0.22, "sy": 0.22, "sz": 0.22, "parent": 0, "children": []},
+                "Tag": {"name": "Box 99"},
+                "MeshRenderer": {"type": 0, "color_r": 215, "color_g": 60, "color_b": 50, "wireframe": false},
+                "Material": {"color_r": 215, "color_g": 60, "color_b": 50, "color_a": 255, "roughness": 0.6, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        }
+    ]
+}

@@ -1,7 +1,7 @@
-#include "mini-engine-raylib/input/input_defaults.hpp"
-#include "mini-engine-raylib/input/input.hpp"
+#include "raytrail/input/input_defaults.hpp"
+#include "raytrail/input/input.hpp"
 
-namespace me::input {
+namespace raytrail::input {
 
 	void setup_default_bindings() {
 		// --- Movement: WASD and Arrows ---
@@ -45,4 +45,4 @@ namespace me::input {
 		bind_action("Jump", Key::Space);
 	}
 
-} // namespace me::input
+} // namespace raytrail::input

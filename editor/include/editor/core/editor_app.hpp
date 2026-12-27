@@ -4,11 +4,12 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <optional>
 #include <filesystem>
 
-#include <mini-engine-raylib/core/application.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/systems/raytracer_system.hpp>
+#include <raytrail/core/application.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/systems/raytracer_system.hpp>
 
 // --- Panels ---
 #include "editor/panels/scene_hierarchy_panel.hpp"
@@ -16,10 +17,16 @@
 #include "editor/panels/content_browser_panel.hpp"
 #include "editor/panels/console_panel.hpp"
 #include "editor/panels/viewport_panel.hpp"
+#include "editor/panels/path_inspector_panel.hpp"
+#include "editor/panels/trail_view_panel.hpp"
+#include "editor/panels/camera_preview_panel.hpp"
 #include "editor/panels/project_hub_panel.hpp"
 #include "editor/panels/animation_panel.hpp"
+#include "editor/learn/learn_panel.hpp"
 
 #include "editor/core/scene_animation.hpp"
+
+#include <functional>
 
 namespace editor {
 
@@ -29,7 +36,16 @@ namespace editor {
 		Render = 2
 	};
 
-	class EditorApp : public me::Application {
+	// The two ways into the lab, on the same project and scene: Learn (the course,
+	// its page beside the scene) and Create (the editor, to build, render and
+	// animate scenes of your own). Each has its own layout and panels; the menu
+	// bar switches between them.
+	enum class Workspace {
+		Create = 0,
+		Learn = 1
+	};
+
+	class EditorApp : public raytrail::Application {
 	public:
 		EditorApp() = default;
 		~EditorApp() = default;
@@ -39,6 +55,11 @@ namespace editor {
 		void on_render() override;
 		void on_shutdown() override;
 		void on_resize(int width, int height) override;
+		bool on_close_requested() override;
+
+		// The window as it was left (engine_config.json's "window"), for
+		// raytrail::run to open it so; with none saved, `config` is left as it is.
+		void restore_window(raytrail::AppConfig& config);
 
 	private:
 		// --- Events ---
@@ -46,22 +67,80 @@ namespace editor {
 
 		// --- Sub-Systems ---
 		void poll_shortcuts();
+		void draw_raster_view(const raytrail::components::TransformComponent* view_t,
+			const raytrail::components::CameraComponent* view_c);
 		void draw_menu_bar();
 		void draw_toolbar();
+		void draw_status_bar();
+		void draw_raytracer_settings();
 		void draw_modals();
 		// PNG-export + animation-render dialogs and their progress/render loops
 		// (defined in editor_offline_render.cpp).
 		void draw_offline_render_modals();
 		void draw_overlays();
-		void apply_theme();
 		void update_window_title();
 
-		// Caps the frame rate to the monitor refresh in Edit/Play (no point
-		// rendering the UI faster), uncaps it in Render (every frame = a sample).
-		void apply_frame_pacing();
+		// What the tracer shows and how it estimates it (the Raytracer Settings,
+		// a lesson). On the GPU a build of the kernel it hasn't compiled yet (the
+		// whole path tracer: the Bounces and Noise views, the image without the
+		// BVH) freezes the window for seconds while the driver compiles it, so a
+		// toast says so first and the change follows a few frames later, once the
+		// toast is on screen.
+		void set_tracer(raytrail::systems::DebugView view, raytrail::systems::RaytracerSystem::Techniques techniques,
+			raytrail::systems::RaytracerSystem::Compare compare);
 
-		// Swaps dock layouts when crossing Edit <-> Render (Play shares Edit's).
-		void switch_mode_layout(SceneState from, SceneState to);
+		// Points the editor camera from `position` at `target` (its yaw and pitch
+		// too, so flying goes on from there).
+		void aim_editor_camera(Vector3 position, Vector3 target, float fov);
+
+		// --- Learn mode (learn/editor_learn.cpp) ---
+		// Into Learn: what Create had (its scene, the tracer's settings, the camera)
+		// is kept, to come back when Learn is left. Out of it: that comes back,
+		// unless `keep_scene` (Open in Create), which takes the scene, the camera and
+		// the settings over to Create as they are.
+		void enter_learn();
+		void leave_learn(bool keep_scene);
+		// From the hub: the Learn workspace (a project of its own next to the
+		// executable, made the first time), in Learn mode; and lesson `lesson`, at
+		// `step`, if one is given.
+		void open_learn_workspace(int lesson, int step);
+		std::filesystem::path learn_workspace_path() const;
+		// Starts lesson `lesson` at step `step` (asking first about unsaved changes):
+		// its scene, untitled, and the setup of the steps up to that one.
+		void start_lesson(int lesson, int step);
+		void begin_lesson(int lesson, int step);
+		// Sets the lab up as step `step` of the lesson being taken begins.
+		void go_to_lesson_step(int step);
+		void apply_lesson_setup(const lessons::Setup& setup);
+		// Ends the lesson: back to the course's map. The scene and the lab stay as
+		// the lesson left them, until Learn is left.
+		void end_lesson();
+
+		// Edit -> Render: starts the path tracer at the viewport's size.
+		void enter_render_mode();
+		// Render -> Edit: frees the path tracer and restores the Edit layout.
+		void exit_render_mode();
+
+		// Caps the frame rate to the monitor refresh in Edit/Play (no point
+		// rendering the UI faster), uncaps it in Render (every frame = a sample)
+		// until the preview has all its samples.
+		void apply_frame_pacing();
+		void update_render_pacing();
+		bool m_RenderIdle = false; // Render mode with a converged preview
+
+		// The dock layouts: Edit's, Render's and Learn's. Create swaps Edit's and
+		// Render's as it crosses between them (Play shares Edit's; with Per-Mode
+		// Layouts off they are one), and Learn has its own whatever it is doing.
+		enum class LayoutFamily { Edit, Render, Learn };
+		LayoutFamily layout_family() const;
+		static const char* layout_file(LayoutFamily family); // "layout_edit.ini", ...
+		std::string& layout_stash(LayoutFamily family);
+		// After the workspace or the scene state changed: if the family did, the
+		// layout being left is kept in memory and the new family's comes in.
+		void switch_layout(LayoutFamily from);
+		// Learn's layout when none was saved: its page on the left, the Scene View
+		// beside it, the Path Inspector under that.
+		void build_learn_layout(ImGuiID dockspace);
 
 		// --- Layout persistence (explicit-save model) ---
 		// ImGui's continuous imgui.ini autosave is disabled. Within a session,
@@ -77,10 +156,19 @@ namespace editor {
 		void duplicate_selected_entity();
 
 		// --- Project Management ---
-		void create_project(const std::filesystem::path& path);
-		void load_project(const std::filesystem::path& path);
+		void create_project(const std::filesystem::path& path, bool recent = true);
+		// Opens the project at `path`; `recent` lists it in the hub's recents.
+		void load_project(const std::filesystem::path& path, bool recent = true);
+		// Back to the hub: leaves Play, Render and Learn, and empties the scene.
+		void close_project();
+		// File > Close Project, Open Project..., Open Recent and New Project...:
+		// asking first about unsaved changes.
+		void request_close_project();
+		void request_open_project(const std::filesystem::path& path);
+		void request_new_project();
 		void load_engine_config();
 		void save_engine_config();
+		void track_window(); // keeps m_Window up to date, every frame
 		void add_recent_project(const std::string& path);
 
 		// Picks which scene to open when a project loads: the one last edited in
@@ -104,6 +192,9 @@ namespace editor {
 		// Moves camera + entity tracks to time t and restarts accumulation
 		// (with a transform + BVH/SSBO rebuild when entity tracks exist).
 		void apply_animation_at(float t);
+		// What the animation's path inspector tracks drive: the Path Inspector
+		// and the Trail View, when they are open (Render mode).
+		InspectorTargets inspector_targets();
 
 		// --- Scene Management ---
 		void new_scene();
@@ -125,7 +216,7 @@ namespace editor {
 		// --- Unsaved-changes guard ---
 		// request_* check m_SceneDirty first; if dirty they park the action and
 		// show the "Unsaved Changes" modal, which then calls perform_pending_action.
-		enum class PendingAction { None, NewScene, OpenScene, Exit };
+		enum class PendingAction { None, NewScene, OpenScene, Exit, StartLesson, CloseProject, OpenProject, NewProject };
 		void request_exit();
 		void request_new_scene();
 		void request_open_scene(const std::string& vfs_path);
@@ -137,10 +228,22 @@ namespace editor {
 		std::filesystem::path m_ProjectPath;
 		std::string m_CurrentScenePath;
 		SceneState m_SceneState = SceneState::Edit;
+		Workspace m_Workspace = Workspace::Create;
 		std::vector<std::string> m_RecentProjects;
+		// Folder the last project was created in: the hub offers it again.
+		std::string m_LastProjectLocation;
 		// Per-project last-edited scene (project folder -> vfs scene path), so a
 		// project reopens where you left off instead of a fixed "main.json".
 		std::map<std::string, std::string> m_LastScenes;
+		// The window as save_engine_config writes it: whether it is maximized, and
+		// the size and place it has when it isn't (kept while it is).
+		struct SavedWindow {
+			std::optional<raytrail::AppConfig::Position> position;
+			int width = 0;
+			int height = 0;
+			bool maximized = false;
+		};
+		SavedWindow m_Window;
 
 		char m_NewSceneInput[256] = "my_new_scene";
 		int m_GizmoType = 7; // ImGuizmo::TRANSLATE
@@ -164,6 +267,13 @@ namespace editor {
 		std::string m_ExportGameScene; // vfs path of the scene the game boots into
 		PendingAction m_PendingAction = PendingAction::None;
 		std::string m_PendingScenePath;
+		std::filesystem::path m_PendingProjectPath; // PendingAction::OpenProject's
+
+		// What was asked this frame of things that free or remake what this
+		// frame has already drawn (the path tracer's image, the scene, the
+		// project): run at the start of the next frame, in order.
+		std::vector<std::function<void()>> m_NextFrame;
+		void next_frame(std::function<void()> call) { m_NextFrame.push_back(std::move(call)); }
 
 		// --- Unsaved-changes marker (window title "*") ---
 		bool m_SceneDirty = false;
@@ -191,8 +301,9 @@ namespace editor {
 		// --- Panel visibility (per mode; Play shares Edit's set) ---
 		// Edit defaults to the scene-building panels; Render swaps the content
 		// browser/console out for the animation timeline, so the two modes feel
-		// like different workspaces. Toggled in View > Panels, saved in the
-		// engine config.
+		// like different workspaces; Learn keeps to its page, the Scene View and
+		// the Path Inspector (its page is always there). Toggled in View > Panels,
+		// saved in the engine config.
 		struct PanelSet {
 			bool hierarchy = true;
 			bool inspector = true;
@@ -200,18 +311,29 @@ namespace editor {
 			bool console = true;
 			bool animation = true;
 			bool raytracer_settings = true; // only drawn in Render mode anyway
+			bool path_inspector = true;     // Render mode only
+			bool trail_view = false;        // the path inspector's Trail View (Render mode)
+			bool camera_preview = true;     // what a scene camera sees (CameraPreviewPanel)
 		};
 		PanelSet m_PanelsEdit{ .hierarchy = true, .inspector = true, .browser = true,
 							   .console = true, .animation = false, .raytracer_settings = true };
 		PanelSet m_PanelsRender{ .hierarchy = true, .inspector = true, .browser = false,
 								 .console = false, .animation = true, .raytracer_settings = true };
-		PanelSet& active_panels() { return m_SceneState == SceneState::Render ? m_PanelsRender : m_PanelsEdit; }
+		PanelSet m_PanelsLearn{ .hierarchy = false, .inspector = false, .browser = false, .console = false,
+								.animation = false, .raytracer_settings = false, .path_inspector = true,
+								.trail_view = false, .camera_preview = false };
+		PanelSet& active_panels() {
+			if (m_Workspace == Workspace::Learn) return m_PanelsLearn;
+			return m_SceneState == SceneState::Render ? m_PanelsRender : m_PanelsEdit;
+		}
 
 		// --- Animation (camera track + entity component tracks) ---
 		SceneAnimation m_Animation;
 		AnimationPanel m_AnimationPanel;
 		bool m_ShowAnimRenderModal = false;
 		bool m_IsRenderingAnim = false; // drives the frame loop in draw_modals
+		bool m_AnimTrailView = false;   // render the Trail View (rasterized), not the path-traced image
+		int  m_TrailImageSamples = 4;   // path-traced samples per frame for the image on its render camera
 		int  m_AnimFps = 30;
 		int  m_AnimRenderFrame = 0;
 		int  m_AnimTotalFrames = 0;
@@ -229,23 +351,107 @@ namespace editor {
 		std::string m_ExportPath = "";
 
 		// --- Camera ---
-		me::components::CameraComponent m_EditorCamera;
+		raytrail::components::CameraComponent m_EditorCamera;
 		// Three-quarter view of the origin, like Blender's default camera: it shows
 		// two sides and the top of an object instead of a flat front face. The
 		// rotation (atan(5/10) down, 225 deg) aims exactly at the default target, so
 		// the view doesn't jump when flying starts.
-		me::components::TransformComponent m_EditorCameraTransform = {
+		raytrail::components::TransformComponent m_EditorCameraTransform = {
 			{7.07f, 5.0f, 7.07f},
 			{-26.57f, 225.0f, 0.0f},
 			{1.0f, 1.0f, 1.0f}
 		};
 		bool m_IsFlying = false;
 		Vector3 m_OrbitTarget = { 0.0f, 0.0f, 0.0f };
+		// The camera flying: the Scene View's (the editor camera) or the Trail
+		// View's, whichever the right button was pressed over. The view flown
+		// takes the focus, and the cursor comes back where the flight began.
+		bool m_FlyingTrailView = false;
+		Vector2 m_FlyCursor{};
+		const char* m_FocusWindow = nullptr; // a window to focus in the next UI frame
+		const char* m_FocusAfter = nullptr;  // and one to focus in the frame after it
+		// The right button held over a view flies its camera: the mouse is the
+		// camera's until it is let go (see begin_fly).
+		void begin_fly(bool trail_view);
+		void end_fly();
+		// The Trail View is on screen (Render mode, with the Path Inspector).
+		bool trail_view_shown();
+		// F, for a view's camera, goes to the Trail View: it's under the mouse,
+		// or it's the one selected and the Scene View isn't under the mouse.
+		bool trail_view_targeted();
 
 		// --- Sub-Systems ---
-		me::systems::RaytracerSystem m_Raytracer;
+		raytrail::systems::RaytracerSystem m_Raytracer;
 
-		// Play mode renders through the path tracer (toolbar "RT" toggle, set in
+		// A view and techniques whose GPU build still has to be compiled: they
+		// take over a few frames later, so that the toast saying the window is
+		// about to freeze while it compiles is on screen first (set_tracer).
+		raytrail::systems::DebugView m_PendingView = raytrail::systems::DebugView::Image;
+		raytrail::systems::RaytracerSystem::Techniques m_PendingTechniques{};
+		raytrail::systems::RaytracerSystem::Compare m_PendingCompare = raytrail::systems::RaytracerSystem::Compare::None;
+		int m_PendingTracerFrames = 0;
+
+		// The scene's environment as it was when a widget of Raytracer Settings >
+		// Environment began to change it: the undo step's state before.
+		raytrail::scene::Environment m_EnvironmentBeforeEdit;
+
+		// A sky with an HDR map renders on the GPU with builds of the kernel of its
+		// own, compiled the first time one is needed, with the window frozen for
+		// seconds. Before the tracer renders with one not compiled yet (`view`,
+		// `techniques`, `compare`, as it will render), a toast says so, and the
+		// tracer holds for a few frames, so that the toast is on screen first.
+		// True while it holds.
+		bool hold_for_sky_build(raytrail::systems::DebugView view, const raytrail::systems::RaytracerSystem::Techniques& techniques,
+			raytrail::systems::RaytracerSystem::Compare compare);
+		int m_SkyBuildFrames = 0;
+		std::string m_SkyBuildAnnounced; // the map the toast was for: said once per map
+
+		// --- Learn mode ---
+		LearnPanel m_LearnPanel;
+		// What Learn changes, to put back when it is left: the tracer's settings,
+		// the scene's sky (a lesson's setup changes it, and it stays on a scene
+		// Learn leaves behind), the editor camera, how the Path Inspector shows
+		// samples.
+		struct LabState {
+			raytrail::systems::DebugView view = raytrail::systems::DebugView::Image;
+			float light_bounce = 1.0f;
+			bool light_bounce_only = false;
+			int preview_samples = 50;
+			int max_bounces = 3;
+			bool gi = true, soft_shadows = true, reflections = true, refraction = true;
+			raytrail::systems::RaytracerSystem::Techniques techniques{};
+			raytrail::systems::RaytracerSystem::Compare compare = raytrail::systems::RaytracerSystem::Compare::None;
+			float compare_split = 0.5f;
+			float aperture = 0.0f, focus_distance = 10.0f;
+			int cost_scale = 50;
+			float noise_scale = 0.1f;
+			raytrail::scene::Environment environment{};
+			raytrail::components::TransformComponent camera_transform{};
+			raytrail::components::CameraComponent camera{};
+			Vector3 orbit_target{};
+			bool path_samples_shown = true;
+			int path_sample_count = 32;
+		};
+		LabState capture_lab() const;
+		void restore_lab(const LabState& lab);
+		// Create as Learn found it.
+		struct CreateState {
+			LabState lab;
+			std::string scene; // the scene open ("": untitled)
+		};
+		CreateState m_CreateState;
+		bool m_LoadingLessonScene = false; // the scene loading is a lesson's: it stays untitled
+		// The lesson's scene's sky as it loaded: each step begins from it, with the
+		// intensity and the ambient fill its setup gives.
+		raytrail::scene::Environment m_LessonEnvironment{};
+		int m_PendingLesson = -1;          // the lesson PendingAction::StartLesson starts,
+		int m_PendingLessonStep = 0;       // and at which step
+		// Learn's dock layout is still to be made (see build_learn_layout), once the
+		// dockspace is known: the id of the editor's dockspace, from the last frame.
+		bool m_BuildLearnLayout = false;
+		ImGuiID m_DockspaceId = 0;
+
+		// Play mode renders through the path tracer (the Play button's menu, set in
 		// Edit mode). The raytracer starts/stops with play, renders one burst of
 		// samples per frame from the scene camera, and the viewport shows its
 		// output instead of the raster view.
@@ -257,6 +463,9 @@ namespace editor {
 		ContentBrowserPanel m_BrowserPanel;
 		ConsolePanel m_ConsolePanel;
 		ViewportPanel m_ViewportPanel;
+		PathInspectorPanel m_PathInspectorPanel; // Render mode: a pixel's path, ray by ray
+		TrailViewPanel m_TrailViewPanel;             // its paths in 3D, from a camera of their own
+		CameraPreviewPanel m_CameraPreviewPanel;     // what the selected camera sees
 		ProjectHubPanel m_HubPanel;
 
 		// --- Layout ---
@@ -270,6 +479,7 @@ namespace editor {
 		// arrangement without touching disk (disk changes only via Save Layout).
 		std::string m_LayoutMemEdit;
 		std::string m_LayoutMemRender;
+		std::string m_LayoutMemLearn;
 
 		// -- Command History --
 		editor::CommandHistory m_CommandHistory;

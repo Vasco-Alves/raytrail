@@ -1,0 +1,60 @@
+{
+    "title": "The cross product",
+    "summary": "Two vectors multiplied into a third at right angles to both, as long as the parallelogram they span is large: the way a surface faces.",
+    "steps": [
+        {
+            "title": "At right angles to both",
+            "text": [
+                "The **cross product** of two vectors in space is a third vector, at right angles to both of them: $$\\mathbf{a} \\times \\mathbf{b} = (a_y b_z - a_z b_y,\\; a_z b_x - a_x b_z,\\; a_x b_y - a_y b_x)$$",
+                "Here $\\mathbf{a}$ and $\\mathbf{b}$ lie on the ground, so their cross product stands straight up from it, or points straight down."
+            ],
+            "try": [
+                "Drag the tips of $\\mathbf{a}$ and $\\mathbf{b}$ across the ground, and turn the view to see $\\mathbf{a} \\times \\mathbf{b}$ standing on it."
+            ],
+            "figure": { "kind": "cross", "show": [ "cross" ] }
+        },
+        {
+            "title": "Its length is an area",
+            "text": [
+                "The cross product's length is the area of the parallelogram $\\mathbf{a}$ and $\\mathbf{b}$ span, $\\theta$ the angle between them: $$\\lVert \\mathbf{a} \\times \\mathbf{b} \\rVert = \\lVert \\mathbf{a} \\rVert \\, \\lVert \\mathbf{b} \\rVert \\sin\\theta$$",
+                "Pointing the same way, they span nothing and it is zero; at right angles, it is as long as it can be for their lengths."
+            ],
+            "try": [
+                "Make $\\mathbf{a}$ and $\\mathbf{b}$ point the same way: the parallelogram flattens, and the cross product is gone."
+            ],
+            "figure": { "kind": "cross", "show": [ "parallelogram", "cross", "area" ] }
+        },
+        {
+            "title": "Order matters",
+            "text": [
+                "Swap them and the cross product turns round: $\\mathbf{b} \\times \\mathbf{a} = -\\,\\mathbf{a} \\times \\mathbf{b}$. Unlike the dot product's, its order counts.",
+                "Which way it points follows the **right-hand rule**: curl the fingers of your right hand from $\\mathbf{a}$ round to $\\mathbf{b}$, and your thumb points along $\\mathbf{a} \\times \\mathbf{b}$."
+            ],
+            "try": [
+                "Drag $\\mathbf{b}$ round to the other side of $\\mathbf{a}$: the cross product flips from up to down."
+            ],
+            "figure": { "kind": "cross", "show": [ "parallelogram", "cross", "swap" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "On the ground, the area is $|a_z b_x - a_x b_z|$: the one component the cross product has. Two vectors at right angles make it easiest."
+            ],
+            "task": "Make the parallelogram's area ${k}$.",
+            "figure": { "kind": "cross", "show": [ "parallelogram", "cross" ], "goal": { "area": "random" } }
+        },
+        {
+            "title": "How a surface faces",
+            "text": [
+                "A triangle's corners $\\mathbf{A}$, $\\mathbf{B}$ and $\\mathbf{C}$ give two of its edges, $\\mathbf{B} - \\mathbf{A}$ and $\\mathbf{C} - \\mathbf{A}$. Their cross product is at right angles to the triangle: its **normal**, the way it faces. Normalized, it is what Lambert's law dots with the direction to a light.",
+                "The order of the corners decides which side it comes out of: anticlockwise as you look at the triangle, and the normal points at you. Renderers use that to tell a triangle's front from its back."
+            ],
+            "figure": { "kind": "cross", "show": [ "parallelogram", "cross", "swap" ] }
+        }
+    ],
+    "references": [
+        { "title": "Cross products, Chapter 10 of Essence of linear algebra", "by": "3Blue1Brown", "url": "https://www.youtube.com/watch?v=eu6i7WJeinw", "watch": true },
+        { "title": "The vector product, chapter 4 of Immersive Linear Algebra", "by": "J. Ström, K. Åström and T. Akenine-Möller", "url": "http://immersivemath.com/ila/ch04_vectorproduct/ch04.html" },
+        { "title": "Cross product", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Cross_product" }
+    ]
+}

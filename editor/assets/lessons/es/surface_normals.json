@@ -1,0 +1,44 @@
+{
+	"title": "Normales de superficie",
+	"summary": "Hacia dónde mira una superficie donde cae un rayo: cómo se calcula en una esfera, cómo se muestra como un color y cómo se le da la vuelta para que mire al rayo.",
+	"steps": [
+		{
+			"title": "Hacia dónde mira",
+			"text": [
+				"Donde cae un rayo, lo siguiente que necesita saber un trazador de rayos es hacia dónde mira ahí la superficie: su **normal**, la dirección que sale recta de ella, en ángulo recto con la superficie. Cuánta luz recibe la superficie y hacia dónde sale de ella el siguiente rayo: las dos cosas parten de la normal.",
+				"En una esfera es fácil. El radio que va del centro $\\mathbf{C}$ al punto $\\mathbf{P}$ está en ángulo recto con la superficie, así que la normal es ese radio, dividido entre su longitud para que sea un vector unitario: $$\\mathbf{n} = \\frac{\\mathbf{P} - \\mathbf{C}}{r}$$"
+			],
+			"try": [
+				"Fíjate en cómo gira la normal mientras el rayo barre la circunferencia: cerca de la parte de arriba apunta hacia arriba, y cerca de la de abajo, hacia abajo.",
+				"Arrastra la punta del rayo, o $\\mathbf{O}$, para que caiga en cualquier punto de la circunferencia."
+			]
+		},
+		{
+			"title": "Una normal como color",
+			"text": [
+				"Cada una de las tres componentes de una normal está entre −1 y 1. Súmales 1 y divídelas entre dos, y cada una queda entre 0 y 1: un color, con la $x$ como rojo, la $y$ como verde y la $z$ como azul. *Ray Tracing in One Weekend* pinta así su primera esfera, y es lo que muestra la vista Normales del path tracer, ahora en la Vista de escena, junto a esta página.",
+				"Una superficie que mira hacia arriba, $(0, 1, 0)$, sale verde claro, $(0.5, 1, 0.5)$; una que mira a la derecha, rosa; una que mira hacia ti, a lo largo de $z$, lila. La figura es un corte de una esfera por donde $z$ vale 0, así que todos los colores de su borde tienen el azul a la mitad."
+			],
+			"try": [
+				"Pasa el ratón sobre la imagen de la Vista de escena: el recuadro emergente te dice cuál es la normal que hay bajo el ratón."
+			]
+		},
+		{
+			"title": "Desde dentro",
+			"text": [
+				"Un rayo puede encontrarse con una superficie desde cualquiera de sus dos lados. Un rayo que empieza dentro de una bola de vidrio se encuentra con su superficie al salir, donde la normal de la esfera apunta en el mismo sentido que el rayo: lejos de donde viene.",
+				"El signo de un producto escalar dice de qué lado: si $\\mathbf{D} \\cdot \\mathbf{n} < 0$, los dos están enfrentados y el rayo viene de fuera; si es mayor que 0, viene de dentro. El path tracer de Raytrail, como el del libro, guarda la respuesta en `front_face` y le da la vuelta a la normal para que mire al rayo, de modo que lo que venga después pueda contar con ello. El vidrio también necesita la respuesta: la luz se desvía hacia un lado al entrar en él y hacia el otro al salir."
+			],
+			"try": [
+				"Arrastra $\\mathbf{O}$ dentro de la circunferencia: el rayo se encuentra con la superficie desde dentro, y su normal se da la vuelta."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Cada punto de la circunferencia mira en su propia dirección, y solo uno mira en la dirección que pide el ejercicio. Encuéntralo y haz que el rayo caiga ahí desde fuera: el color del punto donde cae te dice lo cerca que estás."
+			],
+			"task": "Apunta el rayo para que, donde caiga, la circunferencia mire hacia $({x}, {y})$."
+		}
+	]
+}

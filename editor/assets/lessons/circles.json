@@ -1,0 +1,48 @@
+{
+    "title": "Circles",
+    "summary": "Every point at one distance from a centre: the circle's equation, and telling inside from outside.",
+    "steps": [
+        {
+            "title": "One distance from a centre",
+            "text": [
+                "A **circle** is every point at the same distance, its **radius** $r$, from one point, its **centre** $\\mathbf{C}$. A point $\\mathbf{Q}$ is on it exactly when $$\\lVert \\mathbf{Q} - \\mathbf{C} \\rVert = r$$",
+                "Nearer than $r$ to the centre, it is inside; further, outside."
+            ],
+            "try": [
+                "Drag $\\mathbf{Q}$ in and out of the circle.",
+                "Drag the point on the circle to change its radius, and $\\mathbf{C}$ to move the whole circle."
+            ],
+            "figure": { "kind": "circle", "show": [ "distance" ] }
+        },
+        {
+            "title": "The circle's equation",
+            "text": [
+                "Square both sides, to be rid of the square root in the length, and write it out in coordinates: $$(x - c_x)^2 + (y - c_y)^2 = r^2$$ Every point $(x, y)$ that makes it true is on the circle, and no other point does.",
+                "Squared, the test costs less and tells as much: compare $\\lVert \\mathbf{Q} - \\mathbf{C} \\rVert^2$ with $r^2$. Less: inside. More: outside."
+            ],
+            "try": [
+                "Move $\\mathbf{C}$ off the origin and watch the equation change with it."
+            ],
+            "figure": { "kind": "circle", "show": [ "distance", "equation" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "The points snap to half steps. With the radius at $2.5$, $r^2 = 6.25$: look for steps across and up whose squares add up to that."
+            ],
+            "task": "Put $\\mathbf{Q}$ exactly on the circle, anywhere but where the radius's own point is.",
+            "figure": { "kind": "circle", "show": [ "equation" ], "goal": { "on_circle": true } }
+        },
+        {
+            "title": "In 3D, a sphere",
+            "text": [
+                "The same equation with a third coordinate is a **sphere**: $$(x - c_x)^2 + (y - c_y)^2 + (z - c_z)^2 = r^2$$ the simplest shape a ray tracer draws, and the first one every ray tracer draws.",
+                "The next lesson puts a ray and a circle together: where does the ray cross it?"
+            ],
+            "figure": { "kind": "circle", "show": [ "distance", "equation" ] }
+        }
+    ],
+    "references": [
+        { "title": "Circle", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Circle" }
+    ]
+}

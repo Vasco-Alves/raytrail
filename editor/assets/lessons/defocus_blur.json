@@ -1,0 +1,82 @@
+{
+    "title": "Defocus blur",
+    "summary": "A real lens has a size: only one distance comes out sharp, nearer and further things blur, and the wider the lens, the more.",
+    "scene": "scenes/materials.json",
+    "steps": [
+        {
+            "title": "A pinhole, and a lens",
+            "text": [
+                "Every ray so far has left from one point, the eye, as if through a pinhole, and everything comes out sharp, near and far. A real camera has a lens instead, millimetres or centimetres across, and the light for one pixel comes through all of it.",
+                "A lens bends the rays from all over it so that they meet again at one distance, the **focus distance**: a point there lands on a single pixel, sharp. In the figure, a pixel's rays leave from all over the lens and cross on the plane in focus."
+            ],
+            "try": [
+                "Slide $a$, the lens's radius, down to 0: a pinhole, its rays all one."
+            ],
+            "figure": { "kind": "lens", "show": [ "rays", "aperture" ] },
+            "setup": {
+                "camera": { "position": [ 7.5, 1.6, 4.5 ], "target": [ -2.0, 1.0, -0.5 ], "fov": 40 },
+                "view": "image"
+            }
+        },
+        {
+            "title": "In focus, and out of it",
+            "text": [
+                "A point nearer or further than the focus distance gets the pixel's rays spread out: they haven't met yet, or have crossed and are parting. So the point is seen in a patch of pixels instead of one, as a small disc, and looks blurred. The further it is from the plane in focus, the bigger the disc, and the wider the lens, the bigger too.",
+                "In the figure, each ball's bar is how wide the pixel's rays are where the ball is, and above, how blurred it comes out in the image."
+            ],
+            "try": [
+                "Slide the focus onto each ball in turn: the one on the plane in focus comes out sharp."
+            ],
+            "figure": { "kind": "lens", "show": [ "rays", "objects", "aperture", "focus" ] }
+        },
+        {
+            "title": "In the path tracer",
+            "text": [
+                "Raytrail's path tracer does as the book does. Each sample's ray starts from a random spot of a disc round the eye, as wide as the lens, and is aimed at the point the pixel's own ray reaches at the focus distance; the samples average into the blur. With the aperture at 0, the camera is a pinhole again.",
+                "Beside this page, the spheres are seen along their row, at different distances, with the aperture at 0.15 and the focus on the mirror sphere in the middle: it is sharp, and the copper sphere near the camera and the glass one at the far end are blurred."
+            ],
+            "try": [
+                "In Raytracer Settings, under Camera & Lens, slide the Aperture and the Focus Distance.",
+                "Click a sphere in the Scene View: the focus moves onto it."
+            ],
+            "setup": {
+                "aperture": 0.15,
+                "focus_distance": 7.8,
+                "samples": 200
+            }
+        },
+        {
+            "title": "Further away",
+            "text": [
+                "Now the focus is on the glass sphere at the far end of the row. It is sharp, and the spheres nearer the camera blur, the nearest the most. Photographers do this to lead the eye: what is sharp is what the picture is about."
+            ],
+            "setup": {
+                "focus_distance": 11.8
+            }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "The balls are 3, 6 and 9 away from the lens. The near one and the far one come out as blurred with the focus somewhere between them. But where?"
+            ],
+            "task": "Focus so that the near ball and the far one come out just as blurred.",
+            "figure": { "kind": "lens", "show": [ "rays", "objects", "focus" ], "goal": { "balance": true } },
+            "setup": {
+                "aperture": 0.0
+            }
+        },
+        {
+            "title": "Not halfway",
+            "text": [
+                "The answer is 4.5, not 6. How blurred a point at depth $z$ comes out goes with $\\left|\\frac{1}{F} - \\frac{1}{z}\\right|$, $F$ being the focus distance: what counts is how far apart the two inverses are, not the two distances. Near things change faster in $\\frac{1}{z}$, so the plane in focus has to be nearer them: $$\\frac{1}{F} = \\frac{1}{2}\\left(\\frac{1}{z_1} + \\frac{1}{z_2}\\right)$$",
+                "It is why the sharp zone, the **depth of field**, reaches further behind the plane in focus than in front of it."
+            ],
+            "figure": { "kind": "lens", "show": [ "rays", "objects", "aperture", "focus" ] }
+        }
+    ],
+    "references": [
+        { "title": "Ray Tracing in One Weekend: Defocus Blur", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" },
+        { "title": "Depth of field", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Depth_of_field" },
+        { "title": "Circle of confusion", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Circle_of_confusion" }
+    ]
+}

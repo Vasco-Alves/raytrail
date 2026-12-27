@@ -1,0 +1,71 @@
+{
+    "title": "Adding and scaling vectors",
+    "summary": "One move after another, the same move longer or turned round, and the move between two others.",
+    "steps": [
+        {
+            "title": "One move after another",
+            "text": [
+                "Make the move $\\mathbf{u}$, then the move $\\mathbf{v}$: where you end up is their **sum**, $\\mathbf{u} + \\mathbf{v}$. In the figure $\\mathbf{v}$ is drawn again from the tip of $\\mathbf{u}$, *tip to tail*, and the sum goes from the start of one to the end of the other.",
+                "In numbers, the components add up, each with its own: $$\\mathbf{u} + \\mathbf{v} = (u_x + v_x,\\; u_y + v_y)$$"
+            ],
+            "try": [
+                "Drag the tips of $\\mathbf{u}$ and $\\mathbf{v}$, and check the sum's numbers against theirs.",
+                "Make $\\mathbf{v}$ the move that brings you back to the origin: what is the sum then?"
+            ],
+            "figure": { "kind": "vector_sum", "show": [ "sum" ] }
+        },
+        {
+            "title": "In either order",
+            "text": [
+                "Take $\\mathbf{v}$ first and then $\\mathbf{u}$, and you end up in the same place: $\\mathbf{u} + \\mathbf{v} = \\mathbf{v} + \\mathbf{u}$. The two ways round are the sides of a **parallelogram**, and the sum is the diagonal across it."
+            ],
+            "try": [
+                "Point $\\mathbf{u}$ and $\\mathbf{v}$ the same way: the parallelogram flattens, and the sum is simply longer."
+            ],
+            "figure": { "kind": "vector_sum", "show": [ "sum", "parallelogram" ] }
+        },
+        {
+            "title": "Scaling",
+            "text": [
+                "Multiply a vector by a number $k$ and each component is multiplied by it: $$k\\,\\mathbf{u} = (k\\,u_x,\\; k\\,u_y)$$ The arrow stays on its line, and its length is multiplied by $k$.",
+                "Above 1 it stretches, between 0 and 1 it shrinks, at 0 it's gone, and below 0 it turns round and points the other way. A number used like this is called a **scalar**: it scales."
+            ],
+            "try": [
+                "Drag $k$ along its slider, through $0$ and below.",
+                "Find the $k$ that turns $\\mathbf{u}$ round and keeps its length."
+            ],
+            "figure": { "kind": "vector_sum", "show": [ "scale" ] }
+        },
+        {
+            "title": "Subtracting",
+            "text": [
+                "$\\mathbf{u} - \\mathbf{v}$ is $\\mathbf{u} + (-1)\\,\\mathbf{v}$: add $\\mathbf{v}$ turned round. In the figure it is drawn where it means most, from the tip of $\\mathbf{v}$ to the tip of $\\mathbf{u}$.",
+                "That is the vector from one point to another, again: the tips of $\\mathbf{v}$ and $\\mathbf{u}$ are points, and $\\mathbf{u} - \\mathbf{v}$ is the move from the first to the second."
+            ],
+            "try": [
+                "Make $\\mathbf{u} - \\mathbf{v}$ zero: where do the two tips have to be?"
+            ],
+            "figure": { "kind": "vector_sum", "show": [ "difference" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Many pairs of moves add up to the same place: any one of them will do."
+            ],
+            "task": "Make $\\mathbf{u} + \\mathbf{v} = ({x}, {y})$, with neither of them zero.",
+            "figure": { "kind": "vector_sum", "goal": { "sum": "random" } }
+        },
+        {
+            "title": "A ray is a sum",
+            "text": [
+                "This is why adding and scaling matter to a ray tracer. A ray starts at a point $\\mathbf{O}$ and goes in a direction $\\mathbf{D}$, and the point at a distance $t$ along it is $$\\mathbf{P}(t) = \\mathbf{O} + t\\,\\mathbf{D}$$ a point plus a scaled vector. Every point a ray passes through is one of these sums, each with its own $t$.",
+                "Rays come back in *Lines, rays and segments*, and at the end of this part a ray meets a circle: the first thing any ray tracer works out."
+            ],
+            "figure": { "kind": "vector_sum", "show": [ "scale" ] }
+        }
+    ],
+    "references": [
+        { "title": "Linear combinations, span, and basis vectors, Chapter 2 of Essence of linear algebra", "by": "3Blue1Brown", "url": "https://www.youtube.com/watch?v=k7RM-ot2NWY", "watch": true },
+        { "title": "Vectors, chapter 2 of Immersive Linear Algebra", "by": "J. Ström, K. Åström and T. Akenine-Möller", "url": "http://immersivemath.com/ila/ch02_vectors/ch02.html" }
+    ]
+}

@@ -11,8 +11,8 @@
 
 #include <raylib.h>
 #include <nlohmann/json.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/systems/raytracer_system.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/systems/raytracer_system.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -35,9 +35,9 @@ namespace editor {
 	// Pushes an evaluated keyframe onto the live camera + raytracer settings.
 	// (Shared by scrubbing, preview playback and the offline animation render.)
 	inline void apply_keyframe(const CameraKeyframe& k,
-		me::components::TransformComponent& cam_transform,
-		me::components::CameraComponent& camera,
-		me::systems::RaytracerSystem& raytracer) {
+		raytrail::components::TransformComponent& cam_transform,
+		raytrail::components::CameraComponent& camera,
+		raytrail::systems::RaytracerSystem& raytracer) {
 		cam_transform.position = k.position;
 		camera.target = k.target;
 		camera.fov = k.fov;

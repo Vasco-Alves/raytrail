@@ -10,16 +10,16 @@
 // that triggers report overlaps without colliding, that raycasts hit the right
 // bodies, and that removing a body mid-play emits the exit event.
 
-#include <mini-ecs/registry.hpp>
-#include <mini-engine-raylib/systems/physics_system.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
-#include <mini-engine-raylib/ecs/physics_components.hpp>
+#include <raytrail/ecs/ecs.hpp>
+#include <raytrail/systems/physics_system.hpp>
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/ecs/physics_components.hpp>
 
 #include <cmath>
 #include <iostream>
 #include <vector>
 
-using namespace me::components;
+using namespace raytrail::components;
 
 static int g_failures = 0;
 
@@ -31,7 +31,7 @@ static int g_failures = 0;
 		}                                                                      \
 	} while (0)
 
-static me::Entity make_body(me::Registry& reg, const char* name, Vector3 pos,
+static raytrail::Entity make_body(raytrail::Registry& reg, const char* name, Vector3 pos,
 	RigidBodyType type, bool trigger = false) {
 	auto e = reg.create_entity();
 	e.add_component(TagComponent{ name });
@@ -47,15 +47,15 @@ static me::Entity make_body(me::Registry& reg, const char* name, Vector3 pos,
 }
 
 // Steps the simulation and appends every contact event produced.
-static void step(me::Registry& reg, int frames, std::vector<me::physics::ContactEvent>& out) {
+static void step(raytrail::Registry& reg, int frames, std::vector<raytrail::physics::ContactEvent>& out) {
 	for (int i = 0; i < frames; ++i) {
-		me::physics::update(reg, 1.0f / 60.0f);
-		for (const auto& ev : me::physics::consume_contact_events()) out.push_back(ev);
+		raytrail::physics::update(reg, 1.0f / 60.0f);
+		for (const auto& ev : raytrail::physics::consume_contact_events()) out.push_back(ev);
 	}
 }
 
-static bool has_event(const std::vector<me::physics::ContactEvent>& events,
-	me::entity::entity_id a, me::entity::entity_id b, bool entered) {
+static bool has_event(const std::vector<raytrail::physics::ContactEvent>& events,
+	raytrail::entity::entity_id a, raytrail::entity::entity_id b, bool entered) {
 	for (const auto& ev : events) {
 		if (ev.entered != entered) continue;
 		if ((ev.a == a && ev.b == b) || (ev.a == b && ev.b == a)) return true;
@@ -66,8 +66,8 @@ static bool has_event(const std::vector<me::physics::ContactEvent>& events,
 // enters minus exits for a pair: +1 while touching, 0 once fully separated.
 // (A settling body can legitimately chatter enter/exit/enter — only the net
 // balance is deterministic.)
-static int net_contacts(const std::vector<me::physics::ContactEvent>& events,
-	me::entity::entity_id a, me::entity::entity_id b) {
+static int net_contacts(const std::vector<raytrail::physics::ContactEvent>& events,
+	raytrail::entity::entity_id a, raytrail::entity::entity_id b) {
 	int net = 0;
 	for (const auto& ev : events) {
 		if ((ev.a == a && ev.b == b) || (ev.a == b && ev.b == a))
@@ -79,8 +79,8 @@ static int net_contacts(const std::vector<me::physics::ContactEvent>& events,
 int main() {
 	std::cout << "[physics_events] running...\n";
 
-	me::physics::init();
-	me::Registry reg;
+	raytrail::physics::init();
+	raytrail::Registry reg;
 
 	auto floor = make_body(reg, "Floor", { 0, 0, 0 }, RigidBodyType::Static);
 	floor.add_component(BoxColliderComponent{ { 10.0f, 0.5f, 10.0f } });
@@ -94,10 +94,10 @@ int main() {
 	auto drop = make_body(reg, "Drop", { 50, 3, 0 }, RigidBodyType::Dynamic);
 	drop.add_component(SphereColliderComponent{ 0.5f });
 
-	me::physics::on_play(reg);
+	raytrail::physics::on_play(reg);
 
 	// --- fall, land, overlap: 3 simulated seconds ---
-	std::vector<me::physics::ContactEvent> events;
+	std::vector<raytrail::physics::ContactEvent> events;
 	step(reg, 180, events);
 
 	// the ball hit the floor and is resting on it now (net one live contact)
@@ -116,41 +116,41 @@ int main() {
 	CHECK(ball_t && std::fabs(ball_t->position.y - 1.0f) < 0.2f);
 
 	// --- raycasts ---
-	auto hit = me::physics::raycast({ 5, 5, 0 }, { 0, -1, 0 }, 100.0f); // clear floor area
+	auto hit = raytrail::physics::raycast({ 5, 5, 0 }, { 0, -1, 0 }, 100.0f); // clear floor area
 	CHECK(hit.hit);
 	CHECK(hit.entity == floor.get_id());
 	CHECK(std::fabs(hit.distance - 4.5f) < 0.05f); // floor top is at y = 0.5
 	CHECK(hit.normal.y > 0.9f);
 
-	hit = me::physics::raycast({ 0, 5, 0 }, { 0, -1, 0 }, 100.0f);      // straight at the ball
+	hit = raytrail::physics::raycast({ 0, 5, 0 }, { 0, -1, 0 }, 100.0f);      // straight at the ball
 	CHECK(hit.hit && hit.entity == ball.get_id());
 
-	hit = me::physics::raycast({ 0, 5, 100 }, { 0, -1, 0 }, 100.0f);    // empty space
+	hit = raytrail::physics::raycast({ 0, 5, 100 }, { 0, -1, 0 }, 100.0f);    // empty space
 	CHECK(!hit.hit);
 
-	hit = me::physics::raycast({ 5, 5, 0 }, { 0, -1, 0 }, 2.0f);        // too short to reach
+	hit = raytrail::physics::raycast({ 5, 5, 0 }, { 0, -1, 0 }, 2.0f);        // too short to reach
 	CHECK(!hit.hit);
 
 	// --- removing a body mid-play emits the exit for its live contacts ---
 	// (covers the sleeping case: a settled body's removal isn't reported by
 	// Jolt, the engine flushes the pair itself)
-	me::physics::remove_body(reg, ball.get_id());
-	for (const auto& ev : me::physics::consume_contact_events()) events.push_back(ev);
+	raytrail::physics::remove_body(reg, ball.get_id());
+	for (const auto& ev : raytrail::physics::consume_contact_events()) events.push_back(ev);
 	step(reg, 2, events);
 	CHECK(has_event(events, ball.get_id(), floor.get_id(), false));
 	CHECK(net_contacts(events, ball.get_id(), floor.get_id()) == 0);
 
 	// and the ray that hit the ball now passes through to the floor
-	hit = me::physics::raycast({ 0, 5, 0 }, { 0, -1, 0 }, 100.0f);
+	hit = raytrail::physics::raycast({ 0, 5, 0 }, { 0, -1, 0 }, 100.0f);
 	CHECK(hit.hit && hit.entity == floor.get_id());
 
-	me::physics::on_stop();
+	raytrail::physics::on_stop();
 
 	// outside play mode everything degrades to inert results
-	CHECK(me::physics::consume_contact_events().empty());
-	CHECK(!me::physics::raycast({ 0, 5, 0 }, { 0, -1, 0 }, 100.0f).hit);
+	CHECK(raytrail::physics::consume_contact_events().empty());
+	CHECK(!raytrail::physics::raycast({ 0, 5, 0 }, { 0, -1, 0 }, 100.0f).hit);
 
-	me::physics::shutdown();
+	raytrail::physics::shutdown();
 
 	if (g_failures == 0) {
 		std::cout << "[physics_events] PASSED\n";

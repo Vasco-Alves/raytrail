@@ -1,0 +1,61 @@
+{
+    "title": "From space to the screen",
+    "summary": "A camera's own axes, perspective as a division by depth, and pixels: how a point of the scene lands on the image, and the way back that a ray tracer takes.",
+    "steps": [
+        {
+            "title": "The camera's own axes",
+            "text": [
+                "A camera is an object too, with a place and axes of its own. To draw what it sees, every point of the scene is first read on the camera's axes, as in the last lesson: the matrix that does it, the **view matrix**, is the inverse of the camera's model matrix.",
+                "After that the camera stands at the origin, looking straight along its axis, and the rest is the same for any camera. The figure shows it from the side: the eye on the left, looking right, the image in front of it, and a point $\\mathbf{Q}$ of the scene. Q is drawn where its ray to the eye crosses the image."
+            ],
+            "try": [
+                "Drag $\\mathbf{Q}$ about and watch where its ray crosses the image.",
+                "Take Q behind the eye."
+            ],
+            "figure": { "kind": "projection", "show": [ "ray" ] }
+        },
+        {
+            "title": "Perspective",
+            "text": [
+                "The ray makes two triangles that share the eye: a large one out to Q, with Q's height $y$ at its depth $z$, and a small one out to the image, at distance $f$, with the height $y'$ of Q's image. They have the same angles, so their sides keep the same proportions: $$\\frac{y'}{f} = \\frac{y}{z} \\quad\\to\\quad y' = \\frac{f\\,y}{z}$$",
+                "Dividing by the depth is **perspective**: twice as far, half as high. It is why far things look small, and railway lines meet in the distance."
+            ],
+            "try": [
+                "Move Q further away at the same height: its image sinks towards the axis."
+            ],
+            "figure": { "kind": "projection", "show": [ "ray", "similar", "depth" ] }
+        },
+        {
+            "title": "Pixels",
+            "text": [
+                "The image is cut into pixels: here eight, counted from the top, and Q colours the one its ray crosses. A real image has hundreds each way, but the idea is the same.",
+                "$f$, the distance from the eye to the image, sets how much the camera sees: a short one takes in a wide view, a long one a narrow one, as a zoom lens does. Cameras give it as the **field of view**, the angle the image spans; with $h$ half the image's height, $$\\tan \\frac{\\text{fov}}{2} = \\frac{h}{f}$$ In Raytrail it is the camera's Field of View in the Inspector, in degrees, from the image's bottom to its top."
+            ],
+            "try": [
+                "Slide $f$: Q's image moves from pixel to pixel, though Q stays where it is."
+            ],
+            "figure": { "kind": "projection", "show": [ "ray", "pixels", "focal" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Every point on the same ray lands on the same pixel: Q can slide along its ray and its image stays put. Pick a depth, then find a height that works there."
+            ],
+            "task": "Move $\\mathbf{Q}$ so that its image lands on pixel {pixel}.",
+            "figure": { "kind": "projection", "show": [ "ray", "pixels" ], "goal": { "pixel": "random" } }
+        },
+        {
+            "title": "And back: a ray for each pixel",
+            "text": [
+                "There are two ways to make an image from this. A **rasterizer** runs this lesson forwards: it takes each triangle's corners to the image, as Q was taken, and fills the pixels between them. A **ray tracer** runs it backwards: from the eye, through each pixel, it sends a ray out into the scene, and finds what the ray meets first.",
+                "Raytrail's path tracer builds each pixel's ray from the camera's axes: forwards, plus right and up by how far the pixel is from the image's centre, scaled by $\\tan \\frac{\\text{fov}}{2}$. The next part of the course starts there, with *One ray per pixel*."
+            ],
+            "figure": { "kind": "projection", "show": [ "ray", "pixels" ] }
+        }
+    ],
+    "references": [
+        { "title": "Camera", "by": "LearnOpenGL", "url": "https://learnopengl.com/Getting-started/Camera" },
+        { "title": "How a Pinhole Camera Works", "by": "Scratchapixel", "url": "https://www.scratchapixel.com/lessons/3d-basic-rendering/3d-viewing-pinhole-camera/how-pinhole-camera-works-part-1.html" },
+        { "title": "Coordinate Systems", "by": "LearnOpenGL", "url": "https://learnopengl.com/Getting-started/Coordinate-Systems" }
+    ]
+}

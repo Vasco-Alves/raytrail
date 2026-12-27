@@ -1,0 +1,61 @@
+{
+    "parts": [
+        {
+            "title": "Geometry in 2D",
+            "summary": "The plane, its points and vectors, lengths and angles, lines and circles: the maths a ray tracer is made of, one figure at a time, with exercises to practise on.",
+            "lessons": [
+                "points_and_coordinates.json",
+                "vectors.json",
+                "adding_and_scaling.json",
+                "length_and_direction.json",
+                "the_dot_product.json",
+                "lines_rays_and_segments.json",
+                "circles.json",
+                "where_a_ray_meets_a_circle.json"
+            ]
+        },
+        {
+            "title": "Space and transforms",
+            "summary": "A third axis, the cross product, and matrices that turn, stretch and move things: how an object takes its place in a scene, and a point of the scene its place on the screen.",
+            "lessons": [
+                "three_dimensions.json",
+                "the_cross_product.json",
+                "what_a_matrix_does.json",
+                "rotation_and_scale.json",
+                "translation.json",
+                "local_and_world.json",
+                "from_space_to_the_screen.json"
+            ]
+        },
+        {
+            "title": "Ray tracing",
+            "summary": "A ray tracer built the way Ray Tracing in One Weekend builds one: rays from a camera, which way surfaces face, many objects and smooth edges, matte, metal and glass, and a camera to place and focus.",
+            "lessons": [
+                "one_ray_per_pixel.json",
+                "surface_normals.json",
+                "many_objects.json",
+                "antialiasing.json",
+                "diffuse_surfaces.json",
+                "metal.json",
+                "glass.json",
+                "placing_the_camera.json",
+                "defocus_blur.json"
+            ]
+        },
+        {
+            "title": "Light",
+            "summary": "Where a surface's light comes from: straight from the lights, by their angle and distance, from the whole sky, after bouncing round the scene, and all of it in one equation.",
+            "lessons": [ "shadows_and_direct_light.json", "how_much_light.json", "the_sky_as_a_light.json", "light_that_bounces.json", "the_rendering_equation.json" ]
+        },
+        {
+            "title": "Less noise",
+            "summary": "Why a path-traced image starts out grainy, how fast the grain clears, and the ways to clear it sooner: samples spread evenly, drawn where the light is, two ways weighed together, and paths stopped at random.",
+            "lessons": [ "noise.json", "importance_sampling.json", "multiple_importance_sampling.json", "russian_roulette.json" ]
+        },
+        {
+            "title": "Speed",
+            "summary": "How a ray finds the one thing it hits without testing everything in the scene: a box round each shape, boxes in boxes, where to cut them, and one tree for all the copies of a model.",
+            "lessons": [ "rays_and_boxes.json", "the_bvh.json", "building_the_tree.json", "trees_in_trees.json" ]
+        }
+    ]
+}

@@ -1,22 +1,23 @@
-#include "mini-engine-raylib/core/engine.hpp"
+#include "raytrail/core/engine.hpp"
+#include <algorithm>
 #include <memory>
 #include <raylib.h>
-#include "mini-engine-raylib/input/input.hpp" 
-#include "mini-engine-raylib/input/input_defaults.hpp"
-#include "mini-engine-raylib/audio/audio.hpp" 
-#include "mini-engine-raylib/assets/assets.hpp"
-#include "mini-engine-raylib/scripting/script_manager.hpp"
-#include "mini-engine-raylib/systems/script_system.hpp"
-#include "mini-engine-raylib/systems/transform_system.hpp"
-#include "mini-engine-raylib/systems/physics_system.hpp"
-#include "mini-engine-raylib/scene/scene_manager.hpp"
-#include <mini-ecs/registry.hpp>
+#include "raytrail/input/input.hpp" 
+#include "raytrail/input/input_defaults.hpp"
+#include "raytrail/audio/audio.hpp" 
+#include "raytrail/assets/assets.hpp"
+#include "raytrail/scripting/script_manager.hpp"
+#include "raytrail/systems/script_system.hpp"
+#include "raytrail/systems/transform_system.hpp"
+#include "raytrail/systems/physics_system.hpp"
+#include "raytrail/scene/scene_manager.hpp"
+#include <raytrail/ecs/ecs.hpp>
 
-#include "mini-engine-raylib/ecs/components.hpp"
-#include "mini-engine-raylib/ecs/audio_components.hpp"
-#include "mini-engine-raylib/ecs/component_registry.hpp"
+#include "raytrail/ecs/components.hpp"
+#include "raytrail/ecs/audio_components.hpp"
+#include "raytrail/ecs/component_registry.hpp"
 
-namespace me {
+namespace raytrail {
 
 	struct EngineState {
 		std::unique_ptr<Registry> registry;
@@ -29,6 +30,47 @@ namespace me {
 
 	static EngineState s_State;
 
+	// InitWindow centres the window on its monitor's work area (the screen less the
+	// taskbar) in unsigned arithmetic: a window wider or taller than that area wraps
+	// around and lands far off screen, at 32767,32767 on Windows, where nobody sees it.
+	// A 1920x1080 game on a 1080p screen is one. raylib fixed it after the copy in
+	// vendor/ (raysan5/raylib#6119), but even then such a window opens with its title
+	// bar above the screen. So if the window isn't wholly on one monitor, shrink it to
+	// fit the primary monitor and centre it there. That also brings back a window
+	// placed where a monitor no longer is (AppConfig::position, from a past session).
+	static void keep_window_on_screen() {
+		const int monitors = GetMonitorCount();
+		if (monitors == 0) return;
+
+		// The position raylib asked for, the wrapped one included. In floats: no
+		// overflow, and exact for any real screen coordinate.
+		const Vector2 at = GetWindowPosition();
+		const float width = (float)GetScreenWidth();
+		const float height = (float)GetScreenHeight();
+		for (int m = 0; m < monitors; ++m) {
+			const Vector2 origin = GetMonitorPosition(m);
+			if (at.x >= origin.x && at.y >= origin.y
+				&& at.x + width <= origin.x + GetMonitorWidth(m)
+				&& at.y + height <= origin.y + GetMonitorHeight(m))
+				return;
+		}
+
+		// Monitor 0 is the primary one. raylib gives a monitor's whole screen, not its
+		// work area, so leave room for a taskbar and the title bar.
+		const Vector2 origin = GetMonitorPosition(0);
+		const int screen_w = GetMonitorWidth(0), screen_h = GetMonitorHeight(0);
+		const int w = std::min(GetScreenWidth(), screen_w * 9 / 10);
+		const int h = std::min(GetScreenHeight(), screen_h * 85 / 100);
+		const int x = (int)origin.x + (screen_w - w) / 2;
+		const int y = (int)origin.y + (screen_h - h) / 2;
+		// Onto the monitor first: on one with another DPI scale, Windows resizes it.
+		SetWindowPosition(x, y);
+		SetWindowSize(w, h);
+		SetWindowPosition(x, y);
+		TraceLog(LOG_WARNING, "WINDOW: %ix%i at %.0f,%.0f was not wholly on a monitor, now %ix%i on the primary one",
+			(int)width, (int)height, at.x, at.y, w, h);
+	}
+
 	bool init(const AppConfig& config) {
 		s_State.config = config;
 
@@ -36,8 +78,16 @@ namespace me {
 			SetConfigFlags(FLAG_VSYNC_HINT);
 
 		SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+		// Hidden until it is in its place: it doesn't show first where raylib puts it.
+		SetConfigFlags(FLAG_WINDOW_HIDDEN);
 
 		InitWindow(config.width, config.height, config.title.c_str());
+		if (config.position) SetWindowPosition(config.position->x, config.position->y);
+		keep_window_on_screen();
+		if (!config.hidden) ClearWindowState(FLAG_WINDOW_HIDDEN);
+		// Once shown: maximized while hidden, Windows would un-maximize it to where it
+		// was created, not to where it was then put.
+		if (config.maximized && !config.hidden) MaximizeWindow();
 		SetExitKey(0);
 
 		if (!config.vsync) {
@@ -45,10 +95,10 @@ namespace me {
 			else SetTargetFPS(0);
 		}
 
-		me::input::setup_default_bindings();
-		me::audio::init();
-		me::audio::set_master_volume(0.9f);
-		me::scripting::init();
+		raytrail::input::setup_default_bindings();
+		raytrail::audio::init();
+		raytrail::audio::set_master_volume(0.9f);
+		raytrail::scripting::init();
 
 		s_State.registry = std::make_unique<Registry>();
 
@@ -67,19 +117,19 @@ namespace me {
 		// transforms always run so edit-mode gizmo/inspector edits still rebuild.
 		if (s_State.is_playing) {
 			if (!s_State.is_paused) {
-				me::systems::script_update(dt);
-				me::physics::update(*s_State.registry, dt);
-				me::systems::script_dispatch_collisions();
+				raytrail::systems::script_update(dt);
+				raytrail::physics::update(*s_State.registry, dt);
+				raytrail::systems::script_dispatch_collisions();
 			} else if (s_State.step_frames > 0) {
 				const float fixed_dt = 1.0f / 60.0f;
-				me::systems::script_update(fixed_dt);
-				me::physics::update(*s_State.registry, fixed_dt);
-				me::systems::script_dispatch_collisions();
+				raytrail::systems::script_update(fixed_dt);
+				raytrail::physics::update(*s_State.registry, fixed_dt);
+				raytrail::systems::script_dispatch_collisions();
 				s_State.step_frames--;
 			}
 		}
 
-		me::systems::transform_update();
+		raytrail::systems::transform_update();
 	}
 
 	void run(Application& app, const AppConfig& config) {
@@ -90,9 +140,12 @@ namespace me {
 		int last_width = s_State.config.width;
 		int last_height = s_State.config.height;
 
-		while (s_State.running && !WindowShouldClose()) {
-			std::string title = s_State.config.title + " | FPS: " + std::to_string(GetFPS());
-			SetWindowTitle(title.c_str());
+		// The window's close button ends the loop unless the application keeps it open.
+		while (s_State.running && !(WindowShouldClose() && app.on_close_requested())) {
+			if (s_State.config.fps_in_title) {
+				std::string title = s_State.config.title + " | FPS: " + std::to_string(GetFPS());
+				SetWindowTitle(title.c_str());
+			}
 
 			if (IsWindowResized()) {
 				int current_width = GetScreenWidth();
@@ -104,7 +157,7 @@ namespace me {
 
 			// -- Update Subsystems & Game --
 			float dt = GetFrameTime();
-			me::input::poll();
+			raytrail::input::poll();
 
 			// Advance the world (scripts -> physics -> transforms) in one shared order.
 			world_update(dt);
@@ -114,7 +167,7 @@ namespace me {
 			// Pump streamed music buffers each frame (one-shot sounds don't need this).
 			// Runs regardless of play state so the inspector's BGM Play/Pause controls
 			// work while editing, not just in play mode.
-			me::audio::update();
+			raytrail::audio::update();
 
 			BeginDrawing();
 			ClearBackground({ 0, 0, 0, 0 });
@@ -124,9 +177,9 @@ namespace me {
 			// ==========================================
 			// 4. PROCESS ECS DEFERRED DELETIONS
 			// ==========================================
-			s_State.registry->process_deletions([&](me::entity::entity_id e) {
+			s_State.registry->process_deletions([&](raytrail::entity::entity_id e) {
 				// Release native (GPU/audio) handles before the entity row is destroyed.
-				me::ecs::release_native_handles(*s_State.registry, e);
+				raytrail::ecs::release_native_handles(*s_State.registry, e);
 				});
 
 			// ==========================================
@@ -136,19 +189,19 @@ namespace me {
 			// mid-iteration over the registry when every entity is replaced. While the
 			// simulation is live the physics world is rebuilt around the new scene;
 			// the new scene's scripts run their start() on the next frame.
-			if (me::scene_manager::has_pending_load()) {
-				if (s_State.is_playing) me::physics::on_stop();
-				me::scene_manager::apply_pending_load();
-				if (s_State.is_playing) me::physics::on_play(*s_State.registry);
+			if (raytrail::scene_manager::has_pending_load()) {
+				if (s_State.is_playing) raytrail::physics::on_stop();
+				raytrail::scene_manager::apply_pending_load();
+				if (s_State.is_playing) raytrail::physics::on_play(*s_State.registry);
 			}
 		}
 
 		app.on_shutdown();
 
 		s_State.registry.reset();
-		me::scripting::shutdown();
-		me::assets::release_all();
-		me::audio::shutdown();
+		raytrail::scripting::shutdown();
+		raytrail::assets::release_all();
+		raytrail::audio::shutdown();
 
 		CloseWindow();
 	}
@@ -164,4 +217,4 @@ namespace me {
 	bool is_paused() { return s_State.is_paused; }
 	void step(int frames) { if (s_State.is_paused) s_State.step_frames = frames; }
 
-} // namespace me
+} // namespace raytrail

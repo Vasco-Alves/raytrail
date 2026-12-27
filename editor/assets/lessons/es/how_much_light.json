@@ -1,0 +1,42 @@
+{
+	"title": "Cuánta luz",
+	"summary": "Una luz que se ve ilumina una superficie en mayor o menor medida: según el ángulo con que llega su luz, como dice el coseno de Lambert, y la de una bombilla según su distancia, al cuadrado.",
+	"steps": [
+		{
+			"title": "El ángulo",
+			"text": [
+				"Aunque se vea, una luz ilumina una superficie en mayor o menor medida. La luz del sol llega como un haz de rayos paralelos. Con el sol justo encima, un tramo de suelo tan ancho como el haz lo recibe entero; con el sol a un ángulo $\\theta$ de la vertical, el mismo haz se reparte sobre un tramo $1/\\cos\\theta$ veces más largo, así que cada trozo de suelo recibe $\\cos\\theta$ de la luz.",
+				"Es la **ley de Lambert**, y el coseno es un producto escalar (la lección *El producto escalar*): con $\\mathbf{n}$ la normal de la superficie y $\\mathbf{l}$ el vector unitario hacia la luz, $$E = E_0 \\, \\mathbf{n} \\cdot \\mathbf{l} = E_0 \\cos\\theta$$ donde $E_0$ es la luz que recibiría la superficie si la mirase de frente. Una superficie de espaldas, $\\mathbf{n} \\cdot \\mathbf{l} < 0$, no recibe nada, y el trazador ni siquiera lanza el rayo de sombra: desde el punto de la parte delantera de la bola marcado en la vista no sale ninguno hacia el sol."
+			],
+			"try": [
+				"Arrastra el sol en la figura: el tramo se alarga, y la luz sobre él se atenúa, a medida que el sol baja.",
+				"Haz clic en el punto donde cae el rayo de cámara (el 1 de la vista): Luz que llega, en el Inspector de caminos, enumera lo que añade ahí cada luz."
+			]
+		},
+		{
+			"title": "Te toca: mueve el sol",
+			"text": [
+				"La luz que recibe el suelo, comparada con la que recibe con el sol justo encima, es $\\cos\\theta$: toda a 0°, la mitad a 60°, nada a 90°. Para hallar el ángulo de una fracción $k$, deshaz el coseno: $\\theta = \\arccos k$."
+			],
+			"task": "Gira el sol para que el suelo reciba {k} de la luz que recibe con el sol justo encima."
+		},
+		{
+			"title": "La distancia",
+			"text": [
+				"La luz de una bombilla también se atenúa con la distancia. Sus rayos salen de un punto y se abren: la luz que pasa por un cuadrado a una unidad cae, el doble de lejos, en un cuadrado el doble de ancho y el doble de alto, cuatro veces el área, así que cada trozo recibe la cuarta parte de la luz. Tres veces más lejos, la novena. La luz va como uno entre la distancia al cuadrado, la **ley del inverso del cuadrado**: $$E = \\frac{E_1}{d^2}$$ con $E_1$ la luz a una unidad.",
+				"La luz del sol se atenúa igual, pero el sol está tan lejos que unos pocos metros más o menos no cambian nada: su luz es la misma en toda la escena, y solo cuenta su ángulo."
+			],
+			"try": [
+				"Mueve la pantalla con el deslizador, y gira la figura arrastrándola.",
+				"Selecciona la bombilla (Bulb) y súbela en el Inspector (la Y de su Posición): la luz alrededor de su pie se atenúa con el cuadrado de su altura."
+			]
+		},
+		{
+			"title": "Te toca: más lejos",
+			"text": [
+				"A una distancia $d$, la luz que pasa por el primer cuadrado se reparte sobre $d^2$ cuadrados como él, y cada uno recibe $1/d^2$ de ella."
+			],
+			"task": "Mueve la pantalla adonde la luz que pasa por el primer cuadrado cubra {k} cuadrados."
+		}
+	]
+}

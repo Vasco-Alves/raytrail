@@ -1,0 +1,88 @@
+{
+    "title": "The rendering equation",
+    "summary": "Every lesson so far in one line: the light leaving a point is the light it gives off, plus the light arriving from every direction, by its cosine and its colour. And why a path tracer can only guess at it, a direction at a time.",
+    "scene": "scenes/room.json",
+    "steps": [
+        {
+            "title": "All of it in one line",
+            "text": [
+                "Everything this part has found fits in one equation, Kajiya's **rendering equation** (1986): $$L_o = L_e + \\int_{\\Omega} f \\, L_i \\cos\\theta \\, d\\omega$$ The light leaving a point toward the eye, $L_o$, is the light it gives off itself, $L_e$ (an emitter's), plus the light arriving from every direction $\\omega$ over it, $L_i$, each by the cosine of its angle from the normal (Lambert's), and by how much of it the surface sends on toward the eye, $f$. For a matte surface $f$ is its colour over $\\pi$, the same every way.",
+                "The integral, $\\int$, adds them all up: every direction of the half sphere $\\Omega$ over the point. The figure is a slice of it: $\\mathbf{P}$ under a half circle of directions, light coming in through a window, and dimly from the rest. The curve is each direction's light times its cosine, and the area inside it is the sum."
+            ],
+            "try": [
+                "In the Trail View, the faint rays leaving the marked point are its samples: directions of its half sphere, the light arriving along each added up."
+            ],
+            "figure": { "kind": "hemisphere", "show": [ "light", "cosine" ] },
+            "setup": {
+                "camera": { "position": [ 0.0, 2.0, 7.6 ], "target": [ 0.0, 1.95, 0.0 ], "fov": 42 },
+                "sky": 0,
+                "ambient": 0,
+                "samples": 100,
+                "view": "image",
+                "inspect": { "point": [ -0.9, 0.0, 1.0 ] },
+                "path_samples": 64,
+                "path_steps": 3,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "Light through a window",
+            "text": [
+                "Adding up a quantity over a range, each bit times its width, is what an integral does: the area under a curve. In the figure's slice, light that comes in only through a window, 1 from each of its directions from $\\theta_0$ to $\\theta_1$ (angles from the normal, to the left below 0), sums to $$\\int_{\\theta_0}^{\\theta_1} \\cos\\theta \\, d\\theta = \\sin\\theta_1 - \\sin\\theta_0$$",
+                "So a wide window gives more light than a narrow one, and a window overhead more than one as wide low down, whose light comes in at a slant. Over the real half sphere the sum is a double one, round and up, but the idea is the same."
+            ],
+            "try": [
+                "Drag the window's edges round the half circle."
+            ],
+            "figure": { "kind": "hemisphere", "show": [ "light", "cosine", "window" ] }
+        },
+        {
+            "title": "Your turn: gather light",
+            "text": [
+                "Only the window's light now: $\\mathbf{P}$ gathers $\\sin\\theta_1 - \\sin\\theta_0$."
+            ],
+            "task": "Move the window's edges so that $\\mathbf{P}$ gathers {k}.",
+            "figure": { "kind": "hemisphere", "show": [ "window" ], "goal": { "gather": "random" } }
+        },
+        {
+            "title": "Light arriving is light leaving",
+            "text": [
+                "$L_i$, the light arriving at $\\mathbf{P}$ along a direction $\\omega$, is the light leaving the first point $\\mathbf{Q}$ that direction meets, back toward $\\mathbf{P}$: $$L_i(\\mathbf{P}, \\omega) = L_o(\\mathbf{Q}, -\\omega)$$ And $\\mathbf{Q}$'s light comes from everything round it, by the same equation. The unknown is on both sides: the equation is recursive, and every bounce of a path is one more turn of it.",
+                "Beside this page, a pixel's path again, from the camera to the ceiling, down to the floor and on: at each point it meets, one more turn of the equation."
+            ],
+            "try": [
+                "Press play in the Path Inspector to follow the path a step at a time."
+            ],
+            "figure": { "kind": "hemisphere", "show": [ "light", "recursion" ] },
+            "setup": {
+                "inspect": { "at": [ 1.1, 4.0, 1.0 ] },
+                "path_samples": 0,
+                "path_steps": 0,
+                "play": true
+            }
+        },
+        {
+            "title": "A direction at a time",
+            "text": [
+                "No path tracer can add up every direction. It picks one at random, and takes what it finds there as if it came from everywhere: the light along it by its cosine, over how likely that direction was to be picked (here every direction alike, $1/\\pi$ in the slice). Any one guess is far off, but their average closes in on the sum, its error shrinking as $1/\\sqrt{N}$ for $N$ guesses.",
+                "That is the grain of a path-traced image: each pixel's average still on its way to the sum. The Noise view, beside this page, shows how far each pixel has to go. The next part, *Less noise*, is about guessing better."
+            ],
+            "try": [
+                "Watch the average in the figure wander, then settle on the sum."
+            ],
+            "figure": { "kind": "hemisphere", "show": [ "light", "cosine", "estimate" ] },
+            "setup": {
+                "view": "noise",
+                "noise_scale": 40,
+                "samples": 32,
+                "inspect": false,
+                "trail_view": false
+            }
+        }
+    ],
+    "references": [
+        { "title": "Rendering equation", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Rendering_equation" },
+        { "title": "Physically Based Rendering: The Light Transport Equation", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Light_Transport_I_Surface_Reflection/The_Light_Transport_Equation" },
+        { "title": "Ray Tracing: The Rest of Your Life", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingTheRestOfYourLife.html" }
+    ]
+}

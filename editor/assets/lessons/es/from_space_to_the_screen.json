@@ -1,0 +1,51 @@
+{
+	"title": "Del espacio a la pantalla",
+	"summary": "Los ejes propios de una cámara, la perspectiva como una división por la profundidad, y los píxeles: cómo cae un punto de la escena en la imagen, y el viaje de vuelta que hace un trazador de rayos.",
+	"steps": [
+		{
+			"title": "Los ejes propios de la cámara",
+			"text": [
+				"Una cámara también es un objeto, con un sitio y unos ejes propios. Para dibujar lo que ve, cada punto de la escena se lee primero en los ejes de la cámara, como en la lección anterior: la matriz que lo hace, la **matriz de vista**, es la inversa de la matriz de modelo de la cámara.",
+				"Después de eso, la cámara está en el origen, mirando de frente a lo largo de su eje, y el resto es igual para cualquier cámara. La figura la muestra de lado: el ojo a la izquierda, mirando a la derecha, la imagen delante de él, y un punto $\\mathbf{Q}$ de la escena. Q se dibuja donde su rayo hacia el ojo cruza la imagen."
+			],
+			"try": [
+				"Arrastra $\\mathbf{Q}$ de un lado a otro y fíjate en dónde cruza su rayo la imagen.",
+				"Lleva Q detrás del ojo."
+			]
+		},
+		{
+			"title": "Perspectiva",
+			"text": [
+				"El rayo forma dos triángulos que comparten el ojo: uno grande que llega hasta Q, con la altura $y$ de Q a su profundidad $z$, y uno pequeño que llega hasta la imagen, a una distancia $f$, con la altura $y'$ de la imagen de Q. Tienen los mismos ángulos, así que sus lados guardan las mismas proporciones: $$\\frac{y'}{f} = \\frac{y}{z} \\quad\\to\\quad y' = \\frac{f\\,y}{z}$$",
+				"Dividir por la profundidad es la **perspectiva**: el doble de lejos, la mitad de alto. Por eso las cosas lejanas se ven pequeñas, y las vías del tren se juntan a lo lejos."
+			],
+			"try": [
+				"Aleja Q a la misma altura: su imagen baja hacia el eje."
+			]
+		},
+		{
+			"title": "Píxeles",
+			"text": [
+				"La imagen está cortada en píxeles: aquí, ocho, contados desde arriba, y Q colorea el píxel por el que pasa su rayo. Una imagen real tiene cientos a lo ancho y a lo alto, pero la idea es la misma.",
+				"$f$, la distancia del ojo a la imagen, decide cuánto ve la cámara: una corta abarca una vista amplia, y una larga, una estrecha, como hace un zoom. Las cámaras lo expresan como el **campo de visión**, el ángulo que abarca la imagen; siendo $h$ la mitad de la altura de la imagen, $$\\tan \\frac{\\text{fov}}{2} = \\frac{h}{f}$$ En Raytrail es el Campo de visión de la cámara en el Inspector, en grados, del borde de abajo de la imagen al de arriba."
+			],
+			"try": [
+				"Desliza $f$: la imagen de Q pasa de un píxel a otro, aunque Q se queda donde está."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Todos los puntos de un mismo rayo caen en el mismo píxel: Q puede deslizarse a lo largo de su rayo y su imagen no se mueve. Elige una profundidad y luego busca una altura que funcione ahí."
+			],
+			"task": "Mueve $\\mathbf{Q}$ para que su imagen caiga en el píxel {pixel}."
+		},
+		{
+			"title": "Y de vuelta: un rayo por cada píxel",
+			"text": [
+				"A partir de esto, hay dos maneras de hacer una imagen. Un **rasterizador** recorre esta lección hacia delante: lleva las esquinas de cada triángulo a la imagen, como se llevó Q, y rellena los píxeles que quedan entre ellas. Un **trazador de rayos** la recorre hacia atrás: desde el ojo, a través de cada píxel, lanza un rayo hacia la escena y busca lo primero que encuentra ese rayo.",
+				"El path tracer de Raytrail construye el rayo de cada píxel a partir de los ejes de la cámara: hacia delante, más a la derecha y hacia arriba según lo lejos que esté el píxel del centro de la imagen, escalado por $\\tan \\frac{\\text{fov}}{2}$. La siguiente parte del curso empieza ahí, con *Un rayo por píxel*."
+			]
+		}
+	]
+}

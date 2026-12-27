@@ -1,0 +1,63 @@
+{
+    "title": "Points and coordinates",
+    "summary": "Where things are: a point on the plane as two numbers, how far across and how far up from the origin.",
+    "steps": [
+        {
+            "title": "The plane",
+            "text": [
+                "Geometry starts with places. Picture a flat sheet that goes on for ever in every direction: the **plane**. A **point** is a place on it, with no size at all.",
+                "To say *where* a point is, we fix one point to measure from, the **origin**, and two lines at right angles through it: the **x axis**, across, and the **y axis**, up. Each has a scale marked on it, one unit at a time, and the origin is $0$ on both."
+            ],
+            "try": [
+                "Drag **P** around the plane. It snaps to the grid, a unit at a time."
+            ],
+            "figure": { "kind": "point" }
+        },
+        {
+            "title": "Coordinates",
+            "text": [
+                "Every point is two numbers, its **coordinates**: how far across from the origin, $x$, and how far up, $y$. They are written in that order, in brackets: $\\mathbf{P} = (x, y)$.",
+                "Drop a line from **P** straight down to the x axis and it lands on $x$; straight across to the y axis, and it lands on $y$. These are P's feet on the axes.",
+                "Two numbers give one point, and one point gives two numbers: nothing else is needed to say where it is."
+            ],
+            "try": [
+                "Put **P** on the x axis: what is its $y$ there?",
+                "Where does **P** have to be for both its numbers to be $0$?"
+            ],
+            "figure": { "kind": "point", "show": [ "coordinates", "projections" ] }
+        },
+        {
+            "title": "Left and down",
+            "text": [
+                "Left of the origin $x$ is negative, and below it $y$ is. A sign is a direction: $-3$ is three units the other way.",
+                "The axes cut the plane into four **quadrants**, each with its own signs: (+, +) up and to the right, then (−, +), (−, −) and (+, −) going round anticlockwise."
+            ],
+            "try": [
+                "Take **P** round all four quadrants and watch the signs change.",
+                "Put **P** on an axis: which quadrant is it in then?"
+            ],
+            "figure": { "kind": "point", "show": [ "coordinates", "projections", "quadrants" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Read a point's numbers across first, then up. To find one from its numbers, go along the x axis to $x$, then up or down to $y$. Press Another one for another point, as many times as you like."
+            ],
+            "task": "Put **P** at $({x}, {y})$.",
+            "figure": { "kind": "point", "show": [ "coordinates" ], "goal": { "place": "random" } }
+        },
+        {
+            "title": "Pixels are points too",
+            "text": [
+                "An image is a grid of points too: its pixels, each at a column and a row. A path tracer works out each pixel's colour from where that pixel is.",
+                "One difference catches everyone out. On a screen, rows are counted *down* from the top, so the $y$ of a pixel grows downwards. The plane in these figures has $y$ going up, as maths has it; images have it going down. Keep the two apart and nothing ends up upside down.",
+                "In 3D a third axis, $z$, comes out of the plane, and a point takes three numbers, $(x, y, z)$. Raytrail's Inspector shows them for every object in a scene, under Transform."
+            ],
+            "figure": { "kind": "point", "show": [ "coordinates", "projections" ] }
+        }
+    ],
+    "references": [
+        { "title": "Cartesian coordinate system", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Cartesian_coordinate_system" },
+        { "title": "Points, Vectors and Normals", "by": "Scratchapixel", "url": "https://www.scratchapixel.com/lessons/mathematics-physics-for-computer-graphics/geometry/points-vectors-and-normals.html" }
+    ]
+}

@@ -1,0 +1,60 @@
+{
+	"title": "El producto escalar",
+	"summary": "Dos vectores multiplicados en un solo número que dice cuánto se separan sus direcciones: el ángulo, los ángulos rectos, las sombras y cuánta luz recibe una superficie.",
+	"steps": [
+		{
+			"title": "Multiplicar y sumar",
+			"text": [
+				"El **producto escalar** de dos vectores multiplica sus componentes por parejas y suma lo que sale. El resultado es un solo número, no un vector: $$\\mathbf{a} \\cdot \\mathbf{b} = a_x b_x + a_y b_y$$"
+			],
+			"try": [
+				"Arrastra $\\mathbf{a}$ y $\\mathbf{b}$, y calcula tú el número antes de leerlo en la figura.",
+				"¿Cuánto vale $\\mathbf{a} \\cdot \\mathbf{a}$? Compáralo con la longitud de $\\mathbf{a}$."
+			]
+		},
+		{
+			"title": "Lo que dice del ángulo",
+			"text": [
+				"El mismo número sale de otra manera, a partir de las dos longitudes y del ángulo $\\theta$ entre los vectores: $$\\mathbf{a} \\cdot \\mathbf{b} = \\lVert \\mathbf{a} \\rVert \\, \\lVert \\mathbf{b} \\rVert \\cos\\theta$$",
+				"Así que su signo dice cómo es el ángulo sin tener que calcularlo: positivo cuando los dos están a menos de 90°, cero justo a 90°, negativo cuando están a más. En la figura, el número cambia de color al pasar por cero."
+			],
+			"try": [
+				"Gira $\\mathbf{b}$ despacio alrededor de $\\mathbf{a}$ y fíjate en el signo.",
+				"Haz que apunten en sentidos opuestos: el producto escalar es lo más negativo que puede ser con esas longitudes."
+			]
+		},
+		{
+			"title": "Ángulos rectos",
+			"text": [
+				"Cuando $\\mathbf{a} \\cdot \\mathbf{b} = 0$, y ninguno de los dos es cero, forman un ángulo recto: son **perpendiculares**. Es la forma más rápida que hay de comprobar un ángulo recto: dos productos y una suma.",
+				"Girar $(x, y)$ un cuarto de vuelta da $(-y, x)$, y el producto escalar de los dos es $-xy + yx = 0$."
+			],
+			"task": "Haz que $\\mathbf{a}$ y $\\mathbf{b}$ sean perpendiculares."
+		},
+		{
+			"title": "Una sombra",
+			"text": [
+				"Haz que una luz caiga en perpendicular sobre la recta de $\\mathbf{b}$: la sombra que $\\mathbf{a}$ proyecta en ella es la **proyección** de $\\mathbf{a}$ sobre $\\mathbf{b}$. Su longitud es el producto escalar dividido entre la longitud de $\\mathbf{b}$: $$\\frac{\\mathbf{a} \\cdot \\mathbf{b}}{\\lVert \\mathbf{b} \\rVert} = \\lVert \\mathbf{a} \\rVert \\cos\\theta$$",
+				"Cuando $\\mathbf{b}$ es un vector unitario, no hace falta dividir: el producto escalar *es* la longitud de la sombra, cuánto avanza $\\mathbf{a}$ en la dirección de $\\mathbf{b}$."
+			],
+			"try": [
+				"Haz que la sombra caiga detrás del origen: ¿qué signo tiene entonces el producto escalar?"
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Esta vez la figura no te hace la cuenta: elige primero $\\mathbf{b}$ y luego busca un $\\mathbf{a}$ que dé ese número."
+			],
+			"task": "Haz que $\\mathbf{a} \\cdot \\mathbf{b} = {k}$."
+		},
+		{
+			"title": "Cuánta luz recibe una superficie",
+			"text": [
+				"Aquí tienes el producto escalar trabajando en cualquier path tracer. La luz que cae inclinada sobre una superficie se reparte por una zona mayor, así que a cada trozo le llega menos: la luz que recibe es proporcional a $\\cos\\theta$, donde $\\theta$ es el ángulo entre la normal de la superficie, $\\mathbf{n}$, y la dirección hacia la luz, $\\mathbf{l}$. Es la **ley del coseno de Lambert**.",
+				"Si los dos tienen longitud 1, $\\cos\\theta$ es simplemente $\\mathbf{n} \\cdot \\mathbf{l}$: un producto escalar por luz y por punto. Si sale negativo, la luz está detrás de la superficie, y no le llega nada.",
+				"La lección *Sombras y luz directa* lo muestra en una escena."
+			]
+		}
+	]
+}

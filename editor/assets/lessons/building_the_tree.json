@@ -1,0 +1,81 @@
+{
+    "title": "Building the tree",
+    "summary": "Where to cut a box's shapes in two: how likely a ray is to cross each half, what every cut costs, and the cheapest one.",
+    "scene": "scenes/many_shapes.json",
+    "steps": [
+        {
+            "title": "Where to cut?",
+            "text": [
+                "A tree is built from the top down: take the shapes of a box, cut them in two, and do the same with each half. Any cut gives the right image, since a ray finds the same shapes in any tree, but not at the same cost. A bad cut leaves boxes that are too big, or that overlap, and rays go into them for nothing.",
+                "Here is a row of shapes to cut. Down the middle, or with half the shapes on each side, are the two quick ways. Neither looks at the boxes it leaves."
+            ],
+            "try": [
+                "Drag the cut along the row and watch the two boxes. Where would you cut?"
+            ],
+            "figure": { "kind": "cut" },
+            "setup": {
+                "camera": { "position": [ 0.0, 5.2, 8.6 ], "target": [ 0.0, 0.0, -0.4 ], "fov": 45 }
+            }
+        },
+        {
+            "title": "How likely is a box to be hit?",
+            "text": [
+                "A box is good if few rays go into it. How many will? The figure throws rays at random across a box, and counts how many of them cross a smaller box inside it too. Their share comes to the small box's border over the big one's, wherever the small one is: $$\\frac{w + h}{W + H}$$",
+                "The border counts, not the area: a long thin box has hardly any area, and yet many rays cross it. In space the same goes for a box's surface, the area of its six faces: with $S$ the big box's and $S_1$ the small one's, a ray that crosses the big box crosses the small one too with a chance of $S_1/S$."
+            ],
+            "try": [
+                "Make the small box long and thin, and then square, with the same $w + h$: the share stays where it was."
+            ],
+            "figure": { "kind": "box_chance" }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "The big box is 6 wide and 4 tall. The corners of the small one move by half units."
+            ],
+            "task": "Size the small box so that {k} of the rays that cross the big one cross it too.",
+            "figure": { "kind": "box_chance", "goal": { "chance": "random" } }
+        },
+        {
+            "title": "What a cut costs",
+            "text": [
+                "Now a cut can have a price. A ray that crosses the whole box tests the left side's shapes only if it crosses the left box, and the right side's only if it crosses the right one. On average, that is $$\\frac{S_L}{S}\\,n_L + \\frac{S_R}{S}\\,n_R$$ tests: the shapes on each side, $n_L$ and $n_R$, times the chance that the ray needs them.",
+                "This is the **surface area heuristic**, or SAH. It is a heuristic, a good guess, because the halves will be cut again, and because the rays of a scene aren't quite random. The cheapest cut is the one that leaves small boxes round many shapes, and the empty space in neither."
+            ],
+            "try": [
+                "Drag the cut to the lowest point, and then to where it leaves half the shapes on each side. How much more does that one cost?"
+            ],
+            "figure": { "kind": "cut", "show": [ "cost" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Another row. The sum is written out as you drag, and what it comes to shows when you let go. Before you try every cut, look for the one that leaves the smallest boxes round the most shapes."
+            ],
+            "task": "Find the cheapest cut.",
+            "figure": { "kind": "cut", "show": [ "cost" ], "goal": { "cheapest": "random" } }
+        },
+        {
+            "title": "When to stop",
+            "text": [
+                "For each box, Raytrail works out the cost of every cut along each of the three axes, and makes the cheapest. It stops, and leaves a leaf, when a box has four shapes or fewer, or when no cut is cheaper than testing them all.",
+                "The first cut of this scene isn't among the balls and boxes. It leaves the ground alone on one side and the hundred shapes on the other: the ground is so big that nearly every ray crosses its box, and a box that shared it would be just as big. The marked ray's walk starts there, in the view and in the Trail View.",
+                "It is worth the trouble. In this scene a camera ray takes about 6 tests down this tree; down one with half the shapes on each side, it would take 13."
+            ],
+            "try": [
+                "Pause the walk on its first box (Path Inspector, BVH Walk), and look at the two boxes inside it."
+            ],
+            "setup": {
+                "inspect": { "at": [ 0.4, 0.28, 0.4 ] },
+                "path_steps": 1,
+                "walk_bvh": true,
+                "trail_view": true
+            }
+        }
+    ],
+    "references": [
+        { "title": "How to build a BVH, part 2: Faster Rays", "by": "Jacco Bikker", "url": "https://jacco.ompf2.com/2022/04/18/how-to-build-a-bvh-part-2-faster-rays/" },
+        { "title": "Physically Based Rendering: Bounding Volume Hierarchies", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Primitives_and_Intersection_Acceleration/Bounding_Volume_Hierarchies" },
+        { "title": "Crofton formula", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Crofton_formula" }
+    ]
+}

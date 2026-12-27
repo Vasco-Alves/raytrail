@@ -1,30 +1,31 @@
-#include "mini-engine-raylib/scene/scene_manager.hpp"
+#include "raytrail/scene/scene_manager.hpp"
 
 #include <fstream>
 #include <unordered_map>
 #include <vector>
 #include <nlohmann/json.hpp>
 
-#include "mini-engine-raylib/core/engine.hpp"
-#include "mini-engine-raylib/core/events.hpp"
-#include "mini-engine-raylib/core/logger.hpp"
-#include "mini-engine-raylib/core/file_system.hpp"
-#include "mini-engine-raylib/ecs/components.hpp"
-#include "mini-engine-raylib/ecs/component_registry.hpp"
-#include <mini-ecs/registry.hpp>
+#include "raytrail/core/engine.hpp"
+#include "raytrail/core/events.hpp"
+#include "raytrail/core/logger.hpp"
+#include "raytrail/core/file_system.hpp"
+#include "raytrail/ecs/components.hpp"
+#include "raytrail/ecs/component_registry.hpp"
+#include "raytrail/scene/environment.hpp"
+#include <raytrail/ecs/ecs.hpp>
 
 using json = nlohmann::ordered_json;
 
-namespace me {
+namespace raytrail {
 	namespace scene_manager {
 
 		void clear() {
 			// Same rule as load(): the outgoing entities must release their
 			// ref-counted asset/audio handles before the pools are wiped.
-			auto& reg = me::get_registry();
-			for (auto [e, t] : reg.view<me::components::TransformComponent>()) {
+			auto& reg = raytrail::get_registry();
+			for (auto [e, t] : reg.view<raytrail::components::TransformComponent>()) {
 				(void)t;
-				me::ecs::release_native_handles(reg, e);
+				raytrail::ecs::release_native_handles(reg, e);
 			}
 			reg.clear();
 		}
@@ -39,11 +40,15 @@ namespace me {
 		bool save(Registry& reg, const std::string& filepath) {
 			json root;
 			root["version"] = kSceneFormatVersion;
+			// The sky (scene/environment.hpp), the default one included: a file
+			// says what it shows. Scenes saved before it existed have none, and
+			// load with the default.
+			root["environment"] = raytrail::scene::environment_to_json(raytrail::scene::environment(reg));
 			root["entities"] = json::array();
 
 			// Every persisted entity carries a Transform, so the transform pool is
 			// our entity enumeration. Each present component is written by the registry.
-			for (auto [e, t] : reg.view<me::components::TransformComponent>()) {
+			for (auto [e, t] : reg.view<raytrail::components::TransformComponent>()) {
 				(void)t;
 				if (!reg.is_alive(e)) continue;
 
@@ -51,7 +56,7 @@ namespace me {
 				je["id"] = static_cast<uint32_t>(e);
 
 				json comps = json::object();
-				for (const auto& meta : me::ecs::components()) {
+				for (const auto& meta : raytrail::ecs::components()) {
 					if (meta.has(reg, e)) comps[meta.name] = meta.save(reg, e);
 				}
 
@@ -59,18 +64,18 @@ namespace me {
 				root["entities"].push_back(std::move(je));
 			}
 
-			std::filesystem::path physical_path = me::fs::resolve_if_virtual(filepath);
+			std::filesystem::path physical_path = raytrail::fs::resolve_if_virtual(filepath);
 
 			std::ofstream ofs(physical_path, std::ios::binary);
 			if (!ofs) {
-				me::logger::error("Failed to open scene file for writing: " + physical_path.string());
+				raytrail::logger::error("Failed to open scene file for writing: " + physical_path.string());
 				return false;
 			}
 			try {
 				ofs.exceptions(std::ios::failbit | std::ios::badbit);
 				ofs << root.dump(4);
 			} catch (const std::exception& ex) {
-				me::logger::error("Error writing scene file: " + std::string(ex.what()));
+				raytrail::logger::error("Error writing scene file: " + std::string(ex.what()));
 				return false;
 			}
 			return true;
@@ -80,11 +85,11 @@ namespace me {
 		// LOAD
 		// =====================================================================
 		bool load(Registry& reg, const std::string& filepath) {
-			std::filesystem::path physical_path = me::fs::resolve_if_virtual(filepath);
+			std::filesystem::path physical_path = raytrail::fs::resolve_if_virtual(filepath);
 
 			std::ifstream ifs(physical_path, std::ios::binary);
 			if (!ifs) {
-				me::logger::error("Failed to open scene file: " + physical_path.string());
+				raytrail::logger::error("Failed to open scene file: " + physical_path.string());
 				return false;
 			}
 
@@ -92,13 +97,13 @@ namespace me {
 			try {
 				ifs >> root;
 			} catch (const std::exception& ex) {
-				me::logger::error("Failed to parse scene JSON: " + std::string(ex.what()));
+				raytrail::logger::error("Failed to parse scene JSON: " + std::string(ex.what()));
 				return false;
 			}
 
 			int version = root.value("version", 1); // pre-versioning files are format 1
 			if (version > kSceneFormatVersion) {
-				me::logger::warn("Scene was saved by a newer engine (format " + std::to_string(version)
+				raytrail::logger::warn("Scene was saved by a newer engine (format " + std::to_string(version)
 					+ ", this build reads " + std::to_string(kSceneFormatVersion) + ") - loading anyway.");
 			}
 
@@ -107,24 +112,34 @@ namespace me {
 			// handles here — otherwise every scene switch pins the old scene's
 			// models/sounds in memory for the rest of the session. The transform
 			// pool enumerates every persisted entity (same convention as save()).
-			for (auto [e, t] : reg.view<me::components::TransformComponent>()) {
+			for (auto [e, t] : reg.view<raytrail::components::TransformComponent>()) {
 				(void)t;
-				me::ecs::release_native_handles(reg, e);
+				raytrail::ecs::release_native_handles(reg, e);
 			}
 
 			reg.clear();
 
-			if (!root.contains("entities") || !root["entities"].is_array()) return true;
+			// The scene's sky, kept in an entity of its own made after the scene's
+			// own, which keep their ids as before. None in the file: the default.
+			const auto add_environment = [&]() {
+				if (root.contains("environment"))
+					raytrail::scene::set_environment(reg, raytrail::scene::environment_from_json(root["environment"]));
+			};
+
+			if (!root.contains("entities") || !root["entities"].is_array()) {
+				add_environment();
+				return true;
+			}
 
 			// -----------------------------------------------------------------
 			// PASS 1: create every entity and map old ids -> new ids
 			// -----------------------------------------------------------------
-			std::unordered_map<uint32_t, me::entity::entity_id> old_to_new;
-			std::vector<me::Entity> loaded;
+			std::unordered_map<uint32_t, raytrail::entity::entity_id> old_to_new;
+			std::vector<raytrail::Entity> loaded;
 			loaded.reserve(root["entities"].size());
 
 			for (const auto& je : root["entities"]) {
-				me::Entity e = reg.create_entity();
+				raytrail::Entity e = reg.create_entity();
 				loaded.push_back(e);
 
 				uint32_t old_id = je.value("id", 0u);
@@ -138,16 +153,16 @@ namespace me {
 				const auto& je = root["entities"][i];
 				if (!je.contains("components")) continue;
 				const auto& comps = je["components"];
-				me::entity::entity_id e = loaded[i].get_id();
+				raytrail::entity::entity_id e = loaded[i].get_id();
 
-				for (const auto& meta : me::ecs::components()) {
+				for (const auto& meta : raytrail::ecs::components()) {
 					if (!comps.contains(meta.name)) continue;
 					// One malformed component must not abort the whole scene:
 					// log it, skip it, keep loading everything else.
 					try {
 						meta.load(reg, e, comps[meta.name]);
 					} catch (const std::exception& ex) {
-						me::logger::warn("Scene load: skipping malformed '" + meta.name
+						raytrail::logger::warn("Scene load: skipping malformed '" + meta.name
 							+ "' component: " + ex.what());
 					}
 				}
@@ -162,7 +177,7 @@ namespace me {
 				const auto& comps = je["components"];
 				if (!comps.contains("Transform")) continue;
 
-				auto* t = reg.try_get_component<me::components::TransformComponent>(loaded[i].get_id());
+				auto* t = reg.try_get_component<raytrail::components::TransformComponent>(loaded[i].get_id());
 				if (!t) continue;
 				const auto& jt = comps["Transform"];
 
@@ -172,12 +187,12 @@ namespace me {
 					if (it != old_to_new.end()) {
 						t->parent = it->second;
 					} else {
-						me::logger::warn("Scene load: entity references unknown parent ID " +
+						raytrail::logger::warn("Scene load: entity references unknown parent ID " +
 							std::to_string(old_parent) + " — hierarchy link dropped");
-						t->parent = me::entity::null;
+						t->parent = raytrail::entity::null;
 					}
 				} else {
-					t->parent = me::entity::null;
+					t->parent = raytrail::entity::null;
 				}
 
 				if (jt.contains("children") && jt["children"].is_array()) {
@@ -186,22 +201,24 @@ namespace me {
 						if (it != old_to_new.end()) {
 							t->children.push_back(it->second);
 						} else {
-							me::logger::warn("Scene load: entity references unknown child ID " +
+							raytrail::logger::warn("Scene load: entity references unknown child ID " +
 								std::to_string(old_child) + " — link dropped");
 						}
 					}
 				}
 			}
 
-			me::get_event_bus().publish<me::events::SceneLoadedEvent>(filepath);
+			add_environment();
+
+			raytrail::get_event_bus().publish<raytrail::events::SceneLoadedEvent>(filepath);
 			return true;
 		}
 
 		// =====================================================================
 		// GLOBAL-REGISTRY CONVENIENCE OVERLOADS
 		// =====================================================================
-		bool save(const std::string& filepath) { return save(me::get_registry(), filepath); }
-		bool load(const std::string& filepath) { return load(me::get_registry(), filepath); }
+		bool save(const std::string& filepath) { return save(raytrail::get_registry(), filepath); }
+		bool load(const std::string& filepath) { return load(raytrail::get_registry(), filepath); }
 
 		// =====================================================================
 		// DEFERRED SCENE SWITCHING (applied by the engine loop at end of frame)
@@ -212,7 +229,7 @@ namespace me {
 
 		void request_load(const std::string& filepath) {
 			if (!s_pending_load.empty() && s_pending_load != filepath)
-				me::logger::warn("Scene.load: replacing pending request '" + s_pending_load + "' with '" + filepath + "'");
+				raytrail::logger::warn("Scene.load: replacing pending request '" + s_pending_load + "' with '" + filepath + "'");
 			s_pending_load = filepath;
 		}
 
@@ -225,9 +242,9 @@ namespace me {
 			std::swap(path, s_pending_load);
 			if (path.empty()) return false;
 
-			me::logger::info("Switching scene to: " + path);
+			raytrail::logger::info("Switching scene to: " + path);
 			return load(path);
 		}
 
 	} // namespace scene_manager
-} // namespace me
+} // namespace raytrail

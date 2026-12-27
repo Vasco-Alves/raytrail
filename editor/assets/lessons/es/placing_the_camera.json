@@ -1,0 +1,57 @@
+{
+	"title": "Colocar la cámara",
+	"summary": "Una cámara colocada según desde dónde mira, hacia dónde mira y dónde está arriba: sus propios ejes, sacados de dos productos vectoriales, y su campo de visión.",
+	"steps": [
+		{
+			"title": "Desde dónde, hacia dónde y arriba",
+			"text": [
+				"Para poner una cámara en cualquier sitio, el libro la describe como lo harías tú: el punto desde el que mira, el punto al que mira y hacia dónde está arriba. La cámara de Raytrail se coloca con esas mismas tres cosas: su posición, su punto de mira y la $y$ del mundo.",
+				"Con ellas construye unos ejes propios, como los que tiene un objeto en *Coordenadas locales y del mundo*: $\\mathbf{u}$ hacia su derecha, $\\mathbf{v}$ hacia arriba y $\\mathbf{w}$ hacia atrás, saliendo por la parte de atrás de la cámara, de modo que mira a lo largo de $-\\mathbf{w}$. Son la $x$, la $y$ y la $z$ propias de la cámara, y en la figura tienen esos colores."
+			],
+			"try": [
+				"Arrastra el ojo alrededor de la bola y súbelo con $h$: los ejes giran con él, y $\\mathbf{w}$ apunta siempre justo en dirección contraria a la bola."
+			]
+		},
+		{
+			"title": "Dos productos vectoriales",
+			"text": [
+				"$\\mathbf{w}$ es la dirección que va del punto al que se mira hasta el ojo, llevada a longitud 1. $\\mathbf{u}$ tiene que estar en ángulo recto con ella y quedar horizontal, así que también en ángulo recto con el vector «arriba», y el producto vectorial de los dos es justo eso: $\\mathbf{vup} \\times \\mathbf{w}$, llevado a longitud 1. Después, $\\mathbf{v} = \\mathbf{w} \\times \\mathbf{u}$, en ángulo recto con los dos: el arriba propio de la cámara, que se inclina hacia atrás cuando la cámara mira hacia abajo.",
+				"Hay una posición en la que esto falla. Mirando justo hacia abajo, $\\mathbf{w}$ y el vector «arriba» apuntan hacia el mismo lado, su producto vectorial es cero y la cámara no tiene derecha. Una cámara que tenga que mirar justo hacia abajo necesita otro vector «arriba»."
+			],
+			"try": [
+				"Lleva el ojo justo encima de la bola: en $(0, 0)$ sobre el suelo, a cualquier altura.",
+				"Inclina el vector «arriba» con el alabeo: la cámara gira alrededor de su línea de visión."
+			]
+		},
+		{
+			"title": "El campo de visión",
+			"text": [
+				"Delante del ojo, a lo largo de $-\\mathbf{w}$, está la imagen: su anchura va a lo largo de $\\mathbf{u}$ y su altura a lo largo de $\\mathbf{v}$. A una distancia de 1, su altura es $2\\tan\\frac{\\text{fov}}{2}$, como en *Del espacio a la pantalla*. Un campo de visión amplio abarca más escena, y cada cosa sale más pequeña; uno estrecho abarca menos, con cada cosa más grande, como un teleobjetivo.",
+				"El rayo de cada píxel va del ojo a través de su sitio en la imagen: a lo largo de $-\\mathbf{w}$, y después lo que le toque a lo largo de $\\mathbf{u}$ y a lo largo de $\\mathbf{v}$. Así hace sus rayos la cámara del libro, y también la de Raytrail."
+			],
+			"try": [
+				"Desliza el campo de visión de 120° a 20°: la imagen se encoge, y los rayos que pasan por sus esquinas se van cerrando."
+			]
+		},
+		{
+			"title": "Campo amplio",
+			"text": [
+				"Junto a esta página, la cámara mira las esferas de cerca, con un campo de visión de 90°. Es una vista amplia: caben las cinco esferas, las bolas de delante salen grandes y las cosas se inclinan hacia fuera según se acercan a los bordes."
+			]
+		},
+		{
+			"title": "Campo estrecho",
+			"text": [
+				"Ahora desde cuatro veces más lejos, con un campo de visión de 20°. La esfera de espejo ocupa más o menos la misma parte de la imagen que antes, pero todo se ve más plano, con las bolas de delante apenas más grandes que las esferas que tienen detrás, como en una foto hecha desde lejos con un teleobjetivo.",
+				"La perspectiva la decide dónde está la cámara. El campo de visión solo dice cuánto de lo que ve entra en la imagen."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"La cámara mira a lo largo de $-\\mathbf{w}$, del ojo hacia la bola. Para mirar a lo largo de una dirección, el ojo tiene que estar detrás de la bola en esa dirección: en la bola, más un poco de la dirección contraria."
+			],
+			"task": "Mueve el ojo para que la cámara mire a lo largo de $({x}, {y}, {z})$."
+		}
+	]
+}

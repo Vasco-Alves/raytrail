@@ -1,0 +1,97 @@
+{
+    "title": "Multiple importance sampling",
+    "summary": "Two ways to find a glowing surface, each good where the other is poor, and how a path tracer weighs the two.",
+    "scene": "scenes/glossy_lights.json",
+    "steps": [
+        {
+            "title": "Two ways to find a light",
+            "text": [
+                "A glowing surface can be found two ways. A shadow ray can aim at it, as next event estimation does; or a bounce ray, sent off in a direction drawn from the surface's lobe, can happen to hit it. Either way gives the right image on average, with a different noise.",
+                "Here a polished metal floor reflects two big lights and two small ones, the same on both sides. For a small light the shadow ray is the better way: aimed at the light, it can't miss it. For a big light seen in a narrow lobe the bounce is better: most spots a shadow ray could aim at lie outside the lobe, where the floor reflects next to nothing.",
+                "The figure is a slice of it: the directions over a point of the floor, from one horizon to the other. A shadow ray aimed at the big light can go anywhere across it, all alike (yellow); a bounce goes where the floor's lobe is (violet), round the mirror direction. Where a curve is higher, that way sends more of its rays."
+            ],
+            "try": [
+                "Widen the lobe with the slider, as a rougher floor would: its bounces spread over more directions, and fewer go any one way."
+            ],
+            "figure": { "kind": "mis_weights", "show": [ "roughness" ] },
+            "setup": {
+                "camera": { "position": [ 0.0, 1.0, 6.0 ], "target": [ 0.0, 0.2, -1.5 ], "fov": 40 },
+                "sky": 0,
+                "ambient": 0,
+                "samples": 64
+            }
+        },
+        {
+            "title": "Shadow rays alone",
+            "text": [
+                "With multiple importance sampling off, the tracer picks one way for each light by the floor's roughness, here 0.3, not very sharp: the shadow rays. The big lights' reflections turn speckled.",
+                "The marked pixel is in the big left light's reflection. Its path sends a shadow ray to each light (yellow); the one to the big light lands on a spot drawn at random all over it. Most such spots lie outside the floor's lobe, where it reflects next to nothing; now and then one falls inside and brings back a lot. A few samples counting for a lot is what speckles are."
+            ],
+            "try": [
+                "Click the shadow ray to the big left light: the Path Inspector shows what it brought back."
+            ],
+            "setup": {
+                "techniques": { "mis": false },
+                "inspect": { "at": [ -0.917, 0.0, 2.458 ] },
+                "path_steps": 2,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "Both, weighed",
+            "text": [
+                "Multiple importance sampling uses both ways and weighs them. For each direction, it asks how likely each way was to send a ray there, and gives each a share of the light in proportion (Veach's power heuristic). The shadow rays keep the small lights, the bounces the big lights' reflections, and no light is counted twice.",
+                "The view is split: with it on the left, without it on the right. The big lights' reflections are smooth on the left and speckled on the right; the small ones look alike on both."
+            ],
+            "try": [
+                "Drag the line in the view across a reflection."
+            ],
+            "setup": {
+                "techniques": { "mis": true },
+                "compare": "mis",
+                "inspect": false,
+                "trail_view": false
+            }
+        },
+        {
+            "title": "Shares that add up to 1",
+            "text": [
+                "For a direction both ways can send a ray in, the power heuristic gives the shadow ray the share $$w_L = \\frac{p_L^2}{p_L^2 + p_B^2}$$ of the light found there, and the bounce the rest, $w_B = 1 - w_L$: $p_L$ and $p_B$ are how likely each way was to go that way. The band under the curves shows the shares across the light: yellow the shadow rays', violet the bounces'.",
+                "Where the lobe is high, the bounces take nearly all of it, and a shadow ray that happens to land there counts for little; away from the lobe, the other way round. Each way keeps the light it finds well, and a direction both can find is counted once."
+            ],
+            "try": [
+                "Drag the marked direction across the light, and read the two densities and the share there in the corner."
+            ],
+            "figure": { "kind": "mis_weights", "show": [ "weights" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "The marked direction's densities and its shadow ray's share are in the top left corner."
+            ],
+            "task": "Mark a direction where the shadow rays get {k} of the light.",
+            "figure": { "kind": "mis_weights", "show": [ "weights" ], "goal": { "split": "random" } }
+        },
+        {
+            "title": "Each way's share",
+            "text": [
+                "The marked pixel's path, played back. Where its bounce ray lands on the big light, the caption says what share of the light's glow it adds; the shadow ray aimed at the same light counted the rest.",
+                "Click the shadow ray toward the big light: the Path Inspector gives its share too. For any direction, the two shares add up to all of the light."
+            ],
+            "try": [
+                "Click the bounce ray where it lands on the light, and compare its share with the shadow ray's."
+            ],
+            "setup": {
+                "compare": "off",
+                "inspect": { "at": [ -0.917, 0.0, 2.458 ] },
+                "play": true,
+                "trail_view": true
+            }
+        }
+    ],
+    "references": [
+        { "title": "Optimally Combining Sampling Techniques for Monte Carlo Rendering", "by": "Eric Veach and Leonidas J. Guibas", "url": "https://graphics.stanford.edu/papers/combine/" },
+        { "title": "Robust Monte Carlo Methods for Light Transport Simulation, chapter 9", "by": "Eric Veach", "url": "https://graphics.stanford.edu/papers/veach_thesis/" },
+        { "title": "Physically Based Rendering: Multiple Importance Sampling", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Monte_Carlo_Integration/Improving_Efficiency#MultipleImportanceSampling" }
+    ]
+}

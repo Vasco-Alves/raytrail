@@ -1,0 +1,70 @@
+{
+	"title": "Vidrio",
+	"summary": "La luz se desvía al entrar en el vidrio y al salir, según la ley de Snell; pasado cierto ángulo, no sale nada; y siempre se refleja una parte, más cuanto más inclinada llega.",
+	"steps": [
+		{
+			"title": "Desviarse en la superficie",
+			"text": [
+				"La luz va más despacio en el vidrio que en el aire, y un rayo que entra inclinado en él se desvía hacia la normal, igual que gira una columna de gente que marcha cuando uno de sus lados llega antes al barro. Al salir, se desvía al revés, alejándose de ella. Esto es la **refracción**, y por eso una pajita parece partida en un vaso de agua.",
+				"Lo mucho que un material frena la luz lo dice su **índice de refracción**, $n$: 1 para el aire, o casi, 1.33 para el agua, alrededor de 1.5 para el vidrio y 2.42 para el diamante. La **ley de Snell** dice cuánto se desvía un rayo: $$n_1 \\sin\\theta_1 = n_2 \\sin\\theta_2$$ donde cada $\\theta$ es el ángulo entre el rayo y la normal en su lado de la superficie."
+			],
+			"try": [
+				"Fíjate en cómo barre el rayo: cuanto más inclinado entra, más se desvía."
+			]
+		},
+		{
+			"title": "El índice",
+			"text": [
+				"Cuanto más alto es el índice, más se desvía un rayo. El del diamante es tan alto que la luz se desvía mucho dentro de él, y eso, junto con su talla, es lo que le da sus destellos. Con $n = 1$ no se desvía nada: el vidrio no se distingue del aire."
+			],
+			"try": [
+				"Desliza $n$ hasta 1, y luego hasta 1.33 (agua), 1.5 (vidrio) y 2.42 (diamante)."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"La ley de Snell, al revés: a partir del ángulo que quieres dentro del vidrio, calcula con cuál tiene que entrar. $\\sin\\theta_1 = \\frac{n_2}{n_1}\\sin\\theta_2$, o ve probando ángulos hasta que cuadre."
+			],
+			"task": "Inclina el rayo, que viene del aire, para que dentro del vidrio siga a {k}° de la normal."
+		},
+		{
+			"title": "Sin salida",
+			"text": [
+				"Al salir del vidrio, un rayo se desvía alejándose de la normal, y cuanto más inclinado va, más. Con cierto ángulo, el **ángulo crítico** $\\theta_c$, saldría a ras de la superficie: $\\sin\\theta_c = \\frac{1}{n}$, 41.8° para el vidrio. Pasado ese ángulo, la ley de Snell pide un seno mayor que 1, y ningún ángulo lo tiene: no sale nada de luz, y toda se refleja de vuelta hacia dentro.",
+				"Esto es la **reflexión total interna**. Por eso, desde debajo del agua, la superficie se ve como un espejo a lo lejos, y así es como la luz se queda dentro de una fibra óptica, por mucho que esta se doble."
+			],
+			"try": [
+				"Arrastra el principio del rayo hacia abajo, hasta dentro del vidrio, e inclínalo más allá de las líneas discontinuas."
+			]
+		},
+		{
+			"title": "Siempre se refleja algo",
+			"text": [
+				"Incluso donde la luz pasa, una parte se refleja: alrededor de un 4 por ciento en el vidrio, si llega de frente, y más cuanto más inclinada, hasta que, con un ángulo rasante, se refleja casi toda. Por eso una ventana, de noche, es un espejo, y por eso un lago refleja la orilla de enfrente pero, a tus pies, deja ver lo que hay dentro.",
+				"La proporción exacta sale de las ecuaciones de Fresnel. La breve fórmula de Christophe Schlick se acerca lo suficiente, y es la que usan el libro y Raytrail: $$R = R_0 + (1 - R_0)(1 - \\cos\\theta_1)^5, \\quad R_0 = \\left(\\frac{n_1 - n_2}{n_1 + n_2}\\right)^2$$"
+			],
+			"try": [
+				"Inclina el rayo y sigue el punto sobre la curva: es plana cerca de la normal y luego sube hasta 1 a 90°."
+			]
+		},
+		{
+			"title": "En el path tracer",
+			"text": [
+				"Un camino no puede seguir los dos rayos, el reflejado y el refractado, sin desdoblarse en cada superficie de vidrio. Así que el path tracer del libro elige uno de los dos al azar, el reflejado con una probabilidad de $R$, y el de Raytrail hace lo mismo: con muchas muestras, cada uno se lleva su parte. Donde la ley de Snell no tiene solución, el rayo se refleja.",
+				"El Inspector de caminos muestra un píxel de la esfera de vidrio. Su camino entra desviándose, cruza la esfera y vuelve a desviarse al salir, hasta caer en el suelo de detrás. Una bola de vidrio pone boca abajo lo que tiene detrás, como hace una lente: el cielo, en su parte de abajo; el suelo, en la de arriba."
+			],
+			"try": [
+				"Pulsa reproducir en el Inspector de caminos para seguir el camino, paso a paso, al entrar en el vidrio y al salir de él.",
+				"Pulsa Elegir un píxel y elige píxeles cerca del borde de la esfera: ahí se reflejan más caminos."
+			]
+		},
+		{
+			"title": "Te toca otra vez",
+			"text": [
+				"Desde dentro, la luz solo sale del vidrio si forma con la normal un ángulo menor que el crítico. Encuentra el límite."
+			],
+			"task": "Desde dentro del vidrio, inclina el rayo hasta el ángulo crítico, donde apenas llega a salir."
+		}
+	]
+}

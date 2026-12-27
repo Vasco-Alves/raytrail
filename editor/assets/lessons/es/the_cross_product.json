@@ -1,0 +1,50 @@
+{
+	"title": "El producto vectorial",
+	"summary": "Dos vectores multiplicados para dar un tercero, en ángulo recto con los dos y tan largo como grande es el paralelogramo que forman: hacia dónde mira una superficie.",
+	"steps": [
+		{
+			"title": "En ángulo recto con los dos",
+			"text": [
+				"El **producto vectorial** de dos vectores del espacio es un tercer vector, en ángulo recto con los dos: $$\\mathbf{a} \\times \\mathbf{b} = (a_y b_z - a_z b_y,\\; a_z b_x - a_x b_z,\\; a_x b_y - a_y b_x)$$",
+				"Aquí $\\mathbf{a}$ y $\\mathbf{b}$ están en el suelo, así que su producto vectorial se levanta recto desde él, o apunta recto hacia abajo."
+			],
+			"try": [
+				"Arrastra las puntas de $\\mathbf{a}$ y $\\mathbf{b}$ por el suelo, y gira la vista para ver $\\mathbf{a} \\times \\mathbf{b}$ de pie sobre él."
+			]
+		},
+		{
+			"title": "Su longitud es un área",
+			"text": [
+				"La longitud del producto vectorial es el área del paralelogramo que forman $\\mathbf{a}$ y $\\mathbf{b}$, siendo $\\theta$ el ángulo entre ellos: $$\\lVert \\mathbf{a} \\times \\mathbf{b} \\rVert = \\lVert \\mathbf{a} \\rVert \\, \\lVert \\mathbf{b} \\rVert \\sin\\theta$$",
+				"Si apuntan hacia el mismo lado, no encierran nada y es cero; en ángulo recto, es tan largo como puede serlo con esas longitudes."
+			],
+			"try": [
+				"Haz que $\\mathbf{a}$ y $\\mathbf{b}$ apunten hacia el mismo lado: el paralelogramo se aplasta y el producto vectorial desaparece."
+			]
+		},
+		{
+			"title": "El orden importa",
+			"text": [
+				"Intercámbialos y el producto vectorial se da la vuelta: $\\mathbf{b} \\times \\mathbf{a} = -\\,\\mathbf{a} \\times \\mathbf{b}$. Al contrario que en el producto escalar, aquí el orden cuenta.",
+				"Hacia dónde apunta lo dice la **regla de la mano derecha**: curva los dedos de la mano derecha desde $\\mathbf{a}$ hasta $\\mathbf{b}$, y el pulgar marca la dirección de $\\mathbf{a} \\times \\mathbf{b}$."
+			],
+			"try": [
+				"Arrastra $\\mathbf{b}$ hasta el otro lado de $\\mathbf{a}$: el producto vectorial pasa de apuntar hacia arriba a apuntar hacia abajo."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"En el suelo, el área es $|a_z b_x - a_x b_z|$: la única componente que tiene el producto vectorial. Lo más fácil es con dos vectores en ángulo recto."
+			],
+			"task": "Haz que el área del paralelogramo sea ${k}$."
+		},
+		{
+			"title": "Hacia dónde mira una superficie",
+			"text": [
+				"Los vértices de un triángulo, $\\mathbf{A}$, $\\mathbf{B}$ y $\\mathbf{C}$, dan dos de sus lados, $\\mathbf{B} - \\mathbf{A}$ y $\\mathbf{C} - \\mathbf{A}$. Su producto vectorial está en ángulo recto con el triángulo: es su **normal**, hacia dónde mira. Normalizado, es lo que la ley del coseno de Lambert multiplica escalarmente por la dirección hacia una luz.",
+				"El orden de los vértices decide por qué cara sale: si van en sentido antihorario según miras el triángulo, la normal apunta hacia ti. Los renderizadores lo usan para distinguir la cara delantera de un triángulo de la trasera."
+			]
+		}
+	]
+}

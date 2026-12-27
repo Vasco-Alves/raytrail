@@ -1,11 +1,16 @@
 #include "editor/panels/animation_panel.hpp"
+#include "editor/panels/path_inspector_panel.hpp"
+#include "editor/panels/trail_view_panel.hpp"
+#include "editor/ui/ui.hpp"
 
-#include <mini-engine-raylib/core/engine.hpp>
+#include "editor/ui/i18n.hpp"
+#include <raytrail/core/engine.hpp>
 
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,6 +41,11 @@ namespace editor {
 		const ImU32 kColPlayhead = IM_COL32(255, 180, 60, 255);
 		const ImU32 kColCamKey = IM_COL32(255, 170, 70, 255);
 		const ImU32 kColEnvKey = IM_COL32(110, 220, 170, 255);
+		const ImU32 kColLightKey = IM_COL32(255, 140, 120, 255);
+		const ImU32 kColTrailKey = IM_COL32(175, 145, 255, 255);
+		const ImU32 kColPlaybackKey = IM_COL32(235, 235, 245, 255);
+		const ImU32 kColSamplesKey = IM_COL32(255, 210, 90, 255);
+		const ImU32 kColWalkKey = IM_COL32(150, 228, 255, 255);
 		const ImU32 kColEntityKey = IM_COL32(120, 180, 255, 255);
 		const ImU32 kColKeySelected = IM_COL32(255, 255, 255, 255);
 
@@ -71,12 +81,25 @@ namespace editor {
 			}
 		}
 
-		// Capture the camera + lens settings into a key at time t (replacing a
-		// key already sitting at that time instead of stacking a duplicate).
+		// Puts a key at time t into a track: replacing a key already sitting
+		// at that time (keeping its easing) instead of stacking a duplicate.
+		template <class Key>
+		void put_key(std::vector<Key>& keys, Key k) {
+			auto same = std::find_if(keys.begin(), keys.end(), [&](const Key& e) { return std::abs(e.time - k.time) < 0.001f; });
+			if (same != keys.end()) {
+				k.easing = same->easing;
+				*same = k;
+			} else {
+				keys.push_back(k);
+			}
+			sort_by_time(keys);
+		}
+
+		// Capture the camera + lens settings into a key at time t.
 		void capture_camera_key(SceneAnimation& anim, float t,
-			const me::components::TransformComponent& cam_transform,
-			const me::components::CameraComponent& camera,
-			const me::systems::RaytracerSystem& raytracer) {
+			const raytrail::components::TransformComponent& cam_transform,
+			const raytrail::components::CameraComponent& camera,
+			const raytrail::systems::RaytracerSystem& raytracer) {
 			CameraKeyframe k;
 			k.time = t;
 			k.position = cam_transform.position;
@@ -85,33 +108,66 @@ namespace editor {
 			k.exposure = raytracer.exposure;
 			k.aperture = raytracer.aperture;
 			k.focus_distance = raytracer.focus_distance;
-
-			auto same = std::find_if(anim.keys.begin(), anim.keys.end(),
-				[&](const CameraKeyframe& e) { return std::abs(e.time - t) < 0.001f; });
-			if (same != anim.keys.end()) { k.easing = same->easing; *same = k; } else anim.keys.push_back(k);
-			anim.sort_keys();
+			put_key(anim.keys, k);
 		}
 
-		// Capture the current environment (sky + ambient) into a key at time t.
-		void capture_env_key(SceneAnimation& anim, float t,
-			const me::systems::RaytracerSystem& raytracer) {
+		// Capture the scene's environment (sky + ambient) into a key at time t.
+		void capture_env_key(SceneAnimation& anim, float t, raytrail::Registry& reg) {
+			const raytrail::scene::Environment& env = raytrail::scene::environment(reg);
 			EnvironmentKeyframe k;
 			k.time = t;
-			k.ambient_strength = raytracer.ambient_strength;
-			k.sky_horizon = raytracer.sky_horizon_color;
-			k.sky_zenith = raytracer.sky_zenith_color;
-			k.sky_intensity = raytracer.sky_intensity;
+			k.ambient_strength = env.ambient;
+			k.sky_horizon = env.horizon;
+			k.sky_zenith = env.zenith;
+			k.sky_intensity = env.intensity;
+			k.sky_rotation = env.rotation;
+			put_key(anim.env_keys, k);
+		}
 
-			auto same = std::find_if(anim.env_keys.begin(), anim.env_keys.end(),
-				[&](const EnvironmentKeyframe& e) { return std::abs(e.time - t) < 0.001f; });
-			if (same != anim.env_keys.end()) { k.easing = same->easing; *same = k; } else anim.env_keys.push_back(k);
-			anim.sort_env_keys();
+		// Capture the View, as the Light by bounce track keys it, at time t: the
+		// bounces it shows, or the whole image (every bounce, up to Max Bounces).
+		void capture_light_key(SceneAnimation& anim, float t, const raytrail::systems::RaytracerSystem& raytracer) {
+			LightBounceKeyframe k;
+			k.time = t;
+			const bool by_bounce = raytracer.debug_view == raytrail::systems::DebugView::LightByBounce;
+			k.bounce = by_bounce ? raytracer.light_bounce : static_cast<float>(std::max(0, raytracer.max_bounces));
+			k.only = by_bounce && raytracer.light_bounce_only;
+			put_key(anim.light_keys, k);
+		}
+
+		// Capture the path inspector's state into its tracks' keys at time t.
+		// The Trail View's camera goes (back) on its keys: it's on the one just
+		// captured, so it stays where it is.
+		void capture_trail_key(SceneAnimation& anim, float t, TrailViewPanel& trail) {
+			TrailCameraKeyframe k;
+			k.time = t;
+			k.camera = trail.orbit();
+			put_key(anim.trail_keys, k);
+			trail.set_on_keys(true);
+		}
+		void capture_playback_key(SceneAnimation& anim, float t, const PathInspectorPanel& inspector) {
+			PlaybackKeyframe k;
+			k.time = t;
+			k.progress = inspector.playback_progress();
+			put_key(anim.playback_keys, k);
+		}
+		void capture_samples_key(SceneAnimation& anim, float t, const PathInspectorPanel& inspector) {
+			SamplesKeyframe k;
+			k.time = t;
+			k.count = static_cast<float>(inspector.sample_count());
+			put_key(anim.samples_keys, k);
+		}
+		void capture_walk_key(SceneAnimation& anim, float t, const PathInspectorPanel& inspector) {
+			PlaybackKeyframe k;
+			k.time = t;
+			k.progress = inspector.walk_progress();
+			put_key(anim.walk_keys, k);
 		}
 
 		// Capture the tracked component's current state into a key at time t.
-		void capture_entity_key(EntityTrack& tr, float t, me::Registry& reg) {
-			const auto* meta = me::ecs::find(tr.component);
-			if (!meta || tr.entity == me::entity::null || !reg.is_alive(tr.entity)) return;
+		void capture_entity_key(EntityTrack& tr, float t, raytrail::Registry& reg) {
+			const auto* meta = raytrail::ecs::find(tr.component);
+			if (!meta || tr.entity == raytrail::entity::null || !reg.is_alive(tr.entity)) return;
 			if (!meta->has(reg, tr.entity)) return;
 
 			EntityKey k;
@@ -124,19 +180,71 @@ namespace editor {
 			else tr.keys.push_back(std::move(k));
 			tr.sort_keys();
 		}
+
+		// A track with a fixed row (everything but the entity tracks): how to
+		// reach its keys' times and easings, and how to capture, sort and erase
+		// them, whatever type its keys are.
+		struct FixedTrack {
+			int id = 0;                // its selection id
+			const char* name = "";
+			const char* capture_tip = "";
+			ImU32 colour = 0;
+			bool can_capture = true;   // what it captures is there to capture
+			const char* disabled_tip = ""; // and how to get it there when it isn't
+			std::function<int()> count;
+			std::function<float& (int)> time;
+			std::function<int& (int)> easing;
+			std::function<void(int)> erase;
+			std::function<void()> sort;
+			std::function<void(float)> capture;
+		};
+
+		template <class Key>
+		FixedTrack fixed_track(int id, const char* name, const char* tip, ImU32 colour, std::vector<Key>& keys,
+			std::function<void(float)> capture, bool can_capture = true, const char* disabled_tip = "") {
+			FixedTrack f;
+			f.id = id;
+			f.name = name;
+			f.capture_tip = tip;
+			f.colour = colour;
+			f.can_capture = can_capture;
+			f.disabled_tip = disabled_tip;
+			f.count = [&keys] { return static_cast<int>(keys.size()); };
+			f.time = [&keys](int i) -> float& { return keys[i].time; };
+			f.easing = [&keys](int i) -> int& { return keys[i].easing; };
+			f.erase = [&keys](int i) { keys.erase(keys.begin() + i); };
+			f.sort = [&keys] { sort_by_time(keys); };
+			f.capture = std::move(capture);
+			return f;
+		}
+	}
+
+	void apply_inspector_tracks(const SceneAnimation& anim, float t, const InspectorTargets& targets) {
+		// The Trail View's camera only while it's on its keys: the user can
+		// take it and look around while the rest plays on.
+		if (targets.trail && targets.trail->on_keys() && !anim.trail_keys.empty())
+			targets.trail->set_orbit(anim.evaluate_trail(t));
+		if (targets.inspector && !anim.playback_keys.empty()) targets.inspector->set_playback_progress(anim.evaluate_playback(t));
+		if (targets.inspector && !anim.samples_keys.empty())
+			targets.inspector->set_sample_count(static_cast<int>(std::lround(anim.evaluate_samples(t))));
+		if (targets.inspector && !anim.walk_keys.empty()) targets.inspector->set_walk_progress(anim.evaluate_walk(t));
 	}
 
 	void AnimationPanel::apply(SceneAnimation& anim, float t,
-		me::components::TransformComponent& cam_transform,
-		me::components::CameraComponent& camera,
-		me::systems::RaytracerSystem& raytracer,
-		bool in_render_mode) {
+		raytrail::components::TransformComponent& cam_transform,
+		raytrail::components::CameraComponent& camera,
+		raytrail::systems::RaytracerSystem& raytracer,
+		bool in_render_mode,
+		const InspectorTargets& targets) {
 
 		if (!anim.keys.empty())
 			apply_keyframe(anim.evaluate(t), cam_transform, camera, raytracer);
 		if (!anim.env_keys.empty())
-			apply_environment(anim.evaluate_env(t), raytracer);
-		apply_entity_tracks(anim, t, me::get_registry());
+			apply_environment(anim.evaluate_env(t), raytrail::get_registry());
+		if (!anim.light_keys.empty())
+			apply_light_bounce(anim.evaluate_light(t), raytracer);
+		apply_entity_tracks(anim, t, raytrail::get_registry());
+		apply_inspector_tracks(anim, t, targets);
 
 		// The path tracer accumulates against a frozen scene — moving the
 		// playhead restarts the average. Entity tracks change geometry and
@@ -146,38 +254,46 @@ namespace editor {
 			if (anim.entity_tracks.empty()) {
 				raytracer.reset_accumulation();
 			} else {
-				me::world_update(0.0f); // transforms only (not playing)
-				raytracer.reset_accumulation(&me::get_registry());
+				raytrail::world_update(0.0f); // transforms only (not playing)
+				raytracer.reset_accumulation(&raytrail::get_registry());
 			}
 		}
 	}
 
 	void AnimationPanel::update_preview(float dt, SceneAnimation& anim,
-		me::components::TransformComponent& cam_transform,
-		me::components::CameraComponent& camera,
-		me::systems::RaytracerSystem& raytracer,
-		bool in_render_mode) {
-		if (!m_Previewing) return;
-		if (!anim.is_renderable()) { m_Previewing = false; return; }
+		raytrail::components::TransformComponent& cam_transform,
+		raytrail::components::CameraComponent& camera,
+		raytrail::systems::RaytracerSystem& raytracer,
+		bool in_render_mode,
+		const InspectorTargets& targets) {
+		if (m_Previewing && !anim.is_renderable()) m_Previewing = false;
+		if (!m_Previewing) {
+			// Paused, a Trail View camera on its keys stays on them at the
+			// playhead: put back on them, or its keys edited, it goes there.
+			if (targets.trail && targets.trail->on_keys() && !anim.trail_keys.empty())
+				targets.trail->set_orbit(anim.evaluate_trail(m_Time));
+			return;
+		}
 
-		m_Time += dt;
+		m_Time += dt * anim.speed;
 		if (m_Time > anim.duration()) {
 			if (m_Loop) m_Time = 0.0f;
 			else { m_Time = anim.duration(); m_Previewing = false; }
 		}
-		apply(anim, m_Time, cam_transform, camera, raytracer, in_render_mode);
+		apply(anim, m_Time, cam_transform, camera, raytracer, in_render_mode, targets);
 	}
 
 	void AnimationPanel::on_imgui_render(SceneAnimation& anim,
-		me::components::TransformComponent& cam_transform,
-		me::components::CameraComponent& camera,
-		me::systems::RaytracerSystem& raytracer,
-		me::Entity selected_entity,
+		raytrail::components::TransformComponent& cam_transform,
+		raytrail::components::CameraComponent& camera,
+		raytrail::systems::RaytracerSystem& raytracer,
+		raytrail::Entity selected_entity,
 		bool in_render_mode,
 		editor::CommandHistory& history,
-		const std::function<void()>& request_render) {
+		const std::function<void()>& request_render,
+		const InspectorTargets& targets) {
 
-		auto& reg = me::get_registry();
+		auto& reg = raytrail::get_registry();
 
 		// Pushes an undoable whole-animation edit: copy, mutate, commit.
 		auto undoable = [&](auto&& mutate) {
@@ -194,43 +310,101 @@ namespace editor {
 			}
 			};
 
-		ImGui::Begin("Animation");
+		// The tracks with a fixed row, in their order on the timeline; entity
+		// tracks follow. The path inspector's capture what its panels show, so
+		// they can only be captured while those are there (Render mode, with
+		// the Path Inspector; the Trail View for its camera). Light by Bounce
+		// captures the View: the image, or its Light by bounce.
+		const bool view_shows_light = raytrail::systems::RaytracerSystem::shows_light(raytracer.debug_view);
+		const std::vector<FixedTrack> fixed = {
+			fixed_track(kSelCamera, tr("Camera"), tr("Capture a camera + lens key at the playhead"), kColCamKey, anim.keys,
+				[&](float t) { capture_camera_key(anim, t, cam_transform, camera, raytracer); }),
+			fixed_track(kSelEnv, tr("Environment"), tr("Capture the sky + ambient (Raytracer Settings > Environment) at the playhead"),
+				kColEnvKey, anim.env_keys, [&](float t) { capture_env_key(anim, t, reg); }),
+			fixed_track(kSelLight, tr("Light by Bounce"), tr("Capture the bounces the View shows (Raytracer Settings > View > Light by "
+				"bounce; the image is every bounce) at the playhead. Between two keys the next bounce fades in."),
+				kColLightKey, anim.light_keys, [&](float t) { capture_light_key(anim, t, raytracer); }, view_shows_light,
+				tr("Show the image or Light by bounce (Raytracer Settings > View) to capture it")),
+			fixed_track(kSelTrail, tr("Trail View"), tr("Capture the Trail View's camera at the playhead"), kColTrailKey, anim.trail_keys,
+				[&](float t) { if (targets.trail) capture_trail_key(anim, t, *targets.trail); }, targets.trail != nullptr,
+				tr("Open the Trail View (Render mode, Path Inspector) to capture its camera")),
+			fixed_track(kSelPlayback, tr("Path Playback"), tr("Capture how far the inspected path has played back, at the playhead"),
+				kColPlaybackKey, anim.playback_keys,
+				[&](float t) { if (targets.inspector) capture_playback_key(anim, t, *targets.inspector); }, targets.inspector != nullptr,
+				tr("Open the Path Inspector (Render mode) to capture it")),
+			fixed_track(kSelSamples, tr("Path Samples"), tr("Capture how many samples the Path Inspector draws, at the playhead"),
+				kColSamplesKey, anim.samples_keys,
+				[&](float t) { if (targets.inspector) capture_samples_key(anim, t, *targets.inspector); }, targets.inspector != nullptr,
+				tr("Open the Path Inspector (Render mode) to capture it")),
+			fixed_track(kSelWalk, tr("BVH Walk"), tr("Capture how far the BVH walk has played back, at the playhead"),
+				kColWalkKey, anim.walk_keys,
+				[&](float t) { if (targets.inspector) capture_walk_key(anim, t, *targets.inspector); },
+				targets.inspector != nullptr && targets.inspector->walking(),
+				tr("Walk a ray's BVH (Path Inspector, a ray's properties: Walk the BVH) to capture it")),
+		};
+		const int fixed_rows = static_cast<int>(fixed.size());
+		const auto find_fixed = [&](int id) -> const FixedTrack* {
+			for (const FixedTrack& f : fixed)
+				if (f.id == id) return &f;
+			return nullptr;
+		};
+
+		ImGui::Begin(window_title("Animation"));
 
 		// ==================================================================
-		// TRANSPORT ROW: play / loop / time / fit, render button (right)
+		// TRANSPORT ROW: play / loop / time / speed / fit, render button (right)
 		// ==================================================================
 		bool can_play = anim.is_renderable();
 		if (!can_play) ImGui::BeginDisabled();
-		if (ImGui::Button(m_Previewing ? "Stop" : "Play", ImVec2(60, 0))) {
+		// As wide as the wider of its two labels, in any language, so it doesn't jump.
+		const float play_w = std::max(ImGui::CalcTextSize(tr(ICON_FA_STOP, "Stop")).x, ImGui::CalcTextSize(tr(ICON_FA_PLAY, "Play")).x) +
+			ImGui::GetStyle().FramePadding.x * 4.0f;
+		if (ui::button(m_Previewing ? tr(ICON_FA_STOP, "Stop") : tr(ICON_FA_PLAY, "Play"), ui::Kind::Secondary, ImVec2(play_w, 0))) {
 			m_Previewing = !m_Previewing;
 			if (m_Previewing && m_Time >= anim.duration()) m_Time = 0.0f;
 		}
 		if (!can_play) ImGui::EndDisabled();
 		if (in_render_mode && ImGui::IsItemHovered())
-			ImGui::SetTooltip("Plays inside the path tracer: 1 noisy sample per frame.\nStop on a frame to let it accumulate and clean up.");
+			ImGui::SetTooltip("%s", tr("Plays inside the path tracer: 1 noisy sample per frame.\nStop on a frame to let it accumulate and clean up."));
 
 		ImGui::SameLine();
-		ImGui::Checkbox("Loop", &m_Loop);
+		if (ui::icon_button(ICON_FA_REPEAT, m_Loop)) m_Loop = !m_Loop;
+		ui::tooltip(m_Loop ? tr("Loop: on") : tr("Loop: off"));
 
 		ImGui::SameLine();
-		ImGui::Text("%.2fs / %.2fs", m_Time, anim.duration());
+		ImGui::AlignTextToFramePadding();
+		ImGui::Text(tr("%.2fs / %.2fs"), m_Time, anim.duration());
+
+		// The animation's speed: the preview and the render both follow it.
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(130.0f * ui::ui_scale());
+		float speed = anim.speed;
+		ImGui::SliderFloat("##speed", &speed, 0.1f, 4.0f, tr("speed %.2gx"), ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+		if (ImGui::IsItemActivated()) { m_BeforeEdit = anim; m_BeforeEditValid = true; }
+		anim.speed = speed;
+		if (ImGui::IsItemDeactivatedAfterEdit() && m_BeforeEditValid) {
+			history.AddCommand(std::make_unique<AnimationEditCommand>(&anim, m_BeforeEdit, anim));
+			m_BeforeEditValid = false;
+		}
+		ui::tooltip(tr("How fast the whole animation plays: in the preview, and in the rendered frames (at 0.5 it takes twice as long). "
+			"Ctrl+click to type it."));
 
 		ImGui::SameLine();
-		if (ImGui::SmallButton("Fit")) m_Zoom = 1.0f;
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reset timeline zoom (Ctrl+scroll over the timeline zooms)");
+		if (ui::button(tr("Fit"), ui::Kind::Ghost)) m_Zoom = 1.0f;
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Reset timeline zoom (Ctrl+scroll over the timeline zooms)"));
 
-		// Render button, right-aligned.
-		bool can_render = anim.is_renderable() && in_render_mode;
-		float render_w = 170.0f;
-		ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 10.0f,
-			ImGui::GetWindowContentRegionMax().x - render_w));
+		// Render button, right-aligned: as wide as its words, in any language and at
+		// any UI scale, and after the ones before it where there's no room for all.
+		const bool can_render = anim.is_renderable() && in_render_mode;
+		const char* render_label = tr(ICON_FA_FILM, "Render Animation...");
+		const float render_w = ImGui::CalcTextSize(render_label).x + ImGui::GetStyle().FramePadding.x * 4.0f;
+		ImGui::SameLine();
+		ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - render_w));
 		if (!can_render) ImGui::BeginDisabled();
-		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.5f, 0.2f, 0.8f, 1.0f));
-		if (ImGui::Button("Render Animation...", ImVec2(render_w, 0))) {
+		if (ui::button(render_label, ui::Kind::Primary, ImVec2(render_w, 0))) {
 			m_Previewing = false;
 			request_render();
 		}
-		ImGui::PopStyleColor();
 		if (!can_render) ImGui::EndDisabled();
 
 		// ==================================================================
@@ -239,49 +413,49 @@ namespace editor {
 		if (selected_entity.is_valid()) {
 			std::vector<const char*> present;
 			for (const char* name : kAnimatable) {
-				const auto* meta = me::ecs::find(name);
+				const auto* meta = raytrail::ecs::find(name);
 				if (meta && meta->has(reg, selected_entity.get_id())) present.push_back(name);
 			}
 
-			std::string sel_name = "Entity";
-			if (auto* tag = selected_entity.try_get_component<me::components::TagComponent>())
+			std::string sel_name = tr("Entity");
+			if (auto* tag = selected_entity.try_get_component<raytrail::components::TagComponent>())
 				if (!tag->name.empty()) sel_name = tag->name;
 
 			if (!present.empty()) {
 				if (m_NewTrackComp >= (int)present.size()) m_NewTrackComp = 0;
 
-				ImGui::SetNextItemWidth(130.0f);
+				ImGui::SetNextItemWidth(130.0f * ui::ui_scale());
 				ImGui::Combo("##trackcomp", &m_NewTrackComp, present.data(), (int)present.size());
 
 				bool exists = false;
-				for (const auto& tr : anim.entity_tracks)
-					if (tr.entity == selected_entity.get_id() && tr.component == present[m_NewTrackComp]) { exists = true; break; }
+				for (const auto& track : anim.entity_tracks)
+					if (track.entity == selected_entity.get_id() && track.component == present[m_NewTrackComp]) { exists = true; break; }
 
 				ImGui::SameLine();
 				if (exists) ImGui::BeginDisabled();
-				std::string add_label = "Add Track: " + sel_name;
+				const std::string add_label = fmt(tr("Add Track: %s"), sel_name.c_str());
 				if (ImGui::Button(add_label.c_str())) {
 					undoable([&] {
-						EntityTrack tr;
-						tr.entity = selected_entity.get_id();
-						tr.entity_name = sel_name;
-						tr.component = present[m_NewTrackComp];
-						anim.entity_tracks.push_back(std::move(tr));
+						EntityTrack track;
+						track.entity = selected_entity.get_id();
+						track.entity_name = sel_name;
+						track.component = present[m_NewTrackComp];
+						anim.entity_tracks.push_back(std::move(track));
 						});
 				}
-				if (exists) { ImGui::EndDisabled(); ImGui::SameLine(); ImGui::TextDisabled("(tracked)"); }
+				if (exists) { ImGui::EndDisabled(); ImGui::SameLine(); ImGui::TextDisabled("%s", tr("(tracked)")); }
 			} else {
-				ImGui::TextDisabled("Selection has no animatable components.");
+				ImGui::TextDisabled("%s", tr("Selection has no animatable components."));
 			}
 		} else {
-			ImGui::TextDisabled("Select an entity to add a component track. \"+\" captures a key at the playhead.");
+			ImGui::TextDisabled("%s", tr("Select an entity to add a component track. \"+\" captures a key at the playhead."));
 		}
 
 		// ==================================================================
 		// THE TIMELINE
 		// ==================================================================
-		// Fixed rows: 0 = Camera, 1 = Environment; entity tracks follow.
-		int track_count = 2 + (int)anim.entity_tracks.size();
+		// Fixed rows first (camera, environment, the path inspector's); entity tracks follow.
+		int track_count = fixed_rows + (int)anim.entity_tracks.size();
 		float body_h = kRulerH + track_count * kRowH;
 		float child_h = std::min(body_h + 16.0f, 320.0f);
 
@@ -344,18 +518,17 @@ namespace editor {
 		}
 
 		// Keys.
-		for (int i = 0; i < (int)anim.keys.size(); ++i) {
-			ImVec2 c{ time_to_x(anim.keys[i].time), origin.y + kRulerH + kRowH * 0.5f };
-			draw_diamond(dl, c, kKeyRadius, kColCamKey, m_SelTrack == kSelCamera && m_SelKey == i);
-		}
-		for (int i = 0; i < (int)anim.env_keys.size(); ++i) {
-			ImVec2 c{ time_to_x(anim.env_keys[i].time), origin.y + kRulerH + kRowH * 1.5f };
-			draw_diamond(dl, c, kKeyRadius, kColEnvKey, m_SelTrack == kSelEnv && m_SelKey == i);
+		for (int r = 0; r < fixed_rows; ++r) {
+			const FixedTrack& f = fixed[r];
+			for (int i = 0; i < f.count(); ++i) {
+				ImVec2 c{ time_to_x(f.time(i)), origin.y + kRulerH + r * kRowH + kRowH * 0.5f };
+				draw_diamond(dl, c, kKeyRadius, f.colour, m_SelTrack == f.id && m_SelKey == i);
+			}
 		}
 		for (int ti = 0; ti < (int)anim.entity_tracks.size(); ++ti) {
 			for (int i = 0; i < (int)anim.entity_tracks[ti].keys.size(); ++i) {
 				ImVec2 c{ time_to_x(anim.entity_tracks[ti].keys[i].time),
-						  origin.y + kRulerH + (2 + ti) * kRowH + kRowH * 0.5f };
+						  origin.y + kRulerH + (fixed_rows + ti) * kRowH + kRowH * 0.5f };
 				draw_diamond(dl, c, kKeyRadius, kColEntityKey, m_SelTrack == ti && m_SelKey == i);
 			}
 		}
@@ -377,7 +550,7 @@ namespace editor {
 
 		dl->PopClipRect();
 
-		// --- Hit testing (track ids: kSelCamera, kSelEnv, or entity index) ---
+		// --- Hit testing (track ids: a fixed track's id, or an entity index) ---
 		auto hit_test = [&](int& out_track, int& out_key) -> bool {
 			auto test = [&](int row, float key_time, int track, int key) {
 				ImVec2 c{ time_to_x(key_time), origin.y + kRulerH + row * kRowH + kRowH * 0.5f };
@@ -385,28 +558,25 @@ namespace editor {
 				if (dx * dx + dy * dy <= kHitRadius * kHitRadius) { out_track = track; out_key = key; return true; }
 				return false;
 				};
-			for (int i = 0; i < (int)anim.keys.size(); ++i)
-				if (test(0, anim.keys[i].time, kSelCamera, i)) return true;
-			for (int i = 0; i < (int)anim.env_keys.size(); ++i)
-				if (test(1, anim.env_keys[i].time, kSelEnv, i)) return true;
+			for (int r = 0; r < fixed_rows; ++r)
+				for (int i = 0; i < fixed[r].count(); ++i)
+					if (test(r, fixed[r].time(i), fixed[r].id, i)) return true;
 			for (int ti = 0; ti < (int)anim.entity_tracks.size(); ++ti)
 				for (int i = 0; i < (int)anim.entity_tracks[ti].keys.size(); ++i)
-					if (test(2 + ti, anim.entity_tracks[ti].keys[i].time, ti, i)) return true;
+					if (test(fixed_rows + ti, anim.entity_tracks[ti].keys[i].time, ti, i)) return true;
 			return false;
 			};
 
 		// Accessors for the selected key (nullptr when invalid).
 		auto sel_time_ptr = [&]() -> float* {
-			if (m_SelTrack == kSelCamera && m_SelKey >= 0 && m_SelKey < (int)anim.keys.size()) return &anim.keys[m_SelKey].time;
-			if (m_SelTrack == kSelEnv && m_SelKey >= 0 && m_SelKey < (int)anim.env_keys.size()) return &anim.env_keys[m_SelKey].time;
+			if (const FixedTrack* f = find_fixed(m_SelTrack)) return m_SelKey >= 0 && m_SelKey < f->count() ? &f->time(m_SelKey) : nullptr;
 			if (m_SelTrack >= 0 && m_SelTrack < (int)anim.entity_tracks.size()
 				&& m_SelKey >= 0 && m_SelKey < (int)anim.entity_tracks[m_SelTrack].keys.size())
 				return &anim.entity_tracks[m_SelTrack].keys[m_SelKey].time;
 			return nullptr;
 			};
 		auto sel_easing_ptr = [&]() -> int* {
-			if (m_SelTrack == kSelCamera && m_SelKey >= 0 && m_SelKey < (int)anim.keys.size()) return &anim.keys[m_SelKey].easing;
-			if (m_SelTrack == kSelEnv && m_SelKey >= 0 && m_SelKey < (int)anim.env_keys.size()) return &anim.env_keys[m_SelKey].easing;
+			if (const FixedTrack* f = find_fixed(m_SelTrack)) return m_SelKey >= 0 && m_SelKey < f->count() ? &f->easing(m_SelKey) : nullptr;
 			if (m_SelTrack >= 0 && m_SelTrack < (int)anim.entity_tracks.size()
 				&& m_SelKey >= 0 && m_SelKey < (int)anim.entity_tracks[m_SelTrack].keys.size())
 				return &anim.entity_tracks[m_SelTrack].keys[m_SelKey].easing;
@@ -416,15 +586,30 @@ namespace editor {
 			float* tp = sel_time_ptr();
 			if (!tp) return;
 			float sel_time = *tp;
-			auto resort = [&](auto& keys) {
-				std::stable_sort(keys.begin(), keys.end(),
-					[](const auto& a, const auto& b) { return a.time < b.time; });
+			if (const FixedTrack* f = find_fixed(m_SelTrack)) {
+				f->sort();
+				for (int i = 0; i < f->count(); ++i)
+					if (f->time(i) == sel_time) { m_SelKey = i; break; }
+			} else if (m_SelTrack >= 0 && m_SelTrack < (int)anim.entity_tracks.size()) {
+				auto& keys = anim.entity_tracks[m_SelTrack].keys;
+				anim.entity_tracks[m_SelTrack].sort_keys();
 				for (int i = 0; i < (int)keys.size(); ++i)
 					if (keys[i].time == sel_time) { m_SelKey = i; break; }
-				};
-			if (m_SelTrack == kSelCamera) resort(anim.keys);
-			else if (m_SelTrack == kSelEnv) resort(anim.env_keys);
-			else if (m_SelTrack >= 0 && m_SelTrack < (int)anim.entity_tracks.size()) resort(anim.entity_tracks[m_SelTrack].keys);
+			}
+			};
+		// Re-captures or deletes the selected key, whatever track it is on.
+		auto capture_selected = [&](float kt) {
+			if (const FixedTrack* f = find_fixed(m_SelTrack)) f->capture(kt);
+			else if (m_SelTrack >= 0 && m_SelTrack < (int)anim.entity_tracks.size()) capture_entity_key(anim.entity_tracks[m_SelTrack], kt, reg);
+			};
+		auto erase_selected = [&]() {
+			if (const FixedTrack* f = find_fixed(m_SelTrack)) f->erase(m_SelKey);
+			else if (m_SelTrack >= 0 && m_SelTrack < (int)anim.entity_tracks.size())
+				anim.entity_tracks[m_SelTrack].keys.erase(anim.entity_tracks[m_SelTrack].keys.begin() + m_SelKey);
+			};
+		const auto selected_can_capture = [&]() {
+			const FixedTrack* f = find_fixed(m_SelTrack);
+			return !f || f->can_capture;
 			};
 
 		if (ImGui::IsItemActivated()) {
@@ -440,7 +625,7 @@ namespace editor {
 				if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
 					// Double-click: jump the playhead to the key.
 					m_Time = m_DragStartTime;
-					apply(anim, m_Time, cam_transform, camera, raytracer, in_render_mode);
+					apply(anim, m_Time, cam_transform, camera, raytracer, in_render_mode, targets);
 					m_DraggingKey = false;
 					m_BeforeEditValid = false;
 				}
@@ -457,7 +642,7 @@ namespace editor {
 			float nt = x_to_time(mouse.x);
 			if (std::abs(nt - m_Time) > 1e-5f) {
 				m_Time = nt;
-				if (!anim.empty()) apply(anim, m_Time, cam_transform, camera, raytracer, in_render_mode);
+				if (!anim.empty()) apply(anim, m_Time, cam_transform, camera, raytracer, in_render_mode, targets);
 			}
 		}
 
@@ -508,57 +693,59 @@ namespace editor {
 				ImGui::SetTooltip("%s", text);
 			};
 
-		// Camera row.
-		label_row(0, "Camera", anim.keys.empty(), 26.0f);
-		ImGui::SetCursorScreenPos({ view_left + kLabelW - 26.0f, origin.y + kRulerH + 1.0f });
-		ImGui::PushID("camrow");
-		if (ImGui::SmallButton("+")) {
-			undoable([&] { capture_camera_key(anim, m_Time, cam_transform, camera, raytracer); });
-		}
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Capture a camera + lens key at the playhead");
-		ImGui::PopID();
+		// The row buttons are compact: the label column reserves fixed room for them.
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 1.0f));
 
-		// Environment row.
-		label_row(1, "Environment", anim.env_keys.empty(), 26.0f);
-		ImGui::SetCursorScreenPos({ view_left + kLabelW - 26.0f, origin.y + kRulerH + kRowH + 1.0f });
-		ImGui::PushID("envrow");
-		if (ImGui::SmallButton("+")) {
-			undoable([&] { capture_env_key(anim, m_Time, raytracer); });
+		// Fixed rows: the name and a "+" that captures a key at the playhead.
+		for (int r = 0; r < fixed_rows; ++r) {
+			const FixedTrack& f = fixed[r];
+			label_row(r, f.name, f.count() == 0, 26.0f);
+			ImGui::SetCursorScreenPos({ view_left + kLabelW - 26.0f, origin.y + kRulerH + r * kRowH + 1.0f });
+			ImGui::PushID(f.id);
+			if (!f.can_capture) ImGui::BeginDisabled();
+			if (ImGui::SmallButton("+")) {
+				const float t = m_Time;
+				undoable([&] { f.capture(t); });
+			}
+			if (!f.can_capture) ImGui::EndDisabled();
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("%s", f.can_capture ? f.capture_tip : f.disabled_tip);
+			ImGui::PopID();
 		}
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Capture the sky + ambient (Raytracer Settings > Environment) at the playhead");
-		ImGui::PopID();
 
 		// Entity track rows.
 		int delete_track = -1;
 		for (int ti = 0; ti < (int)anim.entity_tracks.size(); ++ti) {
-			auto& tr = anim.entity_tracks[ti];
+			auto& track = anim.entity_tracks[ti];
 
-			std::string display = tr.entity_name;
-			bool alive = (tr.entity != me::entity::null) && reg.is_alive(tr.entity);
+			std::string display = track.entity_name;
+			bool alive = (track.entity != raytrail::entity::null) && reg.is_alive(track.entity);
 			if (alive) {
-				if (auto* tag = reg.try_get_component<me::components::TagComponent>(tr.entity))
+				if (auto* tag = reg.try_get_component<raytrail::components::TagComponent>(track.entity))
 					if (!tag->name.empty()) display = tag->name;
 			} else {
-				display += " (missing)";
+				display += std::string(" ") + tr("(missing)");
 			}
-			display += " · " + tr.component;
+			display += " · " + track.component;
 
-			label_row(2 + ti, display.c_str(), !alive, 46.0f); // room for + and x
+			label_row(fixed_rows + ti, display.c_str(), !alive, 52.0f); // room for + and x
 
 			ImGui::PushID(100 + ti);
-			ImGui::SetCursorScreenPos({ view_left + kLabelW - 46.0f, origin.y + kRulerH + (2 + ti) * kRowH + 1.0f });
+			ImGui::SetCursorScreenPos({ view_left + kLabelW - 52.0f, origin.y + kRulerH + (fixed_rows + ti) * kRowH + 1.0f });
 			if (!alive) ImGui::BeginDisabled();
 			if (ImGui::SmallButton("+")) {
-				undoable([&] { capture_entity_key(tr, m_Time, reg); });
+				undoable([&] { capture_entity_key(track, m_Time, reg); });
 			}
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Capture this component's current state at the playhead");
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Capture this component's current state at the playhead"));
 			if (!alive) ImGui::EndDisabled();
 			ImGui::SameLine(0.0f, 2.0f);
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.9f, 0.3f, 0.3f, 1.0f));
-			if (ImGui::SmallButton("x")) delete_track = ti;
+			ImGui::PushStyleColor(ImGuiCol_Text, ui::col::danger);
+			if (ImGui::SmallButton(ICON_FA_XMARK)) delete_track = ti;
 			ImGui::PopStyleColor();
+			ui::tooltip(tr("Delete this track"));
 			ImGui::PopID();
 		}
+		ImGui::PopStyleVar();
 
 		// --- Key context menu ---
 		if (ImGui::BeginPopup("##key_ctx")) {
@@ -566,25 +753,17 @@ namespace editor {
 			if (!easing) {
 				ImGui::CloseCurrentPopup();
 			} else {
-				if (ImGui::MenuItem("Update From Current Scene")) {
+				if (ImGui::MenuItem(tr("Update From Current Scene"), nullptr, false, selected_can_capture())) {
 					float kt = *sel_time_ptr();
-					undoable([&] {
-						if (m_SelTrack == kSelCamera) capture_camera_key(anim, kt, cam_transform, camera, raytracer);
-						else if (m_SelTrack == kSelEnv) capture_env_key(anim, kt, raytracer);
-						else capture_entity_key(anim.entity_tracks[m_SelTrack], kt, reg);
-						});
+					undoable([&] { capture_selected(kt); });
 				}
 				ImGui::Separator();
-				if (ImGui::MenuItem("Linear", nullptr, *easing == 0)) undoable([&] { *sel_easing_ptr() = 0; });
-				if (ImGui::MenuItem("Smooth", nullptr, *easing == 1)) undoable([&] { *sel_easing_ptr() = 1; });
+				if (ImGui::MenuItem(tr("Linear"), nullptr, *easing == 0)) undoable([&] { *sel_easing_ptr() = 0; });
+				if (ImGui::MenuItem(tr("Smooth"), nullptr, *easing == 1)) undoable([&] { *sel_easing_ptr() = 1; });
 				ImGui::Separator();
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.9f, 0.3f, 0.3f, 1.0f));
-				if (ImGui::MenuItem("Delete Key")) {
-					undoable([&] {
-						if (m_SelTrack == kSelCamera) anim.keys.erase(anim.keys.begin() + m_SelKey);
-						else if (m_SelTrack == kSelEnv) anim.env_keys.erase(anim.env_keys.begin() + m_SelKey);
-						else anim.entity_tracks[m_SelTrack].keys.erase(anim.entity_tracks[m_SelTrack].keys.begin() + m_SelKey);
-						});
+				ImGui::PushStyleColor(ImGuiCol_Text, ui::col::danger);
+				if (ImGui::MenuItem(tr(ICON_FA_TRASH_CAN, "Delete Key"))) {
+					undoable([&] { erase_selected(); });
 					m_SelTrack = kSelNone; m_SelKey = -1;
 				}
 				ImGui::PopStyleColor();
@@ -607,12 +786,13 @@ namespace editor {
 		int* easing_ptr = sel_easing_ptr();
 
 		if (time_ptr && easing_ptr) {
-			const char* what = (m_SelTrack == kSelCamera) ? "Camera key:"
-				: (m_SelTrack == kSelEnv) ? "Environment key:" : "Key:";
+			char what[64];
+			if (const FixedTrack* f = find_fixed(m_SelTrack)) std::snprintf(what, sizeof(what), tr("%s key:"), f->name);
+			else std::snprintf(what, sizeof(what), "%s", tr("Key:"));
 			ImGui::AlignTextToFramePadding();
 			ImGui::Text("%s", what);
 			ImGui::SameLine();
-			ImGui::SetNextItemWidth(90.0f);
+			ImGui::SetNextItemWidth(90.0f * ui::ui_scale());
 			ImGui::DragFloat("##seltime", time_ptr, 0.05f, 0.0f, 3600.0f, "%.2fs");
 			if (ImGui::IsItemActivated()) { m_BeforeEdit = anim; m_BeforeEditValid = true; }
 			if (ImGui::IsItemDeactivatedAfterEdit()) {
@@ -625,8 +805,8 @@ namespace editor {
 			}
 
 			ImGui::SameLine();
-			ImGui::SetNextItemWidth(90.0f);
-			const char* easings[] = { "Linear", "Smooth" };
+			ImGui::SetNextItemWidth(90.0f * ui::ui_scale());
+			const char* easings[] = { tr("Linear"), tr("Smooth") };
 			int easing_before = *easing_ptr;
 			if (ImGui::Combo("##seleasing", easing_ptr, easings, 2)) {
 				int chosen = *easing_ptr;
@@ -635,65 +815,106 @@ namespace editor {
 			}
 
 			ImGui::SameLine();
-			if (ImGui::Button("Go To")) {
+			if (ImGui::Button(tr("Go To"))) {
 				m_Time = *time_ptr;
-				apply(anim, m_Time, cam_transform, camera, raytracer, in_render_mode);
+				apply(anim, m_Time, cam_transform, camera, raytracer, in_render_mode, targets);
 			}
 
 			ImGui::SameLine();
-			if (ImGui::Button("Update From Scene")) {
+			if (!selected_can_capture()) ImGui::BeginDisabled();
+			if (ImGui::Button(tr("Update From Scene"))) {
 				float kt = *time_ptr;
-				undoable([&] {
-					if (m_SelTrack == kSelCamera) capture_camera_key(anim, kt, cam_transform, camera, raytracer);
-					else if (m_SelTrack == kSelEnv) capture_env_key(anim, kt, raytracer);
-					else if (m_SelTrack >= 0) capture_entity_key(anim.entity_tracks[m_SelTrack], kt, reg);
-					});
+				undoable([&] { capture_selected(kt); });
 			}
+			if (!selected_can_capture()) ImGui::EndDisabled();
 
 			ImGui::SameLine();
-			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.2f, 0.2f, 1.0f));
-			if (ImGui::Button("Delete")) {
-				undoable([&] {
-					if (m_SelTrack == kSelCamera) anim.keys.erase(anim.keys.begin() + m_SelKey);
-					else if (m_SelTrack == kSelEnv) anim.env_keys.erase(anim.env_keys.begin() + m_SelKey);
-					else if (m_SelTrack >= 0) anim.entity_tracks[m_SelTrack].keys.erase(anim.entity_tracks[m_SelTrack].keys.begin() + m_SelKey);
-					});
+			if (ui::button(tr(ICON_FA_TRASH_CAN, "Delete"), ui::Kind::Danger)) {
+				undoable([&] { erase_selected(); });
 				m_SelTrack = kSelNone; m_SelKey = -1;
 			}
-			ImGui::PopStyleColor();
 
-			// --- Direct value editing for camera / environment keys ---
+			// --- Direct value editing (entity keys hold whole component snapshots) ---
 			if (m_SelTrack == kSelCamera && m_SelKey >= 0 && m_SelKey < (int)anim.keys.size()) {
-				if (ImGui::TreeNode("Key Values")) {
+				if (ImGui::TreeNode(tr("Key Values"))) {
 					auto& k = anim.keys[m_SelKey];
-					ImGui::DragFloat3("Position", &k.position.x, 0.1f);      track_value_edit();
-					ImGui::DragFloat3("Look-at Target", &k.target.x, 0.1f);  track_value_edit();
-					ImGui::DragFloat("FOV", &k.fov, 0.5f, 1.0f, 179.0f);     track_value_edit();
-					ImGui::DragFloat("Exposure", &k.exposure, 0.02f, 0.0f, 3.0f);            track_value_edit();
-					ImGui::DragFloat("Aperture", &k.aperture, 0.005f, 0.0f, 0.5f, "%.3f");   track_value_edit();
-					ImGui::DragFloat("Focus Distance", &k.focus_distance, 0.1f, 0.1f, 100.0f); track_value_edit();
+					ImGui::DragFloat3(tr("Position"), &k.position.x, 0.1f);      track_value_edit();
+					ImGui::DragFloat3(tr("Look-at Target"), &k.target.x, 0.1f);  track_value_edit();
+					ImGui::DragFloat(tr("FOV"), &k.fov, 0.5f, 1.0f, 179.0f);     track_value_edit();
+					ImGui::DragFloat(tr("Exposure"), &k.exposure, 0.02f, 0.0f, 3.0f);            track_value_edit();
+					ImGui::DragFloat(tr("Aperture"), &k.aperture, 0.005f, 0.0f, 0.5f, "%.3f");   track_value_edit();
+					ImGui::DragFloat(tr("Focus Distance"), &k.focus_distance, 0.1f, 0.1f, 100.0f); track_value_edit();
 					ImGui::TreePop();
 				}
 			} else if (m_SelTrack == kSelEnv && m_SelKey >= 0 && m_SelKey < (int)anim.env_keys.size()) {
-				if (ImGui::TreeNode("Key Values")) {
+				if (ImGui::TreeNode(tr("Key Values"))) {
 					auto& k = anim.env_keys[m_SelKey];
-					ImGui::DragFloat("Ambient Fill", &k.ambient_strength, 0.005f, 0.0f, 1.0f, "%.3f"); track_value_edit();
-					ImGui::ColorEdit3("Sky Horizon", &k.sky_horizon.x);  track_value_edit();
-					ImGui::ColorEdit3("Sky Zenith", &k.sky_zenith.x);    track_value_edit();
-					ImGui::DragFloat("Sky Intensity", &k.sky_intensity, 0.02f, 0.0f, 2.0f);  track_value_edit();
+					ImGui::DragFloat(tr("Ambient Fill"), &k.ambient_strength, 0.005f, 0.0f, 1.0f, "%.3f"); track_value_edit();
+					ImGui::ColorEdit3(tr("Sky Horizon"), &k.sky_horizon.x);  track_value_edit();
+					ImGui::ColorEdit3(tr("Sky Zenith"), &k.sky_zenith.x);    track_value_edit();
+					ImGui::DragFloat(tr("Sky Intensity"), &k.sky_intensity, 0.02f, 0.0f, 2.0f);  track_value_edit();
+					ImGui::DragFloat(tr("Sky Rotation"), &k.sky_rotation, 1.0f, -3600.0f, 3600.0f, "%.0f\xC2\xB0");  track_value_edit();
+					ImGui::TreePop();
+				}
+			} else if (m_SelTrack == kSelLight && m_SelKey >= 0 && m_SelKey < (int)anim.light_keys.size()) {
+				if (ImGui::TreeNode(tr("Key Values"))) {
+					auto& k = anim.light_keys[m_SelKey];
+					const float top = static_cast<float>(std::max(1, raytracer.max_bounces));
+					ImGui::SliderFloat(k.only ? tr("Bounce") : tr("Up to bounce"), &k.bounce, 0.0f, top, "%.2f");
+					track_value_edit();
+					ui::tooltip(tr("0 is the direct light; Max Bounces (Raytracer Settings > Sampling), the whole image. "
+						"Between two whole bounces, the next one shows in part."));
+					bool only = k.only;
+					if (ImGui::Checkbox(tr("This one only"), &only)) undoable([&] { anim.light_keys[m_SelKey].only = only; });
+					ui::tooltip(tr("Off: every bounce up to this one, the image as it builds up. On: this bounce alone, the light "
+						"it adds. It holds until the next key."));
+					ImGui::TreePop();
+				}
+			} else if (m_SelTrack == kSelTrail && m_SelKey >= 0 && m_SelKey < (int)anim.trail_keys.size()) {
+				if (ImGui::TreeNode(tr("Key Values"))) {
+					auto& k = anim.trail_keys[m_SelKey].camera;
+					ImGui::DragFloat3(tr("Orbits"), &k.target.x, 0.1f);  track_value_edit();
+					float yaw = k.yaw * RAD2DEG, pitch = k.pitch * RAD2DEG;
+					if (ImGui::DragFloat(tr("Around (deg)"), &yaw, 0.5f)) k.yaw = yaw * DEG2RAD;
+					track_value_edit();
+					if (ImGui::DragFloat(tr("Above (deg)"), &pitch, 0.5f, -85.0f, 85.0f)) k.pitch = pitch * DEG2RAD;
+					track_value_edit();
+					ImGui::DragFloat(tr("Distance"), &k.distance, 0.05f, 0.2f, 500.0f);  track_value_edit();
+					ImGui::TreePop();
+				}
+			} else if (m_SelTrack == kSelPlayback && m_SelKey >= 0 && m_SelKey < (int)anim.playback_keys.size()) {
+				if (ImGui::TreeNode(tr("Key Values"))) {
+					float percent = anim.playback_keys[m_SelKey].progress * 100.0f;
+					if (ImGui::SliderFloat(tr("Played"), &percent, 0.0f, 100.0f, tr("%.0f%% of the path")))
+						anim.playback_keys[m_SelKey].progress = percent / 100.0f;
+					track_value_edit();
+					ImGui::TreePop();
+				}
+			} else if (m_SelTrack == kSelWalk && m_SelKey >= 0 && m_SelKey < (int)anim.walk_keys.size()) {
+				if (ImGui::TreeNode(tr("Key Values"))) {
+					float percent = anim.walk_keys[m_SelKey].progress * 100.0f;
+					if (ImGui::SliderFloat(tr("Walked"), &percent, 0.0f, 100.0f, tr("%.0f%% of the walk")))
+						anim.walk_keys[m_SelKey].progress = percent / 100.0f;
+					track_value_edit();
+					ImGui::TreePop();
+				}
+			} else if (m_SelTrack == kSelSamples && m_SelKey >= 0 && m_SelKey < (int)anim.samples_keys.size()) {
+				if (ImGui::TreeNode(tr("Key Values"))) {
+					ImGui::SliderFloat(tr("Samples"), &anim.samples_keys[m_SelKey].count, 4.0f, 128.0f, tr("%.0f paths"), ImGuiSliderFlags_Logarithmic);
+					track_value_edit();
 					ImGui::TreePop();
 				}
 			} else if (m_SelTrack >= 0) {
-				ImGui::TextDisabled("Entity keys hold a full component snapshot - use \"Update From Scene\" to change them.");
+				ImGui::TextDisabled("%s", tr("Entity keys hold a full component snapshot - use \"Update From Scene\" to change them."));
 			}
 		} else {
-			ImGui::TextDisabled("Click a key to select it - drag to retime, double-click to jump, right-click for options.");
+			ImGui::TextDisabled("%s", tr("Click a key to select it - drag to retime, double-click to jump, right-click for options."));
 		}
 
 		if (!anim.is_renderable())
-			ImGui::TextDisabled("Add at least 2 keys to a track to animate.");
+			ImGui::TextDisabled("%s", tr("Add at least 2 keys to a track to animate."));
 		else if (!in_render_mode)
-			ImGui::TextDisabled("Enter RENDER mode to render the animation.");
+			ImGui::TextDisabled("%s", tr("Enter RENDER mode to render the animation."));
 
 		ImGui::End();
 	}

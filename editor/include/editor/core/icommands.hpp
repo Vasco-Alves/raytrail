@@ -1,12 +1,11 @@
 #pragma once
 
-#include <mini-ecs/registry.hpp>
-#include <mini-ecs/entity.hpp>
+#include <raytrail/ecs/ecs.hpp>
 
 #include <raylib.h>
 
-#include <mini-engine-raylib/core/logger.hpp>
-#include <mini-engine-raylib/ecs/components.hpp>
+#include <raytrail/core/logger.hpp>
+#include <raytrail/ecs/components.hpp>
 
 #include <functional>
 #include <memory>
@@ -30,12 +29,12 @@ namespace editor {
     template <typename T>
     class ModifyComponentCommand : public ICommand {
     private:
-        me::Entity m_Entity;
+        raytrail::Entity m_Entity;
         T m_OldState;
         T m_NewState;
 
     public:
-        ModifyComponentCommand(me::Entity entity, const T& oldState, const T& newState)
+        ModifyComponentCommand(raytrail::Entity entity, const T& oldState, const T& newState)
             : m_Entity(entity), m_OldState(oldState), m_NewState(newState) {}
 
         void Execute() override {
@@ -49,6 +48,30 @@ namespace editor {
                 m_Entity.get_component<T>() = m_OldState;
             }
         }
+    };
+
+    // =========================================================================
+    // BATCH — several commands as one undo step (an edit applied to every
+    // selected entity). Undo runs them in reverse order.
+    // =========================================================================
+    class BatchCommand : public ICommand {
+    public:
+        void add(std::unique_ptr<ICommand> command) {
+            if (command) m_Commands.push_back(std::move(command));
+        }
+        bool empty() const { return m_Commands.empty(); }
+        size_t size() const { return m_Commands.size(); }
+
+        void Execute() override {
+            for (auto& c : m_Commands) c->Execute();
+        }
+
+        void Undo() override {
+            for (auto it = m_Commands.rbegin(); it != m_Commands.rend(); ++it) (*it)->Undo();
+        }
+
+    private:
+        std::vector<std::unique_ptr<ICommand>> m_Commands;
     };
 
     // =========================================================================

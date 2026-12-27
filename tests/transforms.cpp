@@ -1,0 +1,198 @@
+// Headless tests for rotations and picking:
+// - the Euler angles a rotation is shown with stay near those it had: a turn
+//   about y past 90 degrees stays a turn about y, x and z don't jump to 180;
+// - the way an entity faces takes all three of its angles: a directional light
+//   turned to (180, 44.2, 180) shines as one turned to (0, 135.8, 0);
+// - a click in the Scene View lands on what it should (editor/core/picking.hpp):
+//   a cube standing on a floor, not the floor under it.
+
+#include "editor/core/picking.hpp"
+
+#include <raytrail/ecs/components.hpp>
+#include <raytrail/ecs/ecs.hpp>
+#include <raytrail/systems/transform_system.hpp>
+
+#include <raylib.h>
+#include <raymath.h>
+
+#include <cfloat>
+#include <cmath>
+#include <cstdio>
+#include <random>
+
+using namespace raytrail::components;
+
+namespace {
+
+	int s_failures = 0;
+
+	void check(bool ok, const char* what) {
+		std::printf("%s %s\n", ok ? "[ok]  " : "[FAIL]", what);
+		if (!ok) ++s_failures;
+	}
+
+	bool close3(Vector3 a, Vector3 b, float tol) {
+		return std::abs(a.x - b.x) <= tol && std::abs(a.y - b.y) <= tol && std::abs(a.z - b.z) <= tol;
+	}
+
+	Quaternion from_degrees(Vector3 e) { return QuaternionFromEuler(e.x * DEG2RAD, e.y * DEG2RAD, e.z * DEG2RAD); }
+
+	// The same rotation: q and -q are.
+	bool same_rotation(Quaternion a, Quaternion b) {
+		const float d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+		return std::abs(d) > 1.0f - 1e-5f;
+	}
+
+	raytrail::entity::entity_id add_shape(raytrail::Registry& reg, Shape3DComponent::Type type, Vector3 position, Vector3 rotation,
+		Vector3 scale) {
+		auto e = reg.create_entity();
+		TransformComponent t;
+		t.position = position;
+		t.rotation = rotation;
+		t.scale = scale;
+		e.add_component(t);
+		Shape3DComponent shape;
+		shape.type = type;
+		e.add_component(shape);
+		return e.get_id();
+	}
+
+	Ray ray_to(Vector3 from, Vector3 to) { return { from, Vector3Normalize(Vector3Subtract(to, from)) }; }
+
+	// How the Scene View picked before: a box round each entity, 0.75 of its scale
+	// each way, the nearest box crossed.
+	raytrail::entity::entity_id old_pick(raytrail::Registry& reg, const Ray& ray) {
+		float best = FLT_MAX;
+		raytrail::entity::entity_id hit = raytrail::entity::null;
+		for (auto [e, t] : reg.view<TransformComponent>()) {
+			if (!reg.try_get_component<Shape3DComponent>(e)) continue;
+			const Vector3 p = { t.model_matrix.m12, t.model_matrix.m13, t.model_matrix.m14 };
+			const Vector3 s = { Vector3Length({ t.model_matrix.m0, t.model_matrix.m4, t.model_matrix.m8 }),
+				Vector3Length({ t.model_matrix.m1, t.model_matrix.m5, t.model_matrix.m9 }),
+				Vector3Length({ t.model_matrix.m2, t.model_matrix.m6, t.model_matrix.m10 }) };
+			const BoundingBox box = { Vector3Subtract(p, Vector3Scale(s, 0.75f)), Vector3Add(p, Vector3Scale(s, 0.75f)) };
+			const RayCollision c = GetRayCollisionBox(ray, box);
+			if (c.hit && c.distance < best) {
+				best = c.distance;
+				hit = e;
+			}
+		}
+		return hit;
+	}
+
+}
+
+int main() {
+	// --- The angles a rotation is shown with ---
+	{
+		const Quaternion q = from_degrees({ 0.0f, 100.0f, 0.0f });
+		const Vector3 raw = QuaternionToEuler(q);
+		check(std::abs(raw.x * RAD2DEG) > 179.0f && std::abs(raw.z * RAD2DEG) > 179.0f,
+			"QuaternionToEuler alone shows a turn of 100 about y as x and z at 180 (what the gizmo left in the Inspector)");
+		check(close3(euler_near(q, { 0.0f, 80.0f, 0.0f }), { 0.0f, 100.0f, 0.0f }, 1e-3f),
+			"near the angles it had, a turn of 100 about y stays (0, 100, 0)");
+		check(close3(euler_near(from_degrees({ 0.0f, 10.0f, 0.0f }), { 0.0f, 350.0f, 0.0f }), { 0.0f, 370.0f, 0.0f }, 1e-3f),
+			"a turn past a whole one goes on counting, 350 to 370, not back to 10");
+		check(close3(euler_near(from_degrees({ 30.0f, 40.0f, 50.0f }), { 30.0f, 40.0f, 50.0f }), { 30.0f, 40.0f, 50.0f }, 1e-3f),
+			"angles that need no change keep their values");
+
+		std::mt19937 rng(7);
+		std::uniform_real_distribution<float> angle(-400.0f, 400.0f);
+		bool same = true;
+		for (int i = 0; i < 1000; ++i) {
+			const Quaternion r = from_degrees({ angle(rng), angle(rng), angle(rng) });
+			const Vector3 shown = euler_near(r, { angle(rng), angle(rng), angle(rng) });
+			if (!same_rotation(from_degrees(shown), r)) same = false;
+		}
+		check(same, "whatever angles it starts near, the angles shown are the same rotation (1000 random ones)");
+	}
+
+	// --- The transform system: a rotation written as a quaternion (the gizmo's, a
+	// script's) shows as the angles nearest those it had ---
+	{
+		raytrail::Registry reg;
+		auto e = reg.create_entity();
+		TransformComponent t;
+		t.rotation = { 0.0f, 80.0f, 0.0f };
+		e.add_component(t);
+		raytrail::systems::transform_update(reg);
+		auto& tc = e.get_component<TransformComponent>();
+		tc.rotation_quat = from_degrees({ 0.0f, 100.0f, 0.0f });
+		raytrail::systems::transform_update(reg);
+		check(close3(tc.rotation, { 0.0f, 100.0f, 0.0f }, 1e-3f), "turned on to 100 about y, the Inspector shows (0, 100, 0), not (180, 80, 180)");
+	}
+
+	// --- The way an entity faces ---
+	{
+		std::mt19937 rng(11);
+		std::uniform_real_distribution<float> angle(-180.0f, 180.0f);
+		bool as_before = true, as_turned = true;
+		for (int i = 0; i < 1000; ++i) {
+			TransformComponent t;
+			t.rotation = { angle(rng), angle(rng), 0.0f };
+			const float p = t.rotation.x * DEG2RAD, y = t.rotation.y * DEG2RAD;
+			const Vector3 before = { std::cos(p) * std::sin(y), -std::sin(p), std::cos(p) * std::cos(y) };
+			if (!close3(t.world_forward(), before, 1e-5f)) as_before = false;
+			t.rotation.z = angle(rng);
+			const Vector3 turned = Vector3RotateByQuaternion({ 0.0f, 0.0f, 1.0f }, from_degrees(t.rotation));
+			if (!close3(t.world_forward(), turned, 1e-5f)) as_turned = false;
+		}
+		check(as_before, "with no turn about z, a light shines the way it did: pitch and yaw (1000 random ones)");
+		check(as_turned, "with one, its +z axis turned by all three angles (1000 random ones)");
+
+		TransformComponent a, b;
+		a.rotation = { 180.0f, 44.2f, 180.0f };
+		b.rotation = { 0.0f, 135.8f, 0.0f };
+		check(close3(a.world_forward(), b.world_forward(), 1e-4f),
+			"a light turned to (180, 44.2, 180) shines as one turned to (0, 135.8, 0), the same rotation");
+
+		raytrail::Registry reg;
+		auto parent = reg.create_entity();
+		TransformComponent pt;
+		pt.rotation = { 0.0f, 90.0f, 0.0f };
+		parent.add_component(pt);
+		auto child = reg.create_entity();
+		TransformComponent ct;
+		ct.parent = parent.get_id();
+		child.add_component(ct);
+		parent.get_component<TransformComponent>().add_child(child.get_id());
+		raytrail::systems::transform_update(reg);
+		check(close3(child.get_component<TransformComponent>().world_forward(), { 1.0f, 0.0f, 0.0f }, 1e-4f),
+			"a child faces as its parent turns it: +z turned a quarter about y, along +x");
+	}
+
+	// --- Picking: the demo's floor, its cube standing on it, a ball, a lamp ---
+	{
+		raytrail::Registry reg;
+		const auto floor = add_shape(reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, {}, { 12.0f, 1.0f, 12.0f });
+		const auto cube = add_shape(reg, Shape3DComponent::Cube, { 1.6f, 0.5f, 2.4f }, { 0.0f, -10.0f, 0.0f }, { 0.5f, 0.5f, 0.5f });
+		const auto ball = add_shape(reg, Shape3DComponent::Sphere, { -2.0f, 1.0f, 0.0f }, {}, { 1.0f, 1.0f, 1.0f });
+		auto lamp = reg.create_entity();
+		{
+			TransformComponent t;
+			t.position = { 0.0f, 5.0f, 0.0f };
+			lamp.add_component(t);
+			lamp.add_component(LightComponent{});
+		}
+		raytrail::systems::transform_update(reg);
+		const Vector3 eye = { 0.0f, 2.0f, 9.0f }; // low, as the demo's Scene View looks
+
+		const Ray at_cube = ray_to(eye, { 1.6f, 0.5f, 2.4f });
+		check(old_pick(reg, at_cube) == floor, "the old boxes took a click on the cube for the floor (its box, 0.75 thick, was nearer)");
+		check(editor::pick_entity(reg, at_cube) == cube, "a click on the cube picks the cube");
+
+		const Matrix m = reg.try_get_component<TransformComponent>(cube)->model_matrix;
+		const Ray at_corner = ray_to(eye, Vector3Transform({ 0.9f, 0.9f, 0.9f }, m));
+		check(editor::pick_entity(reg, at_corner) == cube, "and one near its corner, outside the old box (0.75 of a cube that reaches 1)");
+
+		check(editor::pick_entity(reg, ray_to(eye, { 3.5f, 0.0f, 4.5f })) == floor, "a click on the floor beside it picks the floor");
+		check(editor::pick_entity(reg, ray_to(eye, { -2.0f, 1.9f, 0.0f })) == ball, "a click on the ball's top picks the ball");
+		check(editor::pick_entity(reg, ray_to(eye, { 0.0f, 5.0f, 0.0f })) == lamp.get_id(), "a click on the lamp picks the lamp");
+		check(editor::pick_entity(reg, ray_to(eye, { 0.0f, 9.0f, -30.0f })) == raytrail::entity::null, "a click on the sky picks nothing");
+		check(editor::pick_entity(reg, ray_to(eye, { 0.0f, -1.0f, -50.0f })) == raytrail::entity::null,
+			"nor one on the ground past the floor's edge (the floor ends at 12)");
+	}
+
+	std::printf("\n%s (%d failed)\n", s_failures == 0 ? "transforms: all passed" : "transforms: FAILED", s_failures);
+	return s_failures == 0 ? 0 : 1;
+}

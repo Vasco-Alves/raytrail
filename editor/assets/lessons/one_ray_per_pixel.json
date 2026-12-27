@@ -1,0 +1,84 @@
+{
+    "title": "One ray per pixel",
+    "summary": "How a path tracer turns a scene into an image: a ray from the camera through each pixel, and what it finds there.",
+    "scene": "scenes/one_ray_per_pixel.json",
+    "steps": [
+        {
+            "title": "An image, pixel by pixel",
+            "text": [
+                "An image is a grid of pixels, and a path tracer works out the colour of each one on its own. Picture the camera's eye with the image in front of it, like a window: each pixel is a tiny pane of that window.",
+                "To colour a pixel, the tracer sends a ray from the eye through it, out into the scene, and finds the first surface the ray meets. Every pixel in the view was found that way, and is found again with every sample, the samples averaged as they come in."
+            ],
+            "try": [
+                "Hold the right mouse button over the view and fly the camera with W, A, S and D: every frame, the tracer sends its rays again from wherever the eye is. The round arrow at the bottom of this panel puts the camera back."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.4, 2.4, 7.2 ], "target": [ 0.0, 0.8, 0.0 ], "fov": 45 }
+            }
+        },
+        {
+            "title": "A pixel's ray",
+            "text": [
+                "The Path Inspector shows the pixel marked on the red sphere. Its ray leaves the eye, passes through the pixel and goes straight on until it lands on the sphere. In the view it is a single dot: it travels straight away from you.",
+                "The Trail View shows the same ray from a camera of its own, off to the side. The pyramid is the render camera, with the eye at its tip and the image on its base, and the white line is the pixel's ray."
+            ],
+            "try": [
+                "Drag in the Trail View to see the ray from all around; scroll to come closer.",
+                "Press Pick a pixel, in the Path Inspector, then click anywhere on the image: that pixel's ray takes this one's place."
+            ],
+            "setup": {
+                "inspect": { "at": [ -1.3, 1.0, 0.0 ] },
+                "path_steps": 1,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "When it meets nothing",
+            "text": [
+                "A ray that meets nothing goes on forever, and its pixel takes the colour of the sky that way. Raytrail's sky is a blend, from the colour at the horizon to the colour overhead, by how far up the ray points. With $D_y$ the height of the ray's direction, from −1 straight down to 1 straight up: $$a = \\frac{D_y + 1}{2}, \\quad \\text{sky} = (1 - a)\\,\\text{horizon} + a\\,\\text{zenith}$$",
+                "*Ray Tracing in One Weekend* makes its first picture like that, white below and blue above, before anything is in it. In Raytrail the two colours are in Raytracer Settings, under Environment."
+            ],
+            "try": [
+                "Look at the sky behind the spheres: paler at the horizon, bluer higher up."
+            ]
+        },
+        {
+            "title": "Where it lands",
+            "text": [
+                "Where the ray lands, the tracer learns three things: the point, which way the surface faces there, and what the surface is made of.",
+                "Which way it faces is the surface's normal, the direction straight out of it. The Normals view shows it as a colour: its x, y and z become red, green and blue, so the ground, facing up, is light green, and each side of the sphere takes the colour of the way it faces.",
+                "Everything the tracer does at that point, from the light the surface takes in to the way the next ray leaves it, starts from this normal. The next lesson, *Surface normals*, works it out."
+            ],
+            "try": [
+                "Hover over the image: a tooltip reads out the surface under the mouse and its normal."
+            ],
+            "setup": {
+                "view": "normals"
+            }
+        },
+        {
+            "title": "What it is made of",
+            "text": [
+                "The surface comes with its material. Here, its albedo: the colour it reflects, before any light falls on it. The Albedo view shows it flat, with no shading and no shadows.",
+                "The albedo is not yet the pixel's colour. A red surface in the dark is black; in white light it looks red; under a blue light, nearly black again. The pixel shows the light the surface sends back toward the eye."
+            ],
+            "setup": {
+                "view": "albedo"
+            }
+        },
+        {
+            "title": "From a surface to a colour",
+            "text": [
+                "Finding that light is the rest of the path tracer's work, and it takes more rays. The Path Inspector now shows the pixel's whole path. From where the camera ray lands, shadow rays go toward the lights, yellow where they reach one and red where something is in the way, and a bounce ray leaves to find the light that comes from everywhere else.",
+                "The rest of this part builds a ray tracer up the way *Ray Tracing in One Weekend* does: which way surfaces face, many objects, smooth edges, then matte surfaces, metal and glass, and a camera to place and focus. The parts after it take the lights and their shadows, and the bounces, one at a time."
+            ],
+            "try": [
+                "Press play in the Path Inspector to see the path drawn step by step, with a sentence on what each step does."
+            ],
+            "setup": {
+                "view": "image",
+                "path_steps": 0
+            }
+        }
+    ]
+}

@@ -1,0 +1,47 @@
+{
+	"title": "Rectas, rayos y segmentos",
+	"summary": "Un punto y una dirección forman una recta; córtala por un lado y tienes un rayo, por los dos y tienes un segmento; y a qué lado de una recta queda un punto.",
+	"steps": [
+		{
+			"title": "Un punto y una dirección",
+			"text": [
+				"Una recta que pasa por un punto $\\mathbf{O}$ y va en una dirección $\\mathbf{D}$ es el conjunto de los puntos a los que puedes llegar desde $\\mathbf{O}$ sumando algún múltiplo de $\\mathbf{D}$: $$\\mathbf{P}(t) = \\mathbf{O} + t\\,\\mathbf{D}$$ Cada número $t$ da un punto de la recta, y cada punto de la recta tiene su propia $t$.",
+				"$t = 0$ es el propio $\\mathbf{O}$; $t = 1$ está un $\\mathbf{D}$ entero más allá; una $t$ negativa va hacia atrás."
+			],
+			"try": [
+				"Desliza $t$ y mira cómo $\\mathbf{P}$ recorre la recta.",
+				"Arrastra la punta de $\\mathbf{D}$: la recta gira alrededor de $\\mathbf{O}$. Alarga $\\mathbf{D}$: la misma $t$ llega más lejos."
+			]
+		},
+		{
+			"title": "Rayos y segmentos",
+			"text": [
+				"Quédate solo con $t \\geq 0$ y la recta se convierte en un **rayo**: empieza en $\\mathbf{O}$ y sigue sin fin hacia un lado. Un rayo de cámara, un rayo de luz: cada uno empieza en algún sitio y va hacia un lado.",
+				"Quédate solo con $0 \\leq t \\leq 1$ y se convierte en un **segmento**, de $\\mathbf{O}$ a $\\mathbf{O} + \\mathbf{D}$: un trozo con dos extremos, como el lado de un triángulo."
+			],
+			"try": [
+				"Desliza $t$ por debajo de cero: $\\mathbf{P}$ se sale del rayo, aunque sigue en la recta.",
+				"Desliza $t$ más allá de 1: $\\mathbf{P}$ se sale del segmento, aunque sigue en el rayo."
+			]
+		},
+		{
+			"title": "A qué lado",
+			"text": [
+				"Gira $\\mathbf{D}$ un cuarto de vuelta y tendrás una **normal** de la recta, en ángulo recto con ella: $\\mathbf{n} = (-d_y,\\; d_x)$.",
+				"Para cualquier punto $\\mathbf{Q}$, el producto escalar $\\mathbf{n} \\cdot (\\mathbf{Q} - \\mathbf{O})$ dice a qué lado de la recta está: positivo en el lado hacia el que apunta $\\mathbf{n}$, negativo en el otro, y cero justo sobre la recta.",
+				"Con esta pequeña prueba decide un rasterizador qué píxeles cubre un triángulo: un píxel está dentro cuando queda por dentro de sus tres lados."
+			],
+			"try": [
+				"Arrastra $\\mathbf{Q}$ al otro lado de la recta y mira cómo cambia el signo.",
+				"Dale la vuelta a $\\mathbf{D}$: la normal gira con él, y los lados se intercambian."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Sobre la recta, la prueba del lado da exactamente cero. Los puntos se ajustan a la cuadrícula, y la recta pasa por puntos de la cuadrícula cada vez que avanza un $\\mathbf{D}$ entero."
+			],
+			"task": "Pon $\\mathbf{Q}$ sobre la recta, en cualquier sitio que no sea $\\mathbf{O}$ ni la punta de $\\mathbf{D}$."
+		}
+	]
+}

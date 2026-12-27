@@ -1,0 +1,65 @@
+{
+    "title": "Rays and boxes",
+    "summary": "Why a ray tests a box before the shape inside it, and how: the times it is between each pair of the box's sides, the last way in and the first way out.",
+    "steps": [
+        {
+            "title": "A box round each shape",
+            "text": [
+                "Finding where a ray meets a shape can be a lot of work: a model is thousands of triangles, and the ray has to be tested against every one. Yet most rays pass nowhere near it. So a ray tracer puts a box round the shape, the smallest that holds it with its sides along the axes, and tests the box first. A ray that misses the box can't hit anything in it: one test instead of thousands.",
+                "The shape in the figure has 14 triangles. A ray that crosses its box still has to be tested against them all, and may slip past them: the box is bigger than what it holds, so all it ever says is **no** or **maybe**."
+            ],
+            "try": [
+                "Drag $\\mathbf{O}$, or the ray by any point of it, until it cuts a corner of the box without touching the shape."
+            ],
+            "figure": { "kind": "slabs", "show": [ "shape" ] }
+        },
+        {
+            "title": "In and out between two sides",
+            "text": [
+                "To test a box, take its sides two at a time. The left one and the right one, made longer for ever, leave a strip between them, called a **slab**. The ray goes into it at one $t$ and comes out at another.",
+                "Finding the two is easy, since only $x$ counts. At $t$ the ray is at $\\mathbf{O} + t\\,\\mathbf{D}$, so its $x$ is $O_x + t\\,D_x$, and it comes to a side at $x = a$ when $$t = \\frac{a - O_x}{D_x}$$ The figure works it out for both sides, and the red bar under it is the stretch of $t$ the ray spends between them."
+            ],
+            "try": [
+                "Take $\\mathbf{O}$ to the right of the box and turn the ray to the left: now it comes to the right side first. The smaller $t$ is always the way in."
+            ],
+            "figure": { "kind": "slabs", "show": [ "slab" ] }
+        },
+        {
+            "title": "In both at once",
+            "text": [
+                "The lower side and the upper one make another slab, with two times of its own, in green. The box is where the two slabs cross, so the ray is in the box while it is in **both at once**. It goes in when it has gone into both, at the **last** way in: $t_{in}$, the larger of the two. It comes out as soon as it comes out of either, at the **first** way out: $t_{out}$, the smaller.",
+                "If $t_{in} \\leq t_{out}$, the ray goes through the box. If not, it was out of one slab before it was in the other, and it missed. And if $t_{out} < 0$, the box is behind where the ray starts."
+            ],
+            "try": [
+                "Turn the ray slowly off a corner of the box: the stretch in both slabs shrinks to nothing just as the ray leaves it."
+            ],
+            "figure": { "kind": "slabs", "show": [ "slabs" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "$\\mathbf{D}$ is one unit long, so $t$ counts units along the ray, and $t_{out} - t_{in}$ is how much of it is in the box."
+            ],
+            "task": "Turn the ray, by the dot at its far end, until $t_{out} - t_{in} = {k}$.",
+            "figure": { "kind": "slabs", "show": [ "slabs" ], "goal": { "through": "random" } }
+        },
+        {
+            "title": "In space",
+            "text": [
+                "A box in space has three pairs of sides, and so three slabs, one for each axis. Nothing else changes: the ray is in the box from the last way in to the first way out, of three this time.",
+                "That is the whole test, the **slab method**: six subtractions, six divisions and a few comparisons, whatever is in the box. Raytrail saves most of the divisions too. It works out $1/D_x$, $1/D_y$ and $1/D_z$ once for each ray, and multiplies by them at every box, since multiplying is much quicker than dividing.",
+                "A ray that runs along an axis never comes to the sides of the other two: its $D$ there is 0, and nothing can be divided by 0. Raytrail puts a tiny number in its place, $10^{-8}$. The times come out huge, and the comparisons still say the right thing."
+            ],
+            "try": [
+                "Watch the bars as the ray sweeps: it goes through the box only while all three share a stretch."
+            ],
+            "figure": { "kind": "box_3d" }
+        }
+    ],
+    "references": [
+        { "title": "Ray Tracing: The Next Week: Bounding Volume Hierarchies", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingTheNextWeek.html#boundingvolumehierarchies" },
+        { "title": "Fast, Branchless Ray/Bounding Box Intersections", "by": "Tavian Barnes", "url": "https://tavianator.com/2011/ray_box.html" },
+        { "title": "Physically Based Rendering: Ray–Bounds Intersections", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Shapes/Basic_Shape_Interface#RayndashBoundsIntersections" },
+        { "title": "Slab method", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Slab_method" }
+    ]
+}

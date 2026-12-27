@@ -1,0 +1,86 @@
+{
+    "title": "Diffuse surfaces",
+    "summary": "A matte surface sends the light that lands on it every which way: how a ray tracer picks a bounce, why with the cosine, the ray that meets its own surface, and gamma.",
+    "scene": "scenes/one_ray_per_pixel.json",
+    "steps": [
+        {
+            "title": "Light scattered every way",
+            "text": [
+                "A matte surface, like paper, chalk or bare wood, looks the same from wherever you look at it: the light that lands on it leaves in every direction. A ray tracer follows that backwards. Where a ray lands on a matte surface, the next ray leaves in a direction picked at random.",
+                "The book's first way takes every direction above the surface as likely as any other. In the figure, each line is a bounce, picked as the ray lands, and the box counts their angles from the normal."
+            ],
+            "try": [
+                "Watch the bars of the box even out as the bounces add up: every angle alike."
+            ],
+            "figure": { "kind": "scatter", "show": [ "uniform", "histogram" ] },
+            "setup": {
+                "camera": { "position": [ 0.4, 2.4, 7.2 ], "target": [ 0.0, 0.8, 0.0 ], "fov": 45 },
+                "view": "image"
+            }
+        },
+        {
+            "title": "As the cosine says",
+            "text": [
+                "Real matte surfaces aren't quite like that. **Lambert's law** says that the light such a surface sends off in a direction goes as the cosine of the direction's angle from the normal: the most straight out, less and less towards the surface, none along it. So the bounces should come more often near the normal: in each direction, as many as the cosine of its angle.",
+                "*Ray Tracing in One Weekend* picks them with a neat trick: a random point on a sphere of radius 1 that sits on the surface at $\\mathbf{P}$, centred at $\\mathbf{P} + \\mathbf{n}$. The direction from $\\mathbf{P}$ to that point comes out just as the cosine says. Raytrail's path tracer does the same, `normalize(n + r)`, with `r` a random unit vector. In the figure, the circle is that sphere, cut through: in each direction, it reaches as far out as the share of bounces that go that way."
+            ],
+            "try": [
+                "Watch the bars grow into the curve: tallest in the middle, along the normal, and dropping to nothing at the sides."
+            ],
+            "figure": { "kind": "scatter", "show": [ "lambert", "histogram" ] }
+        },
+        {
+            "title": "In the lab",
+            "text": [
+                "Beside this page, the Path Inspector shows a point of the matte ground and 128 of its samples, each leaving it in a direction of its own. Seen from the side in the Trail View, they crowd round the normal and thin out towards the ground: the cosine, in three dimensions.",
+                "Each bounce also keeps only part of the light. A surface's colour, its **albedo**, is the share of each colour it sends on: the grey ground keeps about 80 percent of each, the red sphere most of the red and little of the green and blue. That is why corners are darker, and why the red sphere tints the ground beside it."
+            ],
+            "try": [
+                "Drag in the Trail View to see the bounces from the side, then from above."
+            ],
+            "figure": { "kind": "scatter", "show": [ "lambert" ] },
+            "setup": {
+                "inspect": { "point": [ -0.4, 0.0, 2.6 ] },
+                "path_samples": 128,
+                "path_steps": 3,
+                "trail_view": true
+            }
+        },
+        {
+            "title": "Not its own surface",
+            "text": [
+                "A bounce starts where the last ray landed, on the surface. But $\\mathbf{P}$ is worked out in numbers rounded to about seven digits, so it lands a hair off the surface, as often under it as over. From under it, the bounce meets the surface it is leaving straight away, at a tiny $t$, and the point looks to be in shadow. Over a whole surface, it shows as dark specks: **shadow acne**.",
+                "The cure is to ignore hits that near: a ray counts only hits from $t_{min} = 0.001$ on. The book does that, and so does Raytrail's path tracer, which also starts each new ray a thousandth of a unit out along the normal."
+            ],
+            "try": [
+                "The figure dives in four hundred times nearer, and even so the error is drawn far bigger than it is: a real one is about a ten-millionth of the scene's size, but just as able to put a point on the wrong side."
+            ],
+            "figure": { "kind": "scatter", "show": [ "lambert", "acne" ] },
+            "setup": {
+                "inspect": false,
+                "trail_view": false
+            }
+        },
+        {
+            "title": "Gamma",
+            "text": [
+                "The light a path tracer works out is in proportion to the energy: twice the light, twice the number. A screen doesn't show numbers that way. Given a value $v$ from 0 to 1, it gives out about $v^2$ of its light: a half shows only a quarter. Written as they are, pictures come out too dark, their greys crowded at the black end.",
+                "So before an image is written, its light is square-rooted, and the screen squares it back into the light that was worked out. The book calls this gamma correction, gamma 2, and Raytrail's path tracer does it too, after fitting the light to the screen's range."
+            ],
+            "figure": { "kind": "gamma", "show": [ "corrected" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "To show a share $L$ of the light, the image stores $v = \\sqrt{L}$, which the screen squares back to $L$."
+            ],
+            "task": "Store the value $v$ that shows {k} of the light.",
+            "figure": { "kind": "gamma", "show": [ "corrected", "value" ], "goal": { "gamma": "random" } }
+        }
+    ],
+    "references": [
+        { "title": "Ray Tracing in One Weekend: Diffuse Materials", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingInOneWeekend.html" },
+        { "title": "Lambert's cosine law", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Lambert%27s_cosine_law" },
+        { "title": "Gamma correction", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Gamma_correction" }
+    ]
+}

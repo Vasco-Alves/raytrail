@@ -1,4 +1,4 @@
-#include "mini-engine-raylib/input/input.hpp"
+#include "raytrail/input/input.hpp"
 
 #include <unordered_map>
 #include <vector>
@@ -8,7 +8,7 @@
 
 #include <raylib.h>
 
-namespace me::input {
+namespace raytrail::input {
 
 	namespace {
 		std::unordered_map<std::string, std::vector<Key>>         s_action_key_bindings;

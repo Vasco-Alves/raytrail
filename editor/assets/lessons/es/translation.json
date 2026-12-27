@@ -1,0 +1,50 @@
+{
+	"title": "Traslación",
+	"summary": "Para mover hace falta una coordenada más: con ella, una matriz gira, estira y mueve a la vez, y los puntos se mueven pero las direcciones no.",
+	"steps": [
+		{
+			"title": "Una matriz no puede trasladar",
+			"text": [
+				"Una matriz deja el origen donde está: tenga los números que tenga, $M\\mathbf{0} = \\mathbf{0}$. Puede girar la F y estirarla, pero no puede llevarla a otro sitio.",
+				"Mover, una **traslación**, es en cambio sumar un vector $\\mathbf{t}$. Primero se gira y luego se mueve: $$\\mathbf{p}' = R\\,\\mathbf{p} + \\mathbf{t}$$ La esquina de la F, que estaba en el origen, cae en $\\mathbf{t}$, y la F gira alrededor de ella esté donde esté."
+			],
+			"try": [
+				"Arrastra la esquina de la F para llevarla a otro sitio y luego mueve $\\theta$: gira allí donde está."
+			]
+		},
+		{
+			"title": "Una coordenada más",
+			"text": [
+				"Mover también puede ser una matriz, con un truco: dale a cada punto una tercera coordenada, siempre 1, y haz la matriz una talla más grande. El giro y el estiramiento van en su esquina superior izquierda, y el desplazamiento, en su última columna: $$\\begin{bmatrix} a & b & t_x \\\\ c & d & t_y \\\\ 0 & 0 & 1 \\end{bmatrix} \\, \\begin{bmatrix} x \\\\ y \\\\ 1 \\end{bmatrix} =\\begin{bmatrix} a x + b y + t_x \\\\ c x + d y + t_y \\\\ 1 \\end{bmatrix}$$",
+				"El 1 recoge el desplazamiento, una sola vez. Son las **coordenadas homogéneas**: con ellas, girar, estirar y mover son todos matrices, así que encadenar varios, uno detrás de otro, también da una sola matriz."
+			],
+			"try": [
+				"Mueve la F y fíjate en la última columna; gírala o estírala y fíjate en las otras dos."
+			]
+		},
+		{
+			"title": "Los puntos se mueven, las direcciones no",
+			"text": [
+				"No todo debe moverse. Un punto, un lugar, sí: su tercera coordenada es 1. Una dirección, hacia dónde apunta algo, como la de un rayo, solo debe girar y estirarse: dale un 0, y la última columna, multiplicada por 0, desaparece.",
+				"Así, una misma matriz sirve para los dos: $w = 1$ para un punto, $w = 0$ para una dirección. Y la diferencia de dos puntos es una dirección, como debe ser: $1 - 1 = 0$."
+			],
+			"try": [
+				"Mueve la F: el punto de su brazo va con ella, mientras que la flecha se queda en el origen, girando y estirándose como la F."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"Primero pon la esquina, donde empieza el palo del fantasma; luego el giro, por el palo; y luego los estiramientos, por los brazos."
+			],
+			"task": "Encaja la F en su fantasma discontinuo."
+		},
+		{
+			"title": "La matriz de modelo",
+			"text": [
+				"En el espacio es lo mismo, una talla más grande: una matriz de $4 \\times 4$, con el giro y el estiramiento de $3 \\times 3$ en su esquina y el desplazamiento en su última columna, y los puntos escritos como $(x, y, z, 1)$.",
+				"Cada objeto de una escena de Raytrail tiene una, su **matriz de modelo**, hecha a partir de su Transformación en el Inspector: primero su Escala, luego su Rotación y luego su Posición, $$M = T\\,R\\,S$$ leída de derecha a izquierda. Lleva la forma propia del objeto, hecha una sola vez en torno al origen, a su sitio en el mundo."
+			]
+		}
+	]
+}

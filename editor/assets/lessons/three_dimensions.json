@@ -1,0 +1,61 @@
+{
+    "title": "Three dimensions",
+    "summary": "Space: a third axis, three numbers for a point, and its distance by Pythagoras twice.",
+    "steps": [
+        {
+            "title": "A third axis",
+            "text": [
+                "Space needs one more number than the plane. Through the origin goes a third axis, at right angles to the other two: **x** across, **y** up, and **z** coming towards you. A point is three numbers, $(x, y, z)$.",
+                "Which way the third axis points is a choice, and graphics has made it both ways. Raytrail, like OpenGL and raylib, puts $y$ up and $z$ towards you: the **right-handed** way. Point the thumb of your right hand along x and your first finger up along y, and your middle finger shows z."
+            ],
+            "try": [
+                "Drag the figure to turn the view round the axes."
+            ],
+            "figure": { "kind": "space" }
+        },
+        {
+            "title": "A point in space",
+            "text": [
+                "To find $\\mathbf{P} = (x, y, z)$, go $x$ along the x axis and $z$ along the z axis, both on the ground, then $y$ straight up. The dashed lines are those three moves: P's feet on the ground and on the axes.",
+                "Each slider sets one number. As in the plane, a negative number goes the other way: left, down, or away from you."
+            ],
+            "try": [
+                "Set $y$ to 0: P lies on the ground.",
+                "Turn the view until z points straight at you: only P's x and y are left to see, as on a flat page."
+            ],
+            "figure": { "kind": "space", "show": [ "coordinates", "box" ] }
+        },
+        {
+            "title": "How far",
+            "text": [
+                "P's distance from the origin takes Pythagoras twice. On the ground, its foot is $\\sqrt{x^2 + z^2}$ away; that and the height $y$ make another right-angled triangle, so $$\\lVert \\mathbf{P} \\rVert = \\sqrt{x^2 + y^2 + z^2}$$",
+                "Everything from the lessons on vectors carries over with a third component: adding, scaling, length, and the dot product, $a_x b_x + a_y b_y + a_z b_z$."
+            ],
+            "try": [
+                "Put P at $(2, 2, 1)$: its distance is a whole number."
+            ],
+            "figure": { "kind": "space", "show": [ "coordinates", "box", "length" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "Read the numbers in order, x, y, z, and set each with its slider. Turn the view to check where P has gone."
+            ],
+            "task": "Put **P** at $({x}, {y}, {z})$.",
+            "figure": { "kind": "space", "show": [ "box" ], "goal": { "place": "random" } }
+        },
+        {
+            "title": "In Raytrail",
+            "text": [
+                "Every object in a scene has a position like this one. In Create, the Inspector shows it under Transform: three numbers, with $y$ up. A camera, a light, a sphere: each is a point in space, and the rest of it is measured from there.",
+                "Some programs choose otherwise: Blender puts $z$ up. The geometry is the same and only the axes' names change, so it pays to check which way up a file was made."
+            ],
+            "figure": { "kind": "space", "show": [ "coordinates", "box" ] }
+        }
+    ],
+    "references": [
+        { "title": "Three-dimensional space", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Three-dimensional_space" },
+        { "title": "Right-hand rule", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Right-hand_rule" },
+        { "title": "Coordinate Systems", "by": "Scratchapixel", "url": "https://www.scratchapixel.com/lessons/mathematics-physics-for-computer-graphics/geometry/coordinate-systems.html" }
+    ]
+}

@@ -1,0 +1,58 @@
+{
+    "title": "How much light",
+    "summary": "A light in sight lights a surface more or less: by the angle its light comes in at, as Lambert's cosine says, and a bulb's by its distance, squared.",
+    "scene": "scenes/shadows_and_direct_light.json",
+    "steps": [
+        {
+            "title": "The angle",
+            "text": [
+                "A light in sight still lights a surface more or less. Sunlight comes as a beam of parallel rays. With the sun straight above, a stretch of ground as wide as the beam takes all of it; with the sun at an angle $\\theta$ from straight above, the same beam spreads over a stretch $1/\\cos\\theta$ times as long, so each bit of the ground gets $\\cos\\theta$ of the light.",
+                "That is **Lambert's law**, and the cosine is a dot product (the lesson *The dot product*): with $\\mathbf{n}$ the surface's normal and $\\mathbf{l}$ the unit vector toward the light, $$E = E_0 \\, \\mathbf{n} \\cdot \\mathbf{l} = E_0 \\cos\\theta$$ where $E_0$ is the light the surface would get facing it. A surface facing away, $\\mathbf{n} \\cdot \\mathbf{l} < 0$, gets none, and the tracer doesn't even send the shadow ray: from the point on the front of the ball marked in the view, none goes to the sun."
+            ],
+            "try": [
+                "Drag the sun round in the figure: the stretch grows, and the light on it dims, as the sun goes down.",
+                "Click the point where the camera ray lands (the 1 in the view): Light Arriving, in the Path Inspector, lists what each light adds there."
+            ],
+            "figure": { "kind": "lambert", "show": [ "spread", "dot" ] },
+            "setup": {
+                "camera": { "position": [ 0.6, 3.4, 7.8 ], "target": [ 0.0, 0.6, 0.0 ], "fov": 45 },
+                "features": { "gi": false, "soft_shadows": false },
+                "inspect": { "at": [ 0.0, 1.287, 0.958 ] },
+                "path_steps": 2
+            }
+        },
+        {
+            "title": "Your turn: move the sun",
+            "text": [
+                "The light the ground gets, against what it gets from straight above, is $\\cos\\theta$: all of it at 0°, half at 60°, none at 90°. To find the angle for a share $k$, undo the cosine: $\\theta = \\arccos k$."
+            ],
+            "task": "Turn the sun so that the ground gets {k} of the light it gets from straight above.",
+            "figure": { "kind": "lambert", "show": [ "spread" ], "goal": { "cosine": "random" } }
+        },
+        {
+            "title": "The distance",
+            "text": [
+                "A bulb's light also dims with distance. Its rays spread out from a point: the light through a square a unit away lands, twice as far, on a square twice as wide and twice as tall, four times the area, so each bit of it gets a quarter of the light. Three times as far, a ninth. The light goes as one over the distance squared, the **inverse-square law**: $$E = \\frac{E_1}{d^2}$$ with $E_1$ the light a unit away.",
+                "The sun's light dims the same way, but the sun is so far away that a few metres more or less change nothing: its light is the same all over the scene, and only its angle counts."
+            ],
+            "try": [
+                "Move the screen with the slider, and turn the figure by dragging it.",
+                "Select the Bulb and raise it in the Inspector (its Position's Y): the light round its foot dims as the square of its height."
+            ],
+            "figure": { "kind": "falloff", "show": [ "squares", "distance" ] }
+        },
+        {
+            "title": "Your turn: further away",
+            "text": [
+                "At distance $d$, the light through the first square spreads over $d^2$ squares like it, each getting $1/d^2$ of it."
+            ],
+            "task": "Move the screen to where the light through the first square covers {k} squares.",
+            "figure": { "kind": "falloff", "show": [ "distance" ], "goal": { "spread": "random" } }
+        }
+    ],
+    "references": [
+        { "title": "Lambert's cosine law", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Lambert%27s_cosine_law" },
+        { "title": "Inverse-square law", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Inverse-square_law" },
+        { "title": "Diffuse and Lambertian shading", "by": "Scratchapixel", "url": "https://www.scratchapixel.com/lessons/3d-basic-rendering/introduction-to-shading/diffuse-lambertian-shading.html" }
+    ]
+}
