@@ -19,9 +19,9 @@ namespace raytrail::render {
 		// worth waiting for, rather than showing for a frame that it isn't.
 		constexpr auto kCacheWait = std::chrono::milliseconds(30);
 		// The call of update in which a driver that can't compile in the background
-		// does. What is on screen by then stays there for a second or two: some
-		// frames for the host to draw its notice, and for its panels to settle if it
-		// has just laid them out.
+		// does. What is on screen by then stays there until it's done: some frames
+		// for the host to draw its notice, and for its panels to settle if it has
+		// just laid them out.
 		constexpr int kBlockingCall = 8;
 
 #if defined(_WIN32)

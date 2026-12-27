@@ -78,10 +78,10 @@ namespace raytrail::systems {
 		bool       gpu_ready() const { return !m_KernelSource.empty(); }
 		// The GPU renders with one of several builds of its shader (m_Builds), each
 		// compiled the first time on_update needs it. The driver keeps what it
-		// compiles, but a build it has never seen can take it seconds (about 15 an
-		// NVIDIA one). Off, on_update waits for it: a test, a tool. On, it comes back
-		// at once without rendering, and compiling() is true until the build is
-		// ready: for a host that goes on drawing meanwhile (see ComputeProgram).
+		// compiles, but a build it has never seen can take it a second or more. Off,
+		// on_update waits for it: a test, a tool. On, it comes back at once without
+		// rendering, and compiling() is true until the build is ready: for a host
+		// that goes on drawing meanwhile (see ComputeProgram).
 		bool       compile_in_background = false;
 		bool       compiling() const { return m_Compiling; }
 		// The build `view` renders with through the BVH or not, with a sky that
@@ -618,8 +618,8 @@ namespace raytrail::systems {
 		static void cache_gpu_uniform_locations(unsigned int program, GpuUniformLocs& loc);
 
 		// The builds of the shader (see raytracer.comp): one for each kind of view,
-		// so that none carries another's code. In the image's, even the few lines
-		// the Noise view needs made every image 1.4 times slower (measured).
+		// so that none carries another's code. In the image's, the few lines the
+		// Noise view needs would make every image 4% slower (measured).
 		enum class Kernel {
 			Image,     // the image, and its light by bounce
 			CameraRay, // the views of the camera ray's hit: Normals, Albedo, BVH Cost
@@ -637,8 +637,8 @@ namespace raytrail::systems {
 		};
 		// Of each kind: [0] through the BVH, [1] without it (NO_BVH, the BVH
 		// technique switched off); and of those that trace paths, [1] for a sky with
-		// an HDR map (ENV_MAP), whose code in the others made every image 1.4 times
-		// slower too, a gradient sky's included (measured).
+		// an HDR map (ENV_MAP), whose code would make an image under a gradient sky
+		// 3% slower on an Intel UHD (measured).
 		Build m_Builds[static_cast<size_t>(Kernel::Count)][2][2];
 		const Build& build_of(DebugView view, bool bvh, bool map) const {
 			return m_Builds[static_cast<size_t>(kernel_of(view))][bvh ? 0 : 1][map && traces_paths(view) ? 1 : 0];

@@ -152,8 +152,8 @@ namespace {
 				m_Raytracer->enable_reflections = m_Config.rt_reflections;
 				m_Raytracer->enable_refraction = m_Config.rt_refraction;
 				m_Raytracer->enable_indirect = m_Config.rt_indirect;
-				// The first run on a PC can wait seconds for the driver to compile
-				// its shader: the game starts rasterized rather than frozen.
+				// The first run on a PC waits for the driver to compile its shader, a
+				// second or more: the game starts rasterized rather than frozen.
 				m_Raytracer->compile_in_background = true;
 				m_Raytracer->on_start(internal_w(raytrail::get_window_width()), internal_h(raytrail::get_window_height()));
 				raytrail::logger::info("Renderer: raytraced (" + std::to_string(m_Raytracer->get_width()) + "x"
@@ -223,8 +223,8 @@ namespace {
 
 	private:
 		// A game without vsync draws hundreds of frames a second, and the driver's
-		// compiler then takes twice as long (30 s instead of 16, measured): no more
-		// than the screen shows until it's done.
+		// compiler can then take twice as long (measured): no more than the screen
+		// shows until it's done.
 		void limit_while_compiling() {
 			if (m_Config.vsync || m_Raytracer->compiling() == m_Limited) return;
 			m_Limited = !m_Limited;

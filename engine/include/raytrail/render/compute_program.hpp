@@ -2,16 +2,18 @@
 
 // A compute program that the driver compiles while its host goes on drawing.
 //
-// The first time an NVIDIA driver sees the path tracer's kernel it takes about 15
-// seconds over it (then it keeps the result, and the next time takes milliseconds),
-// and raylib's way of loading a shader stops the window until it's done. A driver
-// with GL_KHR_parallel_shader_compile compiles on threads of its own instead, and
-// says when it has finished. NVIDIA's does only once it's told how many threads it
-// may use: otherwise the first question waits for the compiler (measured, 610.88).
+// The first time a driver sees a shader it can take its time over it (then it keeps
+// the result, and the next time takes milliseconds): a second or less for the path
+// tracer's kernel, on the GPUs it was measured on, but an NVIDIA one took 15 until
+// the kernel was written with its compiler in mind (raytracer.comp). And raylib's
+// way of loading a shader stops the window until it's done. A driver with
+// GL_KHR_parallel_shader_compile compiles on threads of its own instead, and says
+// when it has finished. NVIDIA's does only once it's told how many threads it may
+// use: otherwise the first question waits for the compiler (measured, 610.88).
 //
-// A driver without it (Intel's on Windows, which takes a second or two) stops the
-// window all the same, inside one of update's calls: not the first ones, so that a
-// host drawing a notice has it on screen by then.
+// A driver without it (Intel's on Windows) stops the window all the same, inside
+// one of update's calls: not the first ones, so that a host drawing a notice has it
+// on screen by then.
 
 #include <chrono>
 #include <string>
