@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "raytrail/render/color.hpp"
 
@@ -69,6 +70,11 @@ namespace raytrail::raytracing {
 		// it is where they make no sense.
 		void set_normals(const Vector3* normals);
 	};
+
+	// Whether these triangles, a model's, close in a space (or several) with their fronts
+	// out: no edge is open, and no piece is inside out. From outside, their backs are
+	// always behind some front, so the real-time views needn't draw them.
+	bool closed_outwards(const std::vector<Triangle>& triangles);
 
 	// Which way a triangle faces where a ray meets it, in the triangle's own space.
 	struct TriangleFacing {

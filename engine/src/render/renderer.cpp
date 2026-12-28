@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -31,6 +32,7 @@ namespace raytrail::render {
 	static bool s_LightingEnabled = true;
 	static int s_ViewPosLoc;
 	static int s_UnlitLoc;
+	static int s_ModelLiftLoc;
 
 	// Point Lights
 #define MAX_LIGHTS 8
@@ -63,6 +65,7 @@ namespace raytrail::render {
 	static int s_ShadowMapRes = 0; // current depth-target size (0 = not created)
 	static Matrix s_LightVP = { 0 };
 	static bool s_ShadowsReady = false; // render_shadows produced a map this frame
+	static float s_ModelLift = 0.0f; // how far from its surface a model looks the map up (lighting.fs)
 	static int s_ShadowMapLoc;
 	static int s_LightVPLoc;
 	static int s_ShadowsEnabledLoc;
@@ -151,14 +154,23 @@ namespace raytrail::render {
 		const Material* material; // its diffuse map and colour (a model's); primitives use the default
 		int first;
 		int count;
+		bool mirrored;   // a negative scale makes mirror images of them
+		bool both_sides; // the triangles' backs are drawn too
+		bool model;      // not a unit primitive
+	};
+
+	struct ModelInstance {
+		std::uint32_t handle;
+		bool mirrored, both_sides; // its Batch's
+		InstanceData data;
 	};
 
 	struct Wire { Matrix transform; ::Color color; bool cube; };
 
 	static std::vector<InstanceData> s_Instances;
 	static std::vector<Batch> s_Batches;
-	static std::vector<InstanceData> s_ShapeInstances[3]; // by Shape3DComponent::Type
-	static std::vector<std::pair<std::uint32_t, InstanceData>> s_ModelInstances; // model handle, instance
+	static std::vector<InstanceData> s_ShapeInstances[3][2]; // by Shape3DComponent::Type, and mirrored or not
+	static std::vector<ModelInstance> s_ModelInstances;
 	static std::vector<Wire> s_Wires;
 	static unsigned int s_InstanceVbo = 0;
 
@@ -169,6 +181,8 @@ namespace raytrail::render {
 #endif
 	constexpr unsigned int kGlArrayBuffer = 0x8892;
 	constexpr unsigned int kGlStreamDraw = 0x88E0;
+	constexpr unsigned int kGlClockwise = 0x0900;
+	constexpr unsigned int kGlCounterClockwise = 0x0901;
 
 	// Uploads s_Instances. glBufferData hands the driver fresh storage each time,
 	// so a pass never waits for the previous one's draws to finish reading the
@@ -187,6 +201,14 @@ namespace raytrail::render {
 			buffer_data(kGlArrayBuffer, bytes, s_Instances.data(), kGlStreamDraw);
 		}
 		rlDisableVertexBuffer();
+	}
+
+	// Which way round a triangle's corners go on the image when its front shows (rlgl
+	// has no call for it): counter-clockwise, but for a mirror image's.
+	static void set_front_face(unsigned int way) {
+		using FrontFaceFn = void (RAYTRAIL_GL_APIENTRY*)(unsigned int);
+		static const FrontFaceFn front_face = reinterpret_cast<FrontFaceFn>(rlGetProcAddress("glFrontFace"));
+		if (front_face) front_face(way);
 	}
 
 	// The six planes of a view-projection's clip volume (Gribb & Hartmann), to
@@ -212,6 +234,13 @@ namespace raytrail::render {
 				if (p.x * c.x + p.y * c.y + p.z * c.z + p.w < -r) return false;
 			}
 			return true;
+		}
+
+		// Whether the near plane may cut the box: what's in it can show its inside.
+		bool may_cut(const Vector3& c, const Vector3& h) const {
+			const Vector4& p = planes[4];
+			const float r = std::abs(p.x) * h.x + std::abs(p.y) * h.y + std::abs(p.z) * h.z;
+			return p.x * c.x + p.y * c.y + p.z * c.z + p.w < r;
 		}
 	};
 
@@ -252,7 +281,8 @@ namespace raytrail::render {
 		s_Batches.clear();
 		s_Wires.clear();
 		s_ModelInstances.clear();
-		for (auto& v : s_ShapeInstances) v.clear();
+		for (auto& type : s_ShapeInstances) for (auto& v : type) v.clear();
+		const auto mirrored = [](const Matrix& m) { return MatrixDeterminant(m) < 0.0f; };
 
 		using Shape = raytrail::components::Shape3DComponent;
 		for (auto [e, shape, t] : reg.view<Shape, raytrail::components::TransformComponent>()) {
@@ -274,46 +304,58 @@ namespace raytrail::render {
 				s_Wires.push_back({ m, to_ray(shape.color), shape.type == Shape::Cube });
 				continue;
 			}
-			s_ShapeInstances[shape.type].push_back(make_instance(reg, e, m, shape.color, with_material));
+			s_ShapeInstances[shape.type][mirrored(m)].push_back(make_instance(reg, e, m, shape.color, with_material));
 		}
 
 		for (auto [e, mc, t] : reg.view<raytrail::components::Model3DComponent, raytrail::components::TransformComponent>()) {
 			const ::Model* model = raytrail::assets::internal_get_model(mc.model);
 			if (!model || model->meshCount == 0) continue;
 			// Culled by the model's bounds, cached with its BVH (model space, after
-			// the model's own transform, as drawn).
+			// the model's own transform, as drawn). Drawn from both sides, as the path
+			// tracer sees it, unless its backs can't show: it's closed, and seen from
+			// outside. They would cost time for nothing.
+			bool both_sides = true;
 			if (const auto* blas = raytrail::assets::internal_get_model_bvh(mc.model); blas && blas->local_bounds.valid()) {
 				const auto& b = blas->local_bounds;
 				const Vector3 lc = Vector3Scale(Vector3Add(b.min, b.max), 0.5f);
 				const Vector3 lh = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
-				if (!view.may_see(Vector3Transform(lc, t.model_matrix), world_half(t.model_matrix, lh))) continue;
+				const Vector3 centre = Vector3Transform(lc, t.model_matrix), half = world_half(t.model_matrix, lh);
+				if (!view.may_see(centre, half)) continue;
+				both_sides = !blas->closed || view.may_cut(centre, half);
 			}
 			// As DrawModel draws it: the model's own transform, then the entity's.
 			const Matrix world = MatrixMultiply(model->transform, t.model_matrix);
-			s_ModelInstances.push_back({ mc.model.handle, make_instance(reg, e, world, mc.tint, with_material) });
+			s_ModelInstances.push_back({ mc.model.handle, mirrored(world), both_sides, make_instance(reg, e, world, mc.tint, with_material) });
 		}
 
 		const Mesh* unit[3] = { &s_CubeMesh, &s_SphereMesh, &s_PlaneMesh };
 		for (int k = 0; k < 3; ++k) {
-			if (s_ShapeInstances[k].empty()) continue;
-			s_Batches.push_back({ unit[k], &s_PrimitiveMaterial, static_cast<int>(s_Instances.size()),
-				static_cast<int>(s_ShapeInstances[k].size()) });
-			s_Instances.insert(s_Instances.end(), s_ShapeInstances[k].begin(), s_ShapeInstances[k].end());
+			for (const bool mirror : { false, true }) {
+				const auto& some = s_ShapeInstances[k][mirror];
+				if (some.empty()) continue;
+				// (A mirrored plane may be upside down: from above, that's its back.)
+				s_Batches.push_back({ unit[k], &s_PrimitiveMaterial, static_cast<int>(s_Instances.size()),
+					static_cast<int>(some.size()), mirror, mirror && k == Shape::Plane, false });
+				s_Instances.insert(s_Instances.end(), some.begin(), some.end());
+			}
 		}
 
-		// A model's instances side by side, drawn once per mesh of the model.
+		// A model's instances side by side, those drawn alike, and drawn once per mesh of
+		// the model.
+		const auto kind = [](const ModelInstance& i) { return std::tuple(i.handle, i.mirrored, i.both_sides); };
 		std::stable_sort(s_ModelInstances.begin(), s_ModelInstances.end(),
-			[](const auto& a, const auto& b) { return a.first < b.first; });
+			[&](const auto& a, const auto& b) { return kind(a) < kind(b); });
 		for (std::size_t i = 0; i < s_ModelInstances.size();) {
+			const ModelInstance& one = s_ModelInstances[i];
 			std::size_t j = i;
-			while (j < s_ModelInstances.size() && s_ModelInstances[j].first == s_ModelInstances[i].first) ++j;
-			const ::Model* model = raytrail::assets::internal_get_model(raytrail::assets::ModelId{ s_ModelInstances[i].first });
+			while (j < s_ModelInstances.size() && kind(s_ModelInstances[j]) == kind(one)) ++j;
+			const ::Model* model = raytrail::assets::internal_get_model(raytrail::assets::ModelId{ one.handle });
 			const int first = static_cast<int>(s_Instances.size());
-			for (std::size_t k = i; k < j; ++k) s_Instances.push_back(s_ModelInstances[k].second);
+			for (std::size_t k = i; k < j; ++k) s_Instances.push_back(s_ModelInstances[k].data);
 			for (int mesh = 0; mesh < model->meshCount; ++mesh) {
 				const int mi = model->meshMaterial ? model->meshMaterial[mesh] : 0;
 				const Material* material = (model->materials && mi < model->materialCount) ? &model->materials[mi] : &s_PrimitiveMaterial;
-				s_Batches.push_back({ &model->meshes[mesh], material, first, static_cast<int>(j - i) });
+				s_Batches.push_back({ &model->meshes[mesh], material, first, static_cast<int>(j - i), one.mirrored, one.both_sides, true });
 			}
 			i = j;
 		}
@@ -340,8 +382,12 @@ namespace raytrail::render {
 			instance_attribute(kAttrMaterial, base + static_cast<int>(offsetof(InstanceData, material)));
 		}
 
+		if (b.mirrored) set_front_face(kGlClockwise);
+		if (b.both_sides) rlDisableBackfaceCulling();
 		if (b.mesh->indices) rlDrawVertexArrayElementsInstanced(0, b.mesh->triangleCount * 3, 0, b.count);
 		else rlDrawVertexArrayInstanced(0, b.mesh->vertexCount, b.count);
+		if (b.both_sides) rlEnableBackfaceCulling();
+		if (b.mirrored) set_front_face(kGlCounterClockwise);
 
 		for (unsigned int c = 0; c < 4; ++c) rlDisableVertexAttribute(kAttrTransform + c);
 		if (with_material) {
@@ -391,6 +437,8 @@ namespace raytrail::render {
 					const float diffuse[4] = { map.color.r / 255.0f, map.color.g / 255.0f, map.color.b / 255.0f, map.color.a / 255.0f };
 					rlSetUniform(s_LightingShader.locs[SHADER_LOC_COLOR_DIFFUSE], diffuse, SHADER_UNIFORM_VEC4, 1);
 					rlEnableTexture(map.texture.id != 0 ? map.texture.id : rlGetTextureIdDefault());
+					const float lift = b.model ? s_ModelLift : 0.0f;
+					rlSetUniform(s_ModelLiftLoc, &lift, SHADER_UNIFORM_FLOAT, 1);
 					draw_batch(b, true);
 				}
 				rlDisableTexture();
@@ -446,6 +494,7 @@ namespace raytrail::render {
 		// 3. Cache Uniforms
 		s_ViewPosLoc = GetShaderLocation(s_LightingShader, "viewPos");
 		s_UnlitLoc = GetShaderLocation(s_LightingShader, "unlit");
+		s_ModelLiftLoc = GetShaderLocation(s_LightingShader, "modelLift");
 
 		s_LightCountLoc = GetShaderLocation(s_LightingShader, "lightCount");
 
@@ -691,6 +740,10 @@ namespace raytrail::render {
 		if (s_ShadowMap.id == 0) return;
 
 		const float extent = std::max(sun.shadow_extent, 1.0f);
+		const float texel = extent / static_cast<float>(res); // how long its side is in the world
+		// As far as the 3x3 texels that a fragment looks at reach from the middle one's
+		// centre, 1.5 x the root of 2, and a bit more.
+		s_ModelLift = 2.2f * texel;
 
 		const Vector3 dir = sun.direction;
 		Vector3 up = (std::fabs(dir.y) > 0.99f) ? Vector3{ 0.0f, 0.0f, 1.0f } : Vector3{ 0.0f, 1.0f, 0.0f };
@@ -699,7 +752,6 @@ namespace raytrail::render {
 		// shadow edges don't shimmer while the camera (the focus) moves smoothly.
 		Matrix light_basis = MatrixLookAt({ 0.0f, 0.0f, 0.0f }, dir, up);
 		Vector3 f_ls = Vector3Transform(focus, light_basis);
-		const float texel = extent / static_cast<float>(res);
 		f_ls.x = std::floor(f_ls.x / texel) * texel;
 		f_ls.y = std::floor(f_ls.y / texel) * texel;
 		Vector3 center = Vector3Transform(f_ls, MatrixInvert(light_basis));

@@ -3,9 +3,10 @@
 // keeps its vertices' normals, or its own where they make no sense; where a ray meets
 // a coarse ball, the normal that light sees is the round ball's, whatever its scale,
 // from outside and from inside, and always in the ray's sight; the rays that leave the
-// ball start high enough not to end on it when that normal does see their light; and
-// a model with flat faces, or without normals, looks the way it's made. No window, no
-// GPU (raster_check compares the shaders with this).
+// ball start high enough not to end on it when that normal does see their light; a
+// model with flat faces, or without normals, looks the way it's made; and which
+// models are closed, those that the real-time views can draw from one side alone. No
+// window, no GPU (raster_check compares the shaders with this).
 
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/render/bvh.hpp>
@@ -16,6 +17,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 #include <limits>
 #include <random>
 #include <vector>
@@ -298,6 +300,28 @@ int main() {
 		}
 		check(flat < 0.01f && lifted < 1e-4f, "without normals, a ball looks like its triangles, and rays leave from them");
 		check(same < 0.05f && faces, "wound the other way round, a ball is lit the same");
+	}
+
+	// --- Which models are closed, their triangles' backs never seen from outside ---
+	{
+		const auto closed = [](std::initializer_list<Shape> pieces) {
+			Shape all;
+			float x = 0.0f;
+			for (const Shape& piece : pieces) {
+				for (size_t i = 0; i < piece.vertices.size(); i += 3)
+					all.add({ piece.vertices[i] + x, piece.vertices[i + 1], piece.vertices[i + 2] });
+				x += 3.0f; // side by side
+			}
+			return all.build().closed;
+		};
+		const Shape whole = ball(Normals::None), inwards = ball(Normals::None, true);
+		Shape open = whole, sheet;
+		open.vertices.resize(open.vertices.size() - 9);
+		for (const Vector3& p : { Vector3{ 0, 0, 0 }, Vector3{ 1, 0, 0 }, Vector3{ 0, 1, 0 } }) sheet.add(p);
+		check(closed({ whole }) && closed({ whole, whole }), "a ball is closed, and so are two");
+		check(!closed({ open }) && !closed({ whole, open }), "without one of its triangles, it isn't");
+		check(!closed({ sheet }) && !closed({ whole, sheet }), "nor is a triangle alone, or next to a ball");
+		check(!closed({ inwards }) && !closed({ whole, inwards }), "nor a ball wound inwards, whose backs are outside");
 	}
 
 	// --- In sight ---

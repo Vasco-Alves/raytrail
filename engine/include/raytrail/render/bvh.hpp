@@ -96,12 +96,14 @@ namespace raytrail::raytracing {
 	class TriangleBVH {
 	public:
 		AABB local_bounds;
+		bool closed = false; // closed_outwards: its triangles' backs don't show from outside
 
 		void build_from_model(const ::Model& model) {
 			m_triangles.clear();
 			m_nodes.clear();
 			m_triangle_indices.clear();
 			local_bounds = AABB();
+			closed = false;
 
 			// 1. The triangles, each vertex with its normal if the file has them, in the
 			// model's space (a normal through the inverse transpose, as the world's are)
@@ -127,6 +129,7 @@ namespace raytrail::raytracing {
 			}
 
 			if (m_triangles.empty()) return;
+			closed = closed_outwards(m_triangles);
 
 			// 2. Setup Indices for Sorting
 			m_triangle_indices.resize(m_triangles.size());

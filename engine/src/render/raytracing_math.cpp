@@ -1,8 +1,11 @@
 #include "raytrail/render/raytracing_math.hpp"
 #include <rlgl.h>
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 namespace raytrail::raytracing {
@@ -254,6 +257,77 @@ namespace raytrail::raytracing {
 			// (All on its own side: mixed, they never cancel out.)
 			if (Vector3DotProduct(n, own) > 0.0f) *packed[i] = pack_normal(n);
 		}
+	}
+
+	// Another number for each number, nothing like it (splitmix64's last steps).
+	static uint64_t scrambled(uint64_t x) {
+		x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+		x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+		return x ^ (x >> 31);
+	}
+
+	bool closed_outwards(const std::vector<Triangle>& triangles) {
+		// The corners at one place are one point, whichever triangles they are of. A file
+		// can give it more than once, rounded in different ways (a sphere's pole, by each
+		// of its slices), so a place is a cell of a grid, a hundred-thousandth of the
+		// model wide: a gap that thin doesn't show.
+		float size = 0.0f;
+		for (const Triangle& t : triangles)
+			for (const Vector3& v : { t.v0, t.v1, t.v2 }) size = std::max({ size, std::abs(v.x), std::abs(v.y), std::abs(v.z) });
+		const float cells = 1e5f / size;
+		using Place = std::array<float, 3>;
+		const auto place = [cells](const Vector3& v) {
+			return Place{ std::floor(v.x * cells + 0.5f), std::floor(v.y * cells + 0.5f), std::floor(v.z * cells + 0.5f) };
+		};
+		struct Hash {
+			size_t operator()(const Place& p) const {
+				uint64_t h = 0;
+				for (const float v : p) h = scrambled(h ^ std::bit_cast<uint32_t>(v)) + 1;
+				return static_cast<size_t>(h);
+			}
+		};
+		// The points that triangles join are a piece: from each, a way to the first of its
+		// piece.
+		std::unordered_map<Place, uint32_t, Hash> known;
+		known.reserve(triangles.size());
+		std::vector<Vector3> at;
+		std::vector<uint32_t> way;
+		const auto first_of = [&way](uint32_t p) {
+			while (way[p] != p) p = way[p] = way[way[p]];
+			return p;
+		};
+		std::vector<std::array<uint32_t, 3>> corners;
+		corners.reserve(triangles.size());
+		for (const Triangle& t : triangles) {
+			std::array<uint32_t, 3> c{};
+			const Vector3 v[3] = { t.v0, t.v1, t.v2 };
+			for (int k = 0; k < 3; ++k) {
+				c[k] = known.try_emplace(place(v[k]), static_cast<uint32_t>(at.size())).first->second;
+				if (c[k] < at.size()) continue;
+				at.push_back(v[k]);
+				way.push_back(c[k]);
+			}
+			way[first_of(c[1])] = first_of(c[0]);
+			way[first_of(c[2])] = first_of(c[0]);
+			corners.push_back(c);
+		}
+		// Closed: along each edge, as many triangles go one way as the other. An edge's
+		// number is added for each of the first and taken away for each of the others:
+		// unless all of them cancel out, something is left.
+		// Outwards: each piece's volume, added up from its triangles, isn't below 0.
+		uint64_t left = 0;
+		std::vector<double> volume(at.size()); // at each piece's first point, 6 times it
+		for (const auto& c : corners) {
+			for (int k = 0; k < 3; ++k) {
+				const uint64_t a = c[k], b = c[(k + 1) % 3];
+				if (a < b) left += scrambled(a << 32 | b);
+				if (a > b) left -= scrambled(b << 32 | a);
+			}
+			const uint32_t first = first_of(c[0]);
+			const auto from_it = [&](uint32_t p) { return Vector3Subtract(at[p], at[first]); };
+			volume[first] += Vector3DotProduct(from_it(c[0]), Vector3CrossProduct(from_it(c[1]), from_it(c[2])));
+		}
+		return left == 0 && std::all_of(volume.begin(), volume.end(), [](double v) { return v >= 0.0; });
 	}
 
 	TriangleFacing triangle_facing(const Triangle& tri, const Vector3& point, const Vector3& ray_dir) {

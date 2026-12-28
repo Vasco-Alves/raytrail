@@ -15,7 +15,12 @@
 // one another, nothing between them and their light. There the two agree to a
 // level or two of 255, and under an HDR sky to a few (nine harmonics stand for
 // all of it: render/sky_light.hpp). What takes following rays isn't here:
-// shadows on other objects, reflections (a metal's of the sky included), glass.
+// reflections (a metal's of the sky included), glass.
+//
+// Then one model at a time, on a floor under a sun, with its shadow: models that a
+// rasterizer shows wrong unless it takes care. One without normals; an open one,
+// whose inside is seen and which the sun shines into; a mirrored one, its triangles
+// the other way round; and one seen from inside.
 //
 // The views need a GL 3.3 context, so it opens a hidden window and, as
 // shader_check, stays out of CTest. It prints each scene's largest difference,
@@ -36,10 +41,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace raytrail::components;
@@ -48,7 +56,6 @@ using raytrail::systems::RaytracerSystem;
 
 namespace {
 
-	constexpr int kWidth = 480, kHeight = 64;
 	constexpr float kSpacing = 6.0f; // between the balls' centres, their radius being 1
 	constexpr float kEye = 60.0f;    // the camera's distance: far, so that it sees them all alike
 
@@ -70,6 +77,20 @@ namespace {
 		float tolerance = 3.0f; // levels of 255, per channel
 	};
 
+	// A place whose colour is compared.
+	struct Point {
+		std::string name;
+		Vector3 at;
+	};
+
+	// How a scene is looked at, and at what.
+	struct View {
+		int width, height;
+		Vector3 eye, target;
+		float fov;
+		std::vector<Point> points;
+	};
+
 	raytrail::Entity add(const char* name, Vector3 position, Vector3 rotation = {}, Vector3 scale = { 1.0f, 1.0f, 1.0f }) {
 		auto e = raytrail::get_registry().create_entity();
 		TransformComponent t;
@@ -83,30 +104,77 @@ namespace {
 
 	float ball_x(size_t i, size_t count) { return (static_cast<float>(i) - 0.5f * static_cast<float>(count - 1)) * kSpacing; }
 
-	// A ball of radius 1 with few faces, 16 around and 10 from pole to pole, each of
-	// its vertices with the round ball's normal there: written as a file and loaded.
-	raytrail::assets::ModelId coarse_ball(const std::string& path) {
-		constexpr int kAround = 16, kDown = 10;
+	constexpr int kAround = 16, kDown = 10; // the coarse ball's faces, around it and from pole to pole
+
+	// A vertex of the coarse ball, whose radius is 1: the row-th from its upper pole down.
+	Vector3 vertex(int row, int column) {
+		const float theta = PI * static_cast<float>(row) / kDown, phi = 2.0f * PI * static_cast<float>(column) / kAround;
+		return { std::sin(theta) * std::cos(phi), std::cos(theta), std::sin(theta) * std::sin(phi) };
+	}
+
+	// The middle of one of its faces, on a ball standing on the floor.
+	Vector3 face(int row, int column) {
+		Vector3 sum = { 0.0f, 4.0f, 0.0f };
+		for (const int r : { row, row + 1 })
+			for (const int c : { column, column + 1 }) sum = Vector3Add(sum, vertex(r, c));
+		return Vector3Scale(sum, 0.25f);
+	}
+
+	// The triangles of its faces from that row down, two for each (one by the poles):
+	// each corner's vertex, counted row by row.
+	std::vector<int> corners(int first_row) {
+		std::vector<int> all;
+		for (int i = first_row; i < kDown; ++i) {
+			for (int j = 0; j < kAround; ++j) {
+				const int a = i * kAround + j, b = i * kAround + (j + 1) % kAround;
+				if (i > 0) all.insert(all.end(), { a, b, a + kAround });
+				if (i + 1 < kDown) all.insert(all.end(), { b, b + kAround, a + kAround });
+			}
+		}
+		return all;
+	}
+
+	// The ball, written as an OBJ file and loaded. Its vertices have the round ball's
+	// normals there, or none; from the fifth row down, it's a bowl.
+	raytrail::assets::ModelId obj_ball(const std::string& path, bool normals, int first_row = 0) {
 		std::ofstream file(path);
 		for (int i = 0; i <= kDown; ++i) {
 			for (int j = 0; j < kAround; ++j) {
-				const float theta = PI * static_cast<float>(i) / kDown, phi = 2.0f * PI * static_cast<float>(j) / kAround;
-				const Vector3 p = { std::sin(theta) * std::cos(phi), std::cos(theta), std::sin(theta) * std::sin(phi) };
-				file << "v " << p.x << ' ' << p.y << ' ' << p.z << "\nvn " << p.x << ' ' << p.y << ' ' << p.z << '\n';
+				const Vector3 p = vertex(i, j);
+				file << "v " << p.x << ' ' << p.y << ' ' << p.z << '\n';
+				if (normals) file << "vn " << p.x << ' ' << p.y << ' ' << p.z << '\n';
 			}
 		}
-		const auto triangle = [&](int a, int b, int c) {
-			file << 'f';
-			for (const int k : { a, b, c }) file << ' ' << k + 1 << "//" << k + 1;
-			file << '\n';
-		};
-		for (int i = 0; i < kDown; ++i) {
-			for (int j = 0; j < kAround; ++j) {
-				const int a = i * kAround + j, b = i * kAround + (j + 1) % kAround;
-				if (i > 0) triangle(a, b, a + kAround);
-				if (i + 1 < kDown) triangle(b, b + kAround, a + kAround);
-			}
+		const std::vector<int> all = corners(first_row);
+		for (size_t c = 0; c < all.size(); ++c) {
+			file << (c % 3 == 0 ? "f " : " ") << all[c] + 1;
+			if (normals) file << "//" << all[c] + 1;
+			if (c % 3 == 2) file << '\n';
 		}
+		file.close();
+		return raytrail::assets::load_model(path.c_str());
+	}
+
+	// The same as a glTF file, without normals: there its triangles share their vertices.
+	raytrail::assets::ModelId gltf_ball(const std::string& path) {
+		std::vector<Vector3> vertices;
+		for (int i = 0; i <= kDown; ++i)
+			for (int j = 0; j < kAround; ++j) vertices.push_back(vertex(i, j));
+		std::vector<std::uint16_t> indices;
+		for (const int c : corners(0)) indices.push_back(static_cast<std::uint16_t>(c));
+		const size_t first = vertices.size() * sizeof(Vector3), second = indices.size() * sizeof(std::uint16_t);
+		std::ofstream data(path + ".bin", std::ios::binary);
+		data.write(reinterpret_cast<const char*>(vertices.data()), static_cast<std::streamsize>(first));
+		data.write(reinterpret_cast<const char*>(indices.data()), static_cast<std::streamsize>(second));
+		data.close();
+		std::ofstream file(path);
+		file << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)"
+			<< R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"buffers":[{"uri":")"
+			<< std::filesystem::path(path).filename().string() << R"(.bin","byteLength":)" << first + second
+			<< R"(}],"bufferViews":[{"buffer":0,"byteLength":)" << first << R"(},{"buffer":0,"byteOffset":)" << first
+			<< R"(,"byteLength":)" << second << R"(}],"accessors":[{"bufferView":0,"componentType":5126,"count":)" << vertices.size()
+			<< R"(,"type":"VEC3","min":[-1,-1,-1],"max":[1,1,1]},{"bufferView":1,"componentType":5123,"count":)" << indices.size()
+			<< R"(,"type":"SCALAR"}]})";
 		file.close();
 		return raytrail::assets::load_model(path.c_str());
 	}
@@ -154,9 +222,32 @@ namespace {
 		raytrail::systems::transform_update(reg);
 	}
 
+	// One model, a ball or part of it, standing on a floor.
+	struct Stand {
+		Scene scene; // its light: it has no balls
+		raytrail::assets::ModelId model;
+		Vector3 scale;
+		View view;
+	};
+
+	void build(const Stand& stand) {
+		build(stand.scene, {});
+		Shape3DComponent floor;
+		floor.type = Shape3DComponent::Plane;
+		floor.color = { 200, 200, 200 };
+		add("Floor", {}, {}, { 10.0f, 1.0f, 10.0f }).add_component(floor);
+		auto e = add("Model", { 0.0f, 1.0f, 0.0f }, {}, stand.scale);
+		e.add_component(Model3DComponent{ stand.model, { 220, 160, 90 } });
+		MaterialComponent m;
+		m.albedo = { 220, 160, 90 };
+		m.roughness = 1.0f;
+		e.add_component(m);
+		raytrail::systems::transform_update(raytrail::get_registry());
+	}
+
 	// The scene as the Scene View and a game's raster view draw it, the top row first.
-	Image draw(const Scene& scene, const CameraComponent& camera, const TransformComponent& eye) {
-		RenderTexture2D target = LoadRenderTexture(kWidth, kHeight);
+	Image draw(const Scene& scene, const View& view, const CameraComponent& camera, const TransformComponent& eye) {
+		RenderTexture2D target = LoadRenderTexture(view.width, view.height);
 		raytrail::render::render_shadows({ 0.0f, 0.0f, 0.0f }); // around the balls: they shadow themselves
 		BeginTextureMode(target);
 		raytrail::render::clear_world(raytrail::Color::magenta); // (the sky covers it)
@@ -171,8 +262,9 @@ namespace {
 
 	// The same, traced. The lights' scenes by their light alone, which takes no
 	// chance; the sky's light is found by the bounces, many of them.
-	Image trace(RaytracerSystem& tracer, const Scene& scene, const CameraComponent& camera, const TransformComponent& eye) {
+	Image trace(RaytracerSystem& tracer, const Scene& scene, const View& view, const CameraComponent& camera, const TransformComponent& eye) {
 		const bool by_sky = scene.light == Scene::Sky;
+		tracer.resize(view.width, view.height);
 		tracer.exposure = scene.exposure;
 		tracer.enable_indirect = tracer.enable_reflections = by_sky;
 		tracer.preview_samples = by_sky ? 128 : 8;
@@ -182,10 +274,10 @@ namespace {
 		return LoadImageFromTexture(*tracer.get_texture());
 	}
 
-	// The mean colour of the 5 x 5 pixels around a point of the balls' plane.
-	Vector3 level(const Image& image, float x, float y, float pixels_per_unit) {
-		const int cx = static_cast<int>(std::lround(0.5f * kWidth + x * pixels_per_unit - 0.5f));
-		const int cy = static_cast<int>(std::lround(0.5f * kHeight - y * pixels_per_unit - 0.5f));
+	// The mean colour of the 5 x 5 pixels around that place of the image. (Between two
+	// pixels, as many of the balls' points are, it's the second, whatever the rounding.)
+	Vector3 level(const Image& image, const Vector2& place) {
+		const int cx = static_cast<int>(std::floor(place.x + 0.01f)), cy = static_cast<int>(std::floor(place.y + 0.01f));
 		Vector3 sum{};
 		for (int dy = -2; dy <= 2; ++dy) {
 			for (int dx = -2; dx <= 2; ++dx) {
@@ -198,49 +290,57 @@ namespace {
 		return { sum.x / 25.0f, sum.y / 25.0f, sum.z / 25.0f };
 	}
 
-	// Draws the scene, traces it with each tracer and compares them at five points of
-	// every ball and between them, where the sky shows. False when some are too far
-	// apart.
-	bool agrees(std::vector<RaytracerSystem*> tracers, const Scene& scene, raytrail::assets::ModelId model) {
-		build(scene, model);
-		const float pixels_per_unit = kWidth / ((scene.balls.size() - 1) * kSpacing + 4.0f);
+	// Draws the scene that was built, traces it with each tracer and compares them at
+	// the view's points. False when some are too far apart.
+	bool agrees(const std::vector<RaytracerSystem*>& tracers, const Scene& scene, const char* shapes, const View& view) {
 		CameraComponent camera;
-		camera.target = { 0.0f, 0.0f, 0.0f };
-		camera.fov = 2.0f * std::atan(0.5f * kHeight / pixels_per_unit / kEye) * RAD2DEG;
+		camera.target = view.target;
+		camera.fov = view.fov;
 		TransformComponent eye;
-		eye.position = { 0.0f, 0.0f, kEye };
-		const Image drawn = draw(scene, camera, eye);
+		eye.position = view.eye;
+		const Camera3D seen = { view.eye, view.target, { 0.0f, 1.0f, 0.0f }, view.fov, CAMERA_PERSPECTIVE };
+		const Image drawn = draw(scene, view, camera, eye);
 		bool all = true;
 		for (RaytracerSystem* tracer : tracers) {
-			const Image traced = trace(*tracer, scene, camera, eye);
+			const Image traced = trace(*tracer, scene, view, camera, eye);
 			float worst = 0.0f;
 			char where[160] = "";
-			const auto compare = [&](const char* point, size_t ball, float x, float y) {
-				const Vector3 a = level(drawn, x, y, pixels_per_unit), b = level(traced, x, y, pixels_per_unit);
+			for (const Point& point : view.points) {
+				const Vector2 place = GetWorldToScreenEx(point.at, seen, view.width, view.height);
+				const Vector3 a = level(drawn, place), b = level(traced, place);
 				const float d = std::max({ std::abs(a.x - b.x), std::abs(a.y - b.y), std::abs(a.z - b.z) });
-				if (d <= worst) return;
+				if (d <= worst) continue;
 				worst = d;
-				std::snprintf(where, sizeof(where), "%s ball %d: %.0f %.0f %.0f drawn, %.0f %.0f %.0f traced", point,
-					static_cast<int>(ball) + 1, a.x, a.y, a.z, b.x, b.y, b.z);
-			};
-			for (size_t i = 0; i < scene.balls.size(); ++i) {
-				const float x = ball_x(i, scene.balls.size());
-				compare("the middle of", i, x, 0.0f);
-				compare("the top of", i, x, 0.6f);
-				compare("the bottom of", i, x, -0.6f);
-				compare("the left of", i, x - 0.6f, 0.0f);
-				compare("the right of", i, x + 0.6f, 0.0f);
-				if (i + 1 < scene.balls.size()) compare("the sky after", i, x + 0.5f * kSpacing, 0.0f);
+				std::snprintf(where, sizeof(where), ", at %s: %.0f %.0f %.0f drawn, %.0f %.0f %.0f traced", point.name.c_str(),
+					a.x, a.y, a.z, b.x, b.y, b.z);
 			}
 			UnloadImage(traced);
 			const bool ok = worst <= scene.tolerance;
-			std::printf("%-6s %-22s %-7s %s %4.1f levels apart at most (%.0f allowed)%s%s\n", ok ? "ok" : "FAILED", scene.name,
-				model.handle ? "models" : "spheres", tracer->current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU",
-				worst, scene.tolerance, where[0] ? ", at " : "", where);
+			std::printf("%-6s %-26s %-7s %s %5.1f levels apart at most (%.0f allowed)%s\n", ok ? "ok" : "FAILED", scene.name, shapes,
+				tracer->current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU", worst, scene.tolerance, where);
 			all = all && ok;
 		}
 		UnloadImage(drawn);
 		return all;
+	}
+
+	// A row of balls: five points of each, and one between it and the next, where the
+	// sky shows.
+	View row(const std::vector<Ball>& balls) {
+		constexpr int kWidth = 480, kHeight = 64;
+		const float pixels_per_unit = kWidth / ((balls.size() - 1) * kSpacing + 4.0f);
+		View view = { kWidth, kHeight, { 0.0f, 0.0f, kEye }, {}, 2.0f * std::atan(0.5f * kHeight / pixels_per_unit / kEye) * RAD2DEG, {} };
+		for (size_t i = 0; i < balls.size(); ++i) {
+			const float x = ball_x(i, balls.size());
+			const std::string ball = " of ball " + std::to_string(i + 1);
+			view.points.push_back({ "the middle" + ball, { x, 0.0f, 0.0f } });
+			view.points.push_back({ "the top" + ball, { x, 0.6f, 0.0f } });
+			view.points.push_back({ "the bottom" + ball, { x, -0.6f, 0.0f } });
+			view.points.push_back({ "the left" + ball, { x - 0.6f, 0.0f, 0.0f } });
+			view.points.push_back({ "the right" + ball, { x + 0.6f, 0.0f, 0.0f } });
+			if (i + 1 < balls.size()) view.points.push_back({ "the sky after ball " + std::to_string(i + 1), { x + 0.5f * kSpacing, 0.0f, 0.0f } });
+		}
+		return view;
 	}
 
 }
@@ -258,14 +358,17 @@ int main() {
 	raytrail::vfs::mount("engine", RAYTRAIL_ENGINE_ASSETS);
 	raytrail::render::init();
 
-	const std::string model_file = (std::filesystem::temp_directory_path() / "raytrail_raster_check.obj").string();
+	// The models' files (a folder for each run: two can go at once, on two GPUs)
+	const std::filesystem::path folder = std::filesystem::temp_directory_path()
+		/ ("raytrail_raster_check_" + std::to_string(std::random_device{}()));
+	std::filesystem::create_directories(folder);
 	bool ok = true;
 	{
 		RaytracerSystem on_cpu, on_gpu;
 		on_cpu.current_backend = raytrail::systems::RenderBackend::CPU;
 		std::vector<RaytracerSystem*> tracers;
 		for (RaytracerSystem* tracer : { &on_cpu, &on_gpu }) {
-			tracer->on_start(kWidth, kHeight);
+			tracer->on_start(64, 64); // (each view has its size)
 			tracer->accumulate = true;
 			tracer->max_bounces = 4;
 			tracer->firefly_clamp = 0.0f;
@@ -311,18 +414,56 @@ int main() {
 			{ .name = "an ambient fill", .balls = matte, .sky = filled, .exposure = 1.0f },
 			{ .name = "an HDR sky and its sun", .balls = matte, .sky = map, .tolerance = 6.0f },
 		};
-		const raytrail::assets::ModelId ball = coarse_ball(model_file);
-		if (!ball.handle) {
-			std::printf("FAILED: %s didn't load\n", model_file.c_str());
+		const raytrail::assets::ModelId ball = obj_ball((folder / "ball.obj").string(), true);
+		const raytrail::assets::ModelId plain = obj_ball((folder / "plain.obj").string(), false);
+		const raytrail::assets::ModelId shared = gltf_ball((folder / "shared.gltf").string());
+		const raytrail::assets::ModelId bowl = obj_ball((folder / "bowl.obj").string(), true, kDown / 2);
+		const raytrail::assets::ModelId models[] = { ball, plain, shared, bowl };
+		for (const raytrail::assets::ModelId model : models) {
+			if (model.handle) continue;
+			std::printf("FAILED: a model of %s didn't load\n", folder.string().c_str());
 			ok = false;
 		}
-		for (const raytrail::assets::ModelId model : { raytrail::assets::ModelId{}, ball })
-			for (const Scene& scene : scenes)
-				ok = agrees(tracers, scene, model) && ok;
+		for (const raytrail::assets::ModelId model : { raytrail::assets::ModelId{}, ball }) {
+			for (const Scene& scene : scenes) {
+				build(scene, model);
+				ok = agrees(tracers, scene, model.handle ? "models" : "spheres", row(scene.balls)) && ok;
+			}
+		}
+
+		// One model at a time, on a floor. The sun shines from the left and the front.
+		const Vector3 sun = { -0.75f, 0.55f, 0.3f };
+		const auto stand_view = [](Vector3 eye, std::vector<Point> points) {
+			return View{ 320, 240, eye, { 0.5f, 0.6f, 0.0f }, 32.0f, std::move(points) };
+		};
+		const std::vector<Point> on_ball = { { "a face to the sun", face(3, 6) }, { "a face to the eye", face(3, 3) },
+			{ "a face near the top", face(1, 3) }, { "a face to the right", face(4, 1) }, { "a face below", face(6, 4) },
+			{ "the lit floor", { -1.4f, 0.0f, 0.6f } }, { "its shadow", { 1.5f, 0.0f, -0.4f } } };
+		const std::vector<Point> in_bowl = { { "the inside, lit", face(6, 14) }, { "the inside, in the shade", face(6, 9) },
+			{ "the outside", face(6, 4) }, { "the lit floor", { -1.4f, 0.0f, 0.6f } }, { "its shadow", { 1.2f, 0.0f, -0.3f } },
+			{ "its shadow, by its base", { 0.6f, 0.0f, 0.2f } } };
+		const std::vector<Point> by_contact = { { "a face to the eye", face(3, 2) }, { "a face to the sun", face(3, 4) },
+			{ "a face in the shade", face(5, 0) }, { "the lit floor", { 0.6f, 0.0f, 1.8f } },
+			{ "its shadow", { 1.5f, 0.0f, -0.4f } }, { "its shadow, by its base", { 0.55f, 0.0f, 0.0f } } };
+		const Stand stands[] = {
+			{ { .name = "a model without normals", .light = Scene::Sun, .from = sun, .sky = night }, plain, { 1, 1, 1 }, stand_view({ 0.0f, 4.0f, 6.0f }, on_ball) },
+			{ { .name = "a glTF without normals", .light = Scene::Sun, .from = sun, .sky = night }, shared, { 1, 1, 1 }, stand_view({ 0.0f, 4.0f, 6.0f }, on_ball) },
+			{ { .name = "an open model", .light = Scene::Sun, .from = sun, .sky = night }, bowl, { 1, 1, 1 }, stand_view({ 1.5f, 5.0f, 5.0f }, in_bowl) },
+			{ { .name = "an open model, mirrored", .light = Scene::Sun, .from = sun, .sky = night }, bowl, { 1, 1, -1 }, stand_view({ 1.5f, 5.0f, 5.0f }, in_bowl) },
+			{ { .name = "a mirrored model", .light = Scene::Sun, .from = sun, .sky = night }, ball, { 1, 1, -1 }, stand_view({ 5.0f, 2.5f, 4.5f }, by_contact) },
+			{ { .name = "a model from inside", .light = Scene::Lamp, .from = { 0.3f, 1.3f, 0.2f }, .intensity = 0.5f, .sky = night }, ball, { 1, 1, 1 },
+				View{ 320, 240, { 0.0f, 1.0f, 0.8f }, { 0.0f, 0.9f, 0.0f }, 60.0f,
+					{ { "a face ahead", face(4, 11) }, { "a face to the left", face(5, 9) }, { "a face to the right", face(4, 14) }, { "a face below", face(7, 12) } } } },
+		};
+		for (const Stand& stand : stands) {
+			build(stand);
+			ok = agrees(tracers, stand.scene, "model", stand.view) && ok;
+		}
+
 		raytrail::get_registry().clear();
-		raytrail::assets::release(ball);
+		for (const raytrail::assets::ModelId model : models) raytrail::assets::release(model);
 		std::error_code ignored;
-		std::filesystem::remove(model_file, ignored);
+		std::filesystem::remove_all(folder, ignored);
 		for (RaytracerSystem* tracer : { &on_cpu, &on_gpu }) tracer->on_stop();
 	}
 

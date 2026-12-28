@@ -5,11 +5,15 @@
 #include "raytrail/ecs/components.hpp"
 #include "raytrail/render/bvh.hpp"
 
+#include <algorithm>
 #include <unordered_map>
 #include <string>
 #include <cstdint>
 #include <filesystem>
+#include <utility>
+#include <vector>
 #include <raylib.h>
+#include <raymath.h>
 
 namespace fs = std::filesystem;
 
@@ -52,6 +56,57 @@ namespace raytrail::assets {
 
 		std::unordered_map<std::uint32_t, ModelRec> s_models;
 		std::unordered_map<std::uint32_t, std::string> s_model_paths;
+
+		// Gives a model's meshes the normals that the path tracer gives its triangles
+		// (Triangle::set_normals), so that the real-time views show it alike: for a file
+		// without any, raylib makes them all point up, or leaves them out, and some files
+		// have a few that make no sense. `triangles` are the meshes', in their order and in
+		// their space: raylib gives a model it has just loaded no transform of its own.
+		void take_traced_normals(::Model& model, const std::vector<raytrail::raytracing::Triangle>& triangles) {
+			const raytrail::raytracing::Triangle* next = triangles.data();
+			for (int m = 0; m < model.meshCount; ++m) {
+				::Mesh& mesh = model.meshes[m];
+				const raytrail::raytracing::Triangle* mine = std::exchange(next, next + mesh.triangleCount);
+				const int corners = 3 * mesh.triangleCount;
+				const auto vertex = [&mesh](int corner) { return mesh.indices ? static_cast<int>(mesh.indices[corner]) : corner; };
+				const auto traced = [mine](int corner) {
+					const std::uint32_t packed[3] = { mine[corner / 3].n0, mine[corner / 3].n1, mine[corner / 3].n2 };
+					return raytrail::raytracing::unpack_normal(packed[corner % 3]);
+				};
+
+				bool alike = mesh.normals != nullptr;
+				for (int c = 0; c < corners && alike; ++c) {
+					const float* n = mesh.normals + 3 * vertex(c);
+					alike = Vector3Distance({ n[0], n[1], n[2] }, traced(c)) < 0.02f; // a degree
+				}
+				if (alike) continue;
+
+				// Another mesh in its place, where triangles don't share vertices: the
+				// normals of two of them can be different at the same one.
+				::Mesh apart{};
+				apart.triangleCount = mesh.triangleCount;
+				apart.vertexCount = corners;
+				const auto copy = [&]<class T>(const T* from, int size) -> T* {
+					if (!from) return nullptr;
+					T* to = static_cast<T*>(MemAlloc(static_cast<unsigned int>(corners * size * sizeof(T))));
+					for (int c = 0; c < corners; ++c) std::copy_n(from + vertex(c) * size, size, to + c * size);
+					return to;
+				};
+				apart.vertices = copy(mesh.vertices, 3);
+				apart.texcoords = copy(mesh.texcoords, 2);
+				apart.texcoords2 = copy(mesh.texcoords2, 2);
+				apart.tangents = copy(mesh.tangents, 4);
+				apart.colors = copy(mesh.colors, 4);
+				apart.normals = static_cast<float*>(MemAlloc(static_cast<unsigned int>(corners * sizeof(Vector3))));
+				for (int c = 0; c < corners; ++c) {
+					const Vector3 n = traced(c);
+					std::copy_n(&n.x, 3, apart.normals + 3 * c);
+				}
+				UploadMesh(&apart, false);
+				UnloadMesh(mesh);
+				mesh = apart;
+			}
+		}
 	}
 
 	// ====================================================================
@@ -198,6 +253,7 @@ namespace raytrail::assets {
 
 			// NEW: Extract the raw triangles from the Model and build the BVH!
 			rec.bvh.build_from_model(mod);
+			take_traced_normals(rec.model, rec.bvh.m_triangles);
 
 			s_models[handle] = std::move(rec);
 			s_model_paths[handle] = uri;

@@ -74,6 +74,8 @@ add_test(NAME bvh_walk COMMAND bvh_walk_test)
 # Headless tests for a model's smooth normals in the path tracer (raytracing_math.hpp):
 # how they are packed, which ones a triangle keeps, and what a ray that meets a coarse
 # ball finds there: the round ball's normal, and where the rays that leave it start.
+# And which models are closed, which is what lets the real-time views draw them from
+# outside alone.
 add_executable(smooth_normals_test smooth_normals.cpp)
 target_link_libraries(smooth_normals_test PRIVATE engine raylib Jolt)
 
@@ -142,9 +144,11 @@ target_link_libraries(shader_check PRIVATE engine raylib Jolt)
 
 # Dev tool: checks that the real-time views light a few small scenes, of spheres and
 # of coarse models, as the path tracer does on the CPU and on the GPU (lighting.fs and
-# raytracer.comp have their own copies of its formulas); run it after changing any
-# side's shading. The views need a GL context, so it opens a hidden window and stays
-# out of CTest too.
+# raytracer.comp have their own copies of its formulas), and that they show the models
+# a rasterizer easily gets wrong, and their shadows, as it does: without normals, open,
+# mirrored, or seen from inside. Run it after changing any side's shading, or how
+# models are loaded or drawn. The views need a GL context, so it opens a hidden window
+# and stays out of CTest too.
 add_executable(raster_check raster_check.cpp)
 target_compile_definitions(raster_check PRIVATE RAYTRAIL_ENGINE_ASSETS="${CMAKE_SOURCE_DIR}/engine/assets"
 	RAYTRAIL_DEMO_SKY="${CMAKE_SOURCE_DIR}/editor/assets/demo/environments/kloofendal_48d_partly_cloudy_puresky_1k.hdr")

@@ -29,6 +29,10 @@ uniform vec3 viewPos;
 // draws it.
 uniform int unlit;
 
+// How far out of its surface a model's fragment looks the sun's depth map up
+// (see dir_light_shadow); 0 in a shape.
+uniform float modelLift;
+
 #define MAX_LIGHTS 8
 struct Light {
     vec3 position;
@@ -175,20 +179,35 @@ vec3 reflected(Shading s, vec3 l) {
 // Returns how lit the fragment is: 1.0 = fully lit, 0.0 = fully shadowed.
 // Fragments outside the shadow volume count as lit (the map follows the
 // camera; the world beyond its extent simply gets no shadows).
+//
+// The map holds the surface itself too, which mustn't shade itself: where it
+// slants from the light, the texels looked at around the fragment's are at other
+// depths than its own. How much nearer to the light they can be:
+//  - In a shape, as much as the plane of the fragment's own triangle rises in that
+//    distance, since none of its other triangles hides one that faces the light.
+//    With more, what is thin or low would shade it only from some way off, or not at all.
+//  - In a model, whose small triangles aren't in one plane, more than that: it's
+//    looked up from a point out of its surface, as far as those texels reach.
 float dir_light_shadow(vec3 N, vec3 L) {
     if (shadowsEnabled == 0) return 1.0;
 
-    vec4 ls = lightVP * vec4(fragPosition, 1.0);
+    vec4 ls = lightVP * vec4(fragPosition + N * modelLift, 1.0);
     vec3 p  = ls.xyz / ls.w;
     p = p * 0.5 + 0.5;                 // NDC -> [0,1] texture/depth space
+    vec3 plane = cross(dFdx(p), dFdy(p)); // the triangle's normal; z > 0: it faces the light
+    if (dot(N, L) <= 0.0) return 0.0;  // facing away: there's no light to take from it
     if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || p.z > 1.0)
         return 1.0;
 
-    // Slope-scaled bias: surfaces nearly parallel to the light need more
-    // tolerance against acne; surfaces facing it need almost none.
-    float bias = max(0.0020 * (1.0 - max(dot(N, L), 0.0)), 0.0004);
-
     vec2  texel = vec2(1.0 / float(shadowMapResolution));
+    float bias  = 0.00002;
+    if (modelLift == 0.0) {
+        // (A sphere's triangle can face away where its smooth normal doesn't yet: it's
+        // a little behind those that do.)
+        if (plane.z > 0.0) bias += 1.5 * texel.x * (abs(plane.x) + abs(plane.y)) / plane.z;
+        else               bias += 0.0020;
+    }
+
     float lit   = 0.0;
     for (int x = -1; x <= 1; x++) {
         for (int y = -1; y <= 1; y++) {
@@ -270,7 +289,8 @@ void main() {
         return;
     }
 
-    vec3    N = normalize(fragNormal);
+    // On the side that's seen: an open model shows its inside too
+    vec3    N = normalize(gl_FrontFacing ? fragNormal : -fragNormal);
     vec3    V = normalize(viewPos - fragPosition);
     Shading s = make_shading(N, V, baseColor, roughness, metallic);
 
