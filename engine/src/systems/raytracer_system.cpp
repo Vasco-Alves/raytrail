@@ -973,9 +973,9 @@ namespace raytrail::systems {
 
 			if (std::max({ trans.x, trans.y, trans.z }) < 0.01f) return { 0.0f, 0.0f, 0.0f };
 
-			remaining -= (hit->hit_distance + 0.001f);
+			remaining -= (hit->hit_distance + hit->lift);
 			if (remaining <= 0.001f) break;
-			o = Vector3Add(hit->hit_point, Vector3Scale(dir, 0.001f));
+			o = Vector3Add(hit->hit_point, Vector3Scale(dir, hit->lift));
 		}
 		return trans;
 	}
@@ -1016,9 +1016,9 @@ namespace raytrail::systems {
 			}
 			if (std::max({ trans.x, trans.y, trans.z }) < 0.01f) return { 0.0f, 0.0f, 0.0f };
 
-			travelled += hit->hit_distance + 0.001f;
+			travelled += hit->hit_distance + hit->lift;
 			if (travelled >= max_t) break;
-			o = Vector3Add(hit->hit_point, Vector3Scale(dir, 0.001f));
+			o = Vector3Add(hit->hit_point, Vector3Scale(dir, hit->lift));
 		}
 		return { 0.0f, 0.0f, 0.0f };
 	}
@@ -1313,7 +1313,7 @@ namespace raytrail::systems {
 			p.transmission = 0.0f;
 			p.roughness = 1.0f;
 		}
-		const Vector3 shadow_origin = Vector3Add(p.hit_point, Vector3Scale(p.own_normal, p.lift));
+		const Vector3 shadow_origin = p.leave(ray);
 		if (record) {
 			PathVertex& v = vertex();
 			v.position = p.hit_point;
@@ -1411,7 +1411,7 @@ namespace raytrail::systems {
 
 			// On the side it goes on by: the surface's own, whatever a model's mixed
 			// normal says.
-			const float side = Vector3DotProduct(bounce_dir, p.own_normal) < 0.0f ? -RAY_LIFT : RAY_LIFT;
+			const float side = Vector3DotProduct(bounce_dir, p.own_normal) < 0.0f ? -p.lift : p.lift;
 			const Vector3 bounce_origin = Vector3Add(p.hit_point, Vector3Scale(p.own_normal, side));
 
 			const Vector3 next_throughput = { throughput.x * weight.x, throughput.y * weight.y, throughput.z * weight.z };

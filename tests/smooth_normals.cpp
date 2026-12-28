@@ -175,8 +175,8 @@ namespace {
 				continue;
 			}
 			f.off = std::max(f.off, apart(hit->normal, round));
-			const Vector3 up = Vector3Add(hit->hit_point, Vector3Scale(hit->own_normal, hit->lift));
-			if (inside ? hit->lift != RAY_LIFT : !(hit->lift > RAY_LIFT * 0.999f)) f.raised = false;
+			const Vector3 up = hit->leave({ Vector3Transform(from, model.to_world), dir });
+			if (inside ? hit->rise != 0.0f : !(hit->rise >= 0.0f)) f.raised = false;
 			// Lights all round: from up there, the ball hides none that normal sees.
 			for (int k = 0; !inside && k < 8; ++k) {
 				const Vector3 light = pick_direction();
@@ -264,7 +264,7 @@ int main() {
 			const Vector3 dir = Vector3Normalize(Vector3Subtract(Vector3Scale(pick_direction(), 0.9f), from));
 			const auto hit = places[0].meet(from, dir);
 			if (!hit) continue;
-			const Vector3 up = Vector3Add(hit->hit_point, Vector3Scale(hit->own_normal, hit->lift - RAY_LIFT));
+			const Vector3 up = Vector3Add(hit->hit_point, Vector3Scale(hit->own_normal, hit->rise));
 			start = std::max(start, std::abs(Vector3Length(up) - 1.0f));
 			inside_it = std::max(inside_it, 1.0f - Vector3Length(hit->hit_point));
 		}
@@ -289,7 +289,7 @@ int main() {
 				const auto hit = p->meet(from, dir);
 				if (!hit || Vector3DotProduct(hit->own_normal, dir) > -0.01f) continue;
 				flat = std::max(flat, apart(hit->normal, hit->own_normal));
-				lifted = std::max(lifted, hit->lift - RAY_LIFT);
+				lifted = std::max(lifted, hit->rise);
 			}
 			// Wound the other way, its triangles look inwards and its normals still
 			// tell what is out: it's lit the same, but a ray from outside meets its back.

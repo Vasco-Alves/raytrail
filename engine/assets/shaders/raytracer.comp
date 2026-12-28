@@ -37,7 +37,7 @@ layout(rgba32f, binding = 1) uniform image2D img_accum;
 // And there is a size not to pass: over some 4,000 instructions in the builds for a sky
 // with a map, or 3,700 in the others, NVIDIA's compiler gives a thread fewer registers
 // and keeps what doesn't fit in memory, whatever was added, even code that never runs:
-// 1.3 times slower. The largest of each, Noise's, have 3,928 and 3,456.
+// 1.3 times slower. The largest of each, Noise's, have 3,944 and 3,472.
 
 // ============================================================================
 // MEMORY STRUCTURES (must match gpu_types.hpp exactly)
@@ -230,8 +230,13 @@ int dbg_primitives = 0;       // shapes and triangles tested (as BvhCost counts)
 const float PI     = 3.14159265359;
 const float INV_PI = 0.31830988618;
 // How far off a surface the rays that leave it start, at least: any closer, and
-// rounding could have them meet it again.
+// rounding could have them meet it again. Nothing else keeps them from it: a ray
+// counts every hit ahead of it, however near, for in the corner of a room the other
+// wall is that near, and leaving it out let the light outside in.
 const float RAY_LIFT = 0.001;
+// How far rounding could put a hit off, as a part of the numbers it's worked out from:
+// some eight times what a float rounds them by. Past a thousand units, the lift grows.
+const float RAY_ROUNDING = 1e-6;
 
 // ============================================================================
 // TYPES
@@ -240,9 +245,9 @@ struct Ray { vec3 origin; vec3 direction; };
 // Where a ray meets a surface, t along it, and which way the surface faces there, on
 // the ray's side. normal is the one light sees: a model's is mixed from those of its
 // vertices (triangle_facing), any other shape's its own. own_normal is the surface's:
-// what is inside and what is out of it; and lift, how far along it the rays that leave
-// start.
-struct HitInfo { float t; vec3 normal; vec3 own_normal; float lift; int mat_index; bool front_face; };
+// what is inside and what is out of it. lift is how far off it the rays that leave
+// start; and rise, how far over it the smooth surface passes that a model stands for.
+struct HitInfo { float t; vec3 normal; vec3 own_normal; float lift; float rise; int mat_index; bool front_face; };
 
 // ============================================================================
 // RNG
@@ -413,13 +418,14 @@ float intersect_aabb(vec3 origin, vec3 inv_dir, vec3 bmin, vec3 bmax, float max_
 // traverse_scene brings the ray there (lo, and ld of length 1) and takes back the
 // distance t and the normal n, which mean something only when the test returns true.
 bool intersect_sphere(vec3 lo, vec3 ld, out float t, out vec3 n) {
-    float b = 2.0 * dot(lo, ld), c = dot(lo, lo) - 1.0;
-    float disc = b*b - 4.0*c;
+    float b = 2.0 * dot(lo, ld);
+    vec3  p = lo - ld * (0.5 * b);      // where the ray passes nearest the centre
+    float disc = 4.0 - 4.0 * dot(p, p); // b*b - 4.0*c, to its last digits from afar too
     float sq = sqrt(max(disc, 0.0));
     t = (-b - sq) * 0.5;
-    if (t < 0.001) t = (-b + sq) * 0.5; // from inside, the far side
+    if (t <= 0.0) t = (-b + sq) * 0.5; // from inside, the far side
     n = lo + ld * t;
-    return disc >= 0.0 && t >= 0.001;
+    return disc >= 0.0 && t > 0.0;
 }
 
 // The square has no back: its normal faces the ray.
@@ -427,7 +433,7 @@ bool intersect_plane(vec3 lo, vec3 ld, out float t, out vec3 n) {
     t = -lo.y / ld.y;
     n = vec3(0.0, ld.y < 0.0 ? 1.0 : -1.0, 0.0);
     vec3 lh = lo + ld * t;
-    return abs(ld.y) >= 1e-8 && t >= 0.001 && abs(lh.x) <= 1.0 && abs(lh.z) <= 1.0;
+    return abs(ld.y) >= 1e-8 && t > 0.0 && abs(lh.x) <= 1.0 && abs(lh.z) <= 1.0;
 }
 
 // The cube is what three slabs share, one along each axis: the ray is in it from
@@ -449,14 +455,14 @@ bool intersect_cube(vec3 lo, vec3 ld, out float t, out vec3 n) {
     // inside (a refracted interior ray needs the back face so Beer–Lambert sees
     // the interior distance): as the sphere's far side, and the CPU's
     // intersect_obb.
-    bool inside = t_enter < 0.001;
+    bool inside = t_enter <= 0.0;
     t = inside ? t_exit : t_enter;
     vec3 face = inside ? leave : enter;
     // The normal of the axis crossed at t: against the ray where it comes in, and
     // with it where it goes out.
     vec3 side = mix(vec3(-1.0), vec3(1.0), greaterThan(ld, vec3(0.0))) * (inside ? 1.0 : -1.0);
     n = face.x == t ? vec3(side.x, 0.0, 0.0) : face.y == t ? vec3(0.0, side.y, 0.0) : vec3(0.0, 0.0, side.z);
-    return !missed && t_enter <= t_exit && t >= 0.001;
+    return !missed && t_enter <= t_exit && t > 0.0;
 }
 
 // The test for a shape of this type.
@@ -471,14 +477,15 @@ bool intersect_shape(int type, vec3 lo, vec3 ld, out float t, out vec3 n) {
 }
 
 // Möller and Trumbore's test: u and v are where in the triangle the ray crosses
-// its plane, a the determinant (0 when the ray runs along the plane).
+// its plane, a the determinant (0 when the ray runs along the plane). It reaches past
+// its sides by what rounding could take from it: no ray gets in between two that share one.
 bool intersect_triangle_mt(vec3 ro, vec3 rd, vec3 v0, vec3 v1, vec3 v2, out float t) {
     vec3 e1 = v1 - v0, e2 = v2 - v0, h = cross(rd, e2);
     float a = dot(e1, h), f = 1.0 / a;
     vec3 s = ro - v0, q = cross(s, e1);
     float u = f * dot(s, h), v = f * dot(rd, q);
     t = f * dot(e2, q);
-    return abs(a) >= 1e-8 && u >= 0.0 && u <= 1.0 && v >= 0.0 && u + v <= 1.0 && t > 0.001;
+    return abs(a) >= 1e-8 && min(min(u, v), 1.0 - u - v) >= -RAY_ROUNDING && t > 0.0;
 }
 
 // ============================================================================
@@ -614,12 +621,19 @@ bool traverse_blas(vec3 ro, vec3 rd, int blas_root, float stop_t, int base, inou
     return best_t < max_t;
 }
 
+// How far off a surface the rays that leave it start (RAY_LIFT), from what the hit was
+// worked out from: where its ray started, how far that went, and the shape's size.
+float ray_lift(vec3 origin, float t, float size) {
+    vec3 o = abs(origin);
+    return max(RAY_LIFT, RAY_ROUNDING * (max(max(o.x, o.y), o.z) + t + size));
+}
+
 // The scene's walk: the kernel's only one (see the top of this file). Finds
 // nothing beyond max_t.
 bool traverse_scene(Ray ray, float max_t, float stop_t, int target, out HitInfo hit) {
     vec3 ro = ray.origin;
     vec3 inv_dir = safe_inv_dir(ray.direction);
-    hit = HitInfo(max_t, vec3(0.0), vec3(0.0), RAY_LIFT, -1, false);
+    hit = HitInfo(max_t, vec3(0.0), vec3(0.0), RAY_LIFT, 0.0, -1, false);
     int tri = -1; // which of a model's triangles, if it was one
     int top = 0;
     walk_stack[top++] = 0;
@@ -671,7 +685,7 @@ bool traverse_scene(Ray ray, float max_t, float stop_t, int target, out HitInfo 
                 }
                 t /= scale;
 
-                if (prim_hit && t > 0.001 && t < hit.t) {
+                if (prim_hit && t < hit.t) {
                     hit.t = t;
                     hit.mat_index = primitives[pi].material_index;
                     tri = model_tri;
@@ -699,13 +713,15 @@ bool traverse_scene(Ray ray, float max_t, float stop_t, int target, out HitInfo 
             hit.front_face = dot(own, ld) < 0.0;
             if (!hit.front_face) own = -own;
         }
-        // To the world: a normal, and a height over the triangle.
+        // To the world: a normal, and lengths along it (of a height over the triangle,
+        // and of the shape itself).
         own = rl_transform_dir(primitives[s].normal_matrix, own);
         float scale = inversesqrt(dot(own, own));
         hit.own_normal = own * scale;
         hit.normal = tri < 0 ? hit.own_normal
             : in_sight(normalize(rl_transform_dir(primitives[s].normal_matrix, mixed)), ray.direction);
-        hit.lift += height * scale;
+        hit.lift = ray_lift(ray.origin, hit.t, scale);
+        hit.rise = height * scale;
     }
     return found;
 }
@@ -1200,7 +1216,7 @@ void scatter_glass(inout Ray ray, HitInfo hit, GPUMaterial glass, inout uint see
     if (glass.roughness > 0.0)
         new_dir = normalize(new_dir + random_unit_vector(seed)*glass.roughness);
     // On the side it goes on by: the surface's own, whatever a model's mixed normal says.
-    float side = dot(new_dir, hit.own_normal) < 0.0 ? -RAY_LIFT : RAY_LIFT;
+    float side = dot(new_dir, hit.own_normal) < 0.0 ? -hit.lift : hit.lift;
     ray.origin    = ray.origin + ray.direction * hit.t + hit.own_normal * side;
     ray.direction = normalize(new_dir);
 }
@@ -1355,7 +1371,7 @@ void main() {
                 through *= 1.0 - schlick(abs(dot(ray.direction, hit.normal)), glass.ior);
                 // A back-face hit: the segment just crossed was inside the glass.
                 if (!hit.front_face) through *= absorption(glass, hit.t);
-                float past = hit.t + 0.001;
+                float past = hit.t + hit.lift;
                 ray.origin += ray.direction * past;
                 max_t -= past;
                 stop_t -= past;
@@ -1391,9 +1407,13 @@ void main() {
                 bounced = true;
             } else {
                 // Opaque: its lights first, from number 0.
+                // They leave from a step back on the way here, which is free: straight
+                // out from the surface, that step could cross the other wall of a sharp
+                // corner. At a grazing angle it takes a long one to be hit.lift off.
                 normal = hit.normal;
                 view = -ray.direction; // rays are unit length
-                shadow_origin = ray.origin + ray.direction * hit.t + hit.own_normal * hit.lift;
+                float back = min(hit.lift / max(dot(view, hit.own_normal), 1e-6), 0.5 * hit.t);
+                shadow_origin = ray.origin + ray.direction * (hit.t - back) + hit.own_normal * hit.rise;
                 material = hit.mat_index;
                 direct = vec3(0.0);
                 light = 0;

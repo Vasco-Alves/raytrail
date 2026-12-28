@@ -29,6 +29,10 @@
 // Then a cube and a ball with the eye in them: a lamp there too; the sun outside, which
 // doesn't get in; and glass, which hides nothing.
 //
+// Then the tracers alone, for where the rays that leave a surface start (ray_starts.cpp,
+// for the GPU's): closed rooms under a bright sky are black inside, and a scene is as
+// bright a thousand times bigger.
+//
 // Last, what the view shows of how it draws (render::Shown): a cube's face, from outside
 // and from inside, and a plane's back, in the colours of their two triangles, and as far
 // as they are. And that the GPU's time comes back.
@@ -189,6 +193,13 @@ namespace {
 			<< R"(,"type":"VEC3","min":[-1,-1,-1],"max":[1,1,1]},{"bufferView":1,"componentType":5123,"count":)" << indices.size()
 			<< R"(,"type":"SCALAR"}]})";
 		file.close();
+		return raytrail::assets::load_model(path.c_str());
+	}
+
+	// An attic: a closed room under a gable roof, its eaves 35 degrees sharp.
+	raytrail::assets::ModelId obj_attic(const std::string& path) {
+		std::ofstream(path) << "v -1 0 -1\nv 1 0 -1\nv 1 0 1\nv -1 0 1\nv 0 0.7 -1\nv 0 0.7 1\n"
+			"f 1 2 3\nf 1 3 4\nf 1 4 6\nf 1 6 5\nf 2 5 6\nf 2 6 3\nf 1 5 2\nf 4 3 6\n";
 		return raytrail::assets::load_model(path.c_str());
 	}
 
@@ -394,6 +405,30 @@ namespace {
 		return all;
 	}
 
+	// The scene that was built, traced: its mean level, and that of its brightest pixel.
+	struct Brightness {
+		float mean = 0.0f;
+		int most = 0;
+	};
+	Brightness brightness(RaytracerSystem& tracer, const Scene& scene, const View& view) {
+		CameraComponent camera;
+		camera.target = view.target;
+		camera.fov = view.fov;
+		TransformComponent eye;
+		eye.position = view.eye;
+		const Image image = trace(tracer, scene, view, camera, eye);
+		Brightness b;
+		for (int y = 0; y < view.height; ++y) {
+			for (int x = 0; x < view.width; ++x) {
+				const ::Color c = GetImageColor(image, x, y);
+				b.mean += static_cast<float>(c.r + c.g + c.b) / static_cast<float>(3 * view.width * view.height);
+				b.most = std::max({ b.most, static_cast<int>(c.r), static_cast<int>(c.g), static_cast<int>(c.b) });
+			}
+		}
+		UnloadImage(image);
+		return b;
+	}
+
 	// A shape's square face, 2 units each side, that the eye has in front, along z.
 	struct Face {
 		const char* name;
@@ -554,7 +589,8 @@ int main() {
 		const raytrail::assets::ModelId plain = obj_ball((folder / "plain.obj").string(), false);
 		const raytrail::assets::ModelId shared = gltf_ball((folder / "shared.gltf").string());
 		const raytrail::assets::ModelId bowl = obj_ball((folder / "bowl.obj").string(), true, kDown / 2);
-		const raytrail::assets::ModelId models[] = { ball, plain, shared, bowl };
+		const raytrail::assets::ModelId attic = obj_attic((folder / "attic.obj").string());
+		const raytrail::assets::ModelId models[] = { ball, plain, shared, bowl, attic };
 		for (const raytrail::assets::ModelId model : models) {
 			if (model.handle) continue;
 			std::printf("FAILED: a model of %s didn't load\n", folder.string().c_str());
@@ -665,6 +701,53 @@ int main() {
 			{ { "the board, past the pane", { 0.0f, 2.0f, -6.0f } }, { "the board, by its side", { 1.4f, 2.0f, -6.0f } },
 				{ "what glows", { 1.5f, 1.2f, -3.5f } }, { "the floor", { -2.0f, 0.0f, -4.5f } } } };
 		ok = agrees(tracers, glass, "shapes", ahead) && ok;
+
+		// Closed rooms with nothing in them that glows, under a bright sky.
+		const Scene bright = { .name = "a closed room", .sky = gradient, .exposure = 2.0f };
+		for (const auto& [name, model, turn, size] : { std::tuple{ "a cube", false, Vector3{}, 1.0f }, std::tuple{ "a cube, turned, a tenth the size", false, Vector3{ 25, 40, 10 }, 0.1f },
+				std::tuple{ "a cube, ten times bigger", false, Vector3{}, 10.0f }, std::tuple{ "an attic", true, Vector3{}, 1.0f } }) {
+			build(bright, {});
+			if (model) add("Room", {}, turn, { size, size, size }).add_component(Model3DComponent{ attic, raytrail::Color::white });
+			else add_shape("Room", Shape3DComponent::Cube, raytrail::Color::white, {}, turn, { size, size, size });
+			raytrail::systems::transform_update(raytrail::get_registry());
+			const View inside = { 160, 120, Vector3Scale({ 0.1f, 0.25f, 0.3f }, size), Vector3Scale({ -0.3f, 0.05f, -0.6f }, size), 100.0f, {} };
+			for (RaytracerSystem* tracer : tracers) {
+				const Brightness b = brightness(*tracer, bright, inside);
+				std::printf("%-6s closed, %s: %s its brightest pixel at %d (0 expected)\n", b.most == 0 ? "ok" : "FAILED", name,
+					tracer->current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU", b.most);
+				ok = b.most == 0 && ok;
+			}
+		}
+		// A ball, a glass one and a box on a slab, as they are and a thousand times bigger. And a
+		// coin alone, to whose own space the eye is thirty times as far as in the world.
+		for (const bool coin : { false, true }) {
+			for (RaytracerSystem* tracer : tracers) {
+				float means[2] = {};
+				for (const int i : { 0, 1 }) {
+					const float size = i == 0 ? 1.0f : 1000.0f;
+					const auto put = [&](const char* name, Shape3DComponent::Type type, Vector3 at, Vector3 turn, Vector3 scale, float glass = 0.0f) {
+						add_shape(name, type, raytrail::Color::white, Vector3Scale(at, size), turn, Vector3Scale(scale, size), glass);
+					};
+					build(bright, {});
+					if (coin) {
+						put("Coin", Shape3DComponent::Sphere, { 0.0f, -0.5f, 0.0f }, { 25.0f, 40.0f, 10.0f }, { 1.4f, 0.03f, 1.4f });
+					} else {
+						put("Slab", Shape3DComponent::Cube, { 0.0f, -1.5f, 0.0f }, {}, { 3.0f, 0.5f, 3.0f });
+						put("Ball", Shape3DComponent::Sphere, { -1.0f, -0.3f, 0.0f }, {}, { 0.7f, 0.7f, 0.7f });
+						put("Egg", Shape3DComponent::Sphere, { 0.2f, -0.5f, -1.2f }, { 20.0f, 30.0f, 10.0f }, { 0.7f, 0.4f, 0.5f });
+						put("Glass", Shape3DComponent::Sphere, { 0.3f, -0.6f, 0.9f }, {}, { 0.4f, 0.4f, 0.4f }, 1.0f);
+						put("Box", Shape3DComponent::Cube, { 1.3f, -0.5f, 0.0f }, { 0.0f, 30.0f, 0.0f }, { 0.5f, 0.5f, 0.5f });
+					}
+					raytrail::systems::transform_update(raytrail::get_registry());
+					means[i] = brightness(*tracer, { .name = "a scene", .sky = gradient }, { 160, 120, Vector3Scale({ 2.4f, 1.9f, 3.1f }, size),
+						Vector3Scale({ 0.0f, -0.5f, 0.0f }, size), 45.0f, {} }).mean;
+				}
+				const bool same = std::abs(means[1] - means[0]) < (coin ? 0.03f : 0.3f);
+				std::printf("%-6s %s, and a thousand times bigger: %s %.2f and %.2f, their mean levels\n", same ? "ok" : "FAILED", coin ? "a coin" : "a scene",
+					tracer->current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU", means[0], means[1]);
+				ok = same && ok;
+			}
+		}
 
 		const Face faces[] = { { "a cube's face", Shape3DComponent::Cube, {}, 1.0f, 5.0f },
 			{ "a cube's face, from inside", Shape3DComponent::Cube, {}, -1.0f, 0.9f },

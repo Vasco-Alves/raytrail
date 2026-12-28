@@ -26,8 +26,26 @@ namespace raytrail::raytracing {
 	};
 
 	// How far off a surface the rays that leave it start, at least: any closer, and
-	// rounding could have them meet it again.
+	// rounding could have them meet it again. Nothing else keeps them from it: a ray
+	// counts every hit ahead of it, however near, for in the corner of a room the other
+	// wall is that near, and leaving it out let the light outside in.
 	inline constexpr float RAY_LIFT = 0.001f;
+	// How far rounding could put a hit off, as a part of the numbers it's worked out from:
+	// some eight times what a float rounds them by. Past a thousand units, the lift grows.
+	inline constexpr float RAY_ROUNDING = 1e-6f;
+
+	// The lift from a hit: where its ray started, how far that went, and the shape's
+	// size, along the normal there.
+	inline float ray_lift(const Vector3& origin, float distance, float size) {
+		const float reach = std::max({ std::abs(origin.x), std::abs(origin.y), std::abs(origin.z) }) + distance + size;
+		return std::max(RAY_LIFT, RAY_ROUNDING * reach);
+	}
+
+	// A direction through a matrix: its axes alone. (As the difference between two points
+	// taken through it, a direction far from the origin loses its last digits.)
+	inline Vector3 transform_direction(const Vector3& d, const Matrix& m) {
+		return { d.x * m.m0 + d.y * m.m4 + d.z * m.m8, d.x * m.m1 + d.y * m.m5 + d.z * m.m9, d.x * m.m2 + d.y * m.m6 + d.z * m.m10 };
+	}
 
 	// The result of an intersection
 	struct HitPayload {
@@ -37,7 +55,8 @@ namespace raytrail::raytracing {
 		// from those of its vertices (triangle_facing), any other shape's its own.
 		Vector3 normal;
 		Vector3 own_normal; // the surface's: what is inside and what is out of it
-		float   lift;       // how far along own_normal the rays that leave it start
+		float   lift;       // how far off the surface the rays that leave it start (ray_lift)
+		float   rise;       // how far over it the smooth surface passes that a model stands for
 		Vector3 base_color;
 		float   roughness;
 		float   metallic;
@@ -47,6 +66,15 @@ namespace raytrail::raytracing {
 		float   tint_strength; // Beer–Lambert density multiplier (0 = always clear)
 		bool    front_face; // Are we entering the glass, or exiting it?
 		uint32_t entity = 0; // the entity that was hit (editor picking); 0 = none
+
+		// Where the rays that leave the surface on the side `ray` came by start: a step
+		// back on its way, which is free. Straight out from the surface, that step could
+		// cross the other wall of a sharp corner. At a grazing angle it takes a long one
+		// to be `lift` off.
+		Vector3 leave(const Ray& ray) const {
+			const float back = std::min(lift / std::max(-Vector3DotProduct(ray.direction, own_normal), 1e-6f), 0.5f * hit_distance);
+			return Vector3Add(Vector3Add(ray.origin, Vector3Scale(ray.direction, hit_distance - back)), Vector3Scale(own_normal, rise));
+		}
 	};
 
 	// A unit vector in 32 bits, less than a hundredth of a degree off: folded onto an
@@ -141,11 +169,10 @@ namespace raytrail::raytracing {
 	// --- Intersections ---
 	bool  intersect_sphere(const Vector3& ray_origin, const Vector3& ray_dir, const Vector3& center, float radius, float& out_t);
 	bool  intersect_plane(const Vector3& ray_origin, const Vector3& ray_dir, const Vector3& center, const Vector3& normal, float& out_t);
-	bool  intersect_obb(const Vector3& ray_origin, const Vector3& ray_dir, const Matrix& model_matrix, float& out_t, Vector3& out_normal);
-	// Same, with the inverse of model_matrix already at hand (the CPU tracer
-	// computes it once per BVH build instead of once per ray test).
-	bool  intersect_obb(const Vector3& ray_origin, const Vector3& ray_dir, const Matrix& model_matrix, const Matrix& inv_model,
-		float& out_t, Vector3& out_normal);
+	// The cube from -1 to 1, by the inverse of its model matrix: the normal points out of
+	// it, and out_size is its half size that way.
+	bool  intersect_obb(const Vector3& ray_origin, const Vector3& ray_dir, const Matrix& inv_model, float& out_t, Vector3& out_normal,
+		float& out_size);
 	float intersect_aabb(const Vector3& ray_origin, const Vector3& ray_dir, const AABB& box); // legacy, kept for compat
 	bool intersect_triangle(const Vector3& ray_origin, const Vector3& ray_dir, const Vector3& v0, const Vector3& v1, const Vector3& v2, float& out_t, float& out_u, float& out_v);
 	Vector3 refract(const Vector3& uv, const Vector3& n, float etai_over_etat);

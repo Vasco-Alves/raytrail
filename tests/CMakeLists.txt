@@ -54,6 +54,14 @@ target_link_libraries(plane_lights_test PRIVATE engine raylib Jolt)
 
 add_test(NAME plane_lights COMMAND plane_lights_test)
 
+# Headless tests for where the rays that leave a surface start: closed rooms are black
+# inside under a bright sky, no shape hides the light from itself, and a scene looks the
+# same at any size (CPU tracer, no window or GPU; raster_check asks the GPU's the same).
+add_executable(ray_starts_test ray_starts.cpp)
+target_link_libraries(ray_starts_test PRIVATE engine raylib Jolt)
+
+add_test(NAME ray_starts COMMAND ray_starts_test)
+
 # Headless tests for the debug views: the heat scale, the BVH's counted query
 # and probe_pixel's normals, colours, costs and bounces (CPU tracer, no window).
 add_executable(debug_views_test debug_views.cpp)
