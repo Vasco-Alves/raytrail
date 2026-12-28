@@ -89,7 +89,7 @@ namespace {
 			return Vector3{ std::sin(theta) * std::cos(phi), std::cos(theta), std::sin(theta) * std::sin(phi) };
 		};
 		const auto triangle = [&](const Vector3& a, const Vector3& b, const Vector3& c) {
-			for (const Vector3& p : wound_inwards ? std::initializer_list<Vector3>{ a, c, b } : std::initializer_list<Vector3>{ a, b, c }) {
+			for (const Vector3& p : { a, wound_inwards ? c : b, wound_inwards ? b : c }) {
 				s.add(p);
 				if (normals == Normals::True) s.add_normal(p);
 				if (normals == Normals::AllUp) s.add_normal({ 0.0f, 1.0f, 0.0f });
