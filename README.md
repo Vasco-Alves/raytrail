@@ -4,7 +4,7 @@
 
 **A lab for learning how a path tracer makes an image, built on [raylib](https://www.raylib.com/). Build a scene, watch it trace on the CPU or the GPU, and open any pixel to see how it formed. The same scene also plays as a game.**
 
-> Version 2.0.0 · C++23 · MIT · Windows (primary), Linux (built and tested on every push; the editor itself, only lightly), macOS (experimental: CPU path tracing only — Apple's OpenGL has no compute shaders)
+> Version 2.1.0 · C++23 · MIT · Windows (primary), Linux (built and tested on every push; the editor itself, only lightly), macOS (experimental: CPU path tracing only — Apple's OpenGL has no compute shaders)
 
 ![The editor in Render mode: a pixel's paths over the image in the Path Inspector, and in 3D in the Trail View](docs/images/editor_hero.png)
 

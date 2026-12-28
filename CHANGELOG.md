@@ -2,7 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-28
+
+The course goes on to **graphics programming**: ten lessons where the reader writes the code, a small ray tracer first and then the way games draw, with triangles. *Compare* puts the two side by side, on any scene. On an NVIDIA GPU the path tracer is many times faster (19, on the laptop it was measured on). Models look smooth in it and planes are as big as they look while editing, the real-time views show models and shapes as it does, from inside and from behind too, and the editor rests when nobody is using it.
+
+**Coming from 2.0.0:** scenes, projects and scripts open as they are. In a render, models look smoother than they did, and a floor ends where it ends in the Scene View, when it used to go on to the horizon: a scale of 1000 in X and Z brings that back. In the real-time views, a plane now shows from behind, where one could see through it before.
 
 ### Added
 - **Graphics programming**, the course's seventh part: ten lessons where the reader writes the code, in Lua, and ends with two small programs that draw the same scene, one with rays and the other with triangles. The first three go from a function that gives each place a colour to a small ray tracer. *An image is a function* draws a gradient, a disc and an edge without steps, and ends with the same lines in GLSL, as a graphics card runs them. *A ray and a sphere, in code* takes the quadratic of *Where a ray meets a circle* to the nearest hit in front of the camera, the normal and the light. *A small ray tracer* goes from one sphere to a scene, with a ground, shadows and a mirror, in seventy lines to change at will.

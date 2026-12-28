@@ -4,7 +4,7 @@ set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 
 project(
     "raytrail"
-    VERSION 2.0.0
+    VERSION 2.1.0
     DESCRIPTION "A lab for learning how a path tracer makes an image, built on raylib"
     LANGUAGES CXX
 )
