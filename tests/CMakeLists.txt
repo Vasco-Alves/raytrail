@@ -45,6 +45,15 @@ target_link_libraries(path_record_test PRIVATE engine raylib Jolt)
 
 add_test(NAME path_record COMMAND path_record_test)
 
+# Headless tests for planes that glow, which light sampling aims at: a panel's light at
+# a point against its exact formula, and in any pose (turned, mirrored, skewed by its
+# parent, from behind) against a fine grid over it; its shadow rays end on it; and next
+# to it nothing breaks (CPU tracer, no window or GPU).
+add_executable(plane_lights_test plane_lights.cpp)
+target_link_libraries(plane_lights_test PRIVATE engine raylib Jolt)
+
+add_test(NAME plane_lights COMMAND plane_lights_test)
+
 # Headless tests for the debug views: the heat scale, the BVH's counted query
 # and probe_pixel's normals, colours, costs and bounces (CPU tracer, no window).
 add_executable(debug_views_test debug_views.cpp)

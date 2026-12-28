@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- **A glowing plane lights a scene as a glowing cube, ball or model does.** The path tracer sends shadow rays toward everything that glows, but had left planes out, all of them floors for it: a panel's light came only from the bounces that happened to hit it. Now that a plane is as big as its scale, it's sampled too, on the CPU and on the GPU, by rays that never miss it. A panel over a floor goes from 18 levels of noise (of 255, at 64 samples) to 0.4, where a thin box in its place has 2.6. As any light with a shadow ray, it takes longer per sample: on an RTX 4070 Laptop, from 1.4 times, a panel in the open, to twice, in a closed room. **It also gives light where it gave none**: with multiple importance sampling, Soft Shadows or Global Illumination off, which leave what glows to the shadow rays. The Path Inspector and the Trail View show those rays, each ending on the panel. A glowing floor that fills nearly all that a surface sees is still left to the bounces, which find it anyway: the same noise as before, and 3% longer per sample. Two things in a scene with a glowing plane now come out as with a glowing cube, and not as before: the shadow of glass is brighter, up to twice, since both the shadow ray and the bounces bring the light that crosses it; and with Reflections off, surfaces keep the panel's highlight. Scenes without glowing planes come out the same, byte for byte, and take as long.
+
 ## [2.1.0] - 2026-12-28
 
 The course goes on to **graphics programming**: ten lessons where the reader writes the code, a small ray tracer first and then the way games draw, with triangles. *Compare* puts the two side by side, on any scene. On an NVIDIA GPU the path tracer is many times faster (19, on the laptop it was measured on). Models look smooth in it and planes are as big as they look while editing, the real-time views show models and shapes as it does, from inside and from behind too, and the editor rests when nobody is using it.

@@ -25,7 +25,8 @@ namespace raytrail::raytracing {
 		Vector3 direction{};      // unit, toward the sampled point of the light
 		float   length = 0.0f;    // to that point (directional lights: none, FLT_MAX)
 		float   range = 0.0f;     // how far its BVH query looked: as far as `length`, or for an emitter to the far
-		                          // side of the sphere around it (the BVH walk runs the query again)
+		                          // side of the sphere around it, or a little past a plane (the BVH walk runs
+		                          // the query again)
 		Vector3 visibility{};     // what got through: 0 when blocked, tinted by glass
 		Vector3 radiance{};       // what it adds here: light x BRDF x cosine x visibility, times `mis`
 		float   mis = 1.0f;       // the share of that light it counts, with multiple importance sampling

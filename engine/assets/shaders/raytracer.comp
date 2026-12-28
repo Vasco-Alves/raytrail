@@ -33,6 +33,11 @@ layout(rgba32f, binding = 1) uniform image2D img_accum;
 //
 //   No array indexed at run time but walk_stack, whose comment tells why. A second
 //   stack: 1.8 times slower.
+//
+// And there is a size not to pass: over some 4,000 instructions in the builds for a sky
+// with a map, or 3,700 in the others, NVIDIA's compiler gives a thread fewer registers
+// and keeps what doesn't fit in memory, whatever was added, even code that never runs:
+// 1.3 times slower. The largest of each, Noise's, have 3,928 and 3,456.
 
 // ============================================================================
 // MEMORY STRUCTURES (must match gpu_types.hpp exactly)
@@ -69,6 +74,12 @@ struct GPUEmitter {
     vec3 position; float radius;   // bounding-sphere center + radius
     vec3 emission; float material; // linear radiance (base_color * emission_power); its primitive's
                                    // material index: the surface a shadow ray must reach
+    // A plane's own axes, along its longer side, across it and up from it, with half that
+    // side's length (0: not a plane), half its width, and how far along its rows shift for
+    // each unit across (0 but for a plane its parent skews).
+    vec3 along;    float half_length;
+    vec3 across;   float half_width;
+    vec3 up;       float slant;
 };
 
 // ============================================================================
@@ -922,6 +933,78 @@ bool brdf_sample(vec3 n, vec3 v, GPUMaterial mat, bool reflections, bool cosine,
 }
 
 // ============================================================================
+// GLOWING PLANES
+// ============================================================================
+// Light sampling aims at an emitter inside the cone that its bounding sphere fills. A
+// plane fills little of its own, though, and from up close that cone is half of all
+// directions, so a plane is sampled by itself: no shadow ray misses it.
+// Think of it as rows, parallel to its longer side. Seen from a point, a row is an arc
+// of a great circle, and the rows open around that point like the pages of a book. One
+// is drawn by the angle of its page and then, along it, a direction by the sine of its
+// latitude, whose equal steps cover equal solid angles. (Close to Ureña et al. 2013,
+// who draw the row by the solid angle as well, but need a rectangle.) So one over the
+// density is never over 8, and next to the plane, where that of a point drawn evenly
+// over its area has no limit, no sample shines much brighter than the rest.
+
+// The tangent of half the angle of a page, from the perpendicular to the plane, `h` long,
+// to the row `y` across from its foot. The page is drawn by it: evenly, near enough
+// (within a factor of 2), and without trigonometry.
+float half_tangent(float y, float h) {
+    return y / (h + sqrt(h * h + y * y));
+}
+
+// The row `v` across from the point the plane is seen from, whose centre is at `to` in the
+// plane's axes: the sines of the latitudes where it starts and ends and, in z, one over
+// the density of the directions toward it. spread: from the plane's near side to its far
+// one, in half tangents.
+vec3 plane_row(GPUEmitter em, vec3 to, float v, float spread) {
+    float d2 = to.z * to.z + v * v;
+    vec2  ends = vec2(-em.half_length, em.half_length) + (to.x + em.slant * (v - to.y));
+    ends *= inversesqrt(ends * ends + d2);
+    return vec3(ends, spread * (1.0 + abs(to.z) * inversesqrt(d2)) * (ends.y - ends.x));
+}
+
+// With multiple importance sampling, a plane that fills nearly all a point sees on its
+// side, as a glowing floor does under what stands on it, is left to the bounces: they find
+// it anyway, and one more shadow ray takes a third more time for a fifth less noise at
+// best, or for none under a sky (measured). It does from this spread on, 2 being all.
+const float FILLS_VIEW = 1.95;
+
+// A direction toward a glowing plane whose centre is at `lvec`: comes in as the centre's,
+// which hard shadows keep, with its distance, and goes out as the drawn one's, with one
+// over its density in omega. False when the plane isn't sampled: from its own plane it's
+// a line, and see FILLS_VIEW.
+bool sample_plane(GPUEmitter em, vec3 lvec, bool mis, inout uint seed, inout vec3 dir, inout float dist, out float omega) {
+    vec3  to = vec3(dot(lvec, em.along), dot(lvec, em.across), dot(lvec, em.up));
+    float h = abs(to.z), v = to.y;
+    float t0 = half_tangent(v - em.half_width, h), t1 = half_tangent(v + em.half_width, h);
+    bool  ok = h >= 1e-4 && !(mis && t1 - t0 > FILLS_VIEW);
+    bool  drawn = ok && soft_shadows == 1;
+    if (drawn) {
+        float t = mix(t0, t1, random_float(seed));
+        v = clamp(2.0 * t * h / max(1.0 - t * t, 1e-12), v - em.half_width, v + em.half_width);
+    }
+    vec3 row = plane_row(em, to, v, t1 - t0);
+    omega = row.z;
+    if (drawn) {
+        float s = mix(row.x, row.y, random_float(seed));
+        float k = sqrt(max(1.0 - s * s, 1e-12)) * inversesqrt(h * h + v * v);
+        dir = em.along * s + (em.across * v + em.up * to.z) * k;
+        dist = 1.0 / k;
+    }
+    return ok && omega > 0.0;
+}
+
+// The density sample_plane draws `dir`, a ray that hits the plane, with.
+float plane_pdf(GPUEmitter em, vec3 lvec, vec3 dir) {
+    vec3  to = vec3(dot(lvec, em.along), dot(lvec, em.across), dot(lvec, em.up));
+    float h = abs(to.z), y0 = to.y - em.half_width, y1 = to.y + em.half_width;
+    float spread = half_tangent(y1, h) - half_tangent(y0, h);
+    float v = clamp(h * dot(dir, em.across) / abs(dot(dir, em.up)), y0, y1);
+    return h >= 1e-4 && spread <= FILLS_VIEW ? 1.0 / plane_row(em, to, v, spread).z : 0.0;
+}
+
+// ============================================================================
 // DIRECT LIGHTING (Next Event Estimation with soft shadows; mirrors the CPU pass)
 // ============================================================================
 // The light that an opaque surface reflects toward the viewer straight from the
@@ -963,6 +1046,9 @@ bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout 
     // 0 for a light no ray can hit.
     float scale = 0.0, p_light = 0.0;
     bool ok = true;
+    // Multiple importance sampling needs both ways to sample at random: soft
+    // shadows, and GI's bounce drawn from the BRDF.
+    bool mis = (techniques & TECH_MIS) != 0 && soft_shadows == 1 && enable_indirect == 1;
     int directional = i - num_point_lights, emitter = directional - num_dir_lights;
     if (directional < 0) {
         // A point light: a point of its disk (soft shadows) or its centre
@@ -989,12 +1075,6 @@ bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout 
         // The intensity is the irradiance at unit distance times pi: a white
         // Lambert surface facing the light at that distance shows it as is.
         scale = max(0.0, dot(normal, ldir)) * l.intensity * (1.0 / max(max_t * max_t, 1e-4)) * PI;
-    } else if (emitter < 0) {
-        // A directional light: a direction within its angular radius, or its own.
-        GPUDirLight l = dir_lights[directional];
-        ldir = (soft_shadows == 1) ? sample_cone(l.direction, l.cos_angular, seed) : l.direction;
-        light = l.color;
-        scale = max(0.0, dot(normal, ldir)) * l.intensity * PI;
     }
 #ifdef ENV_MAP
     else if (emitter == num_emitters) {
@@ -1007,35 +1087,54 @@ bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout 
     }
 #endif
     else {
-        // An emitter: a direction inside the cone its bounding sphere fills (its
-        // density: one over the cone's solid angle; with hard shadows, the
-        // centre's), for the emitter's radiance if the ray reaches the emitter
-        // itself. 1 - cos_max as sin2 / (1 + cos_max): the same, but a small
-        // distant emitter keeps its solid angle instead of rounding to none.
-        GPUEmitter em = emitters[emitter];
-        vec3  lvec = em.position - from;
-        float dist = length(lvec);
-        ok = dist >= 1e-4;
-        vec3  ldir_c = lvec / dist;
-        float sin2    = min((em.radius * em.radius) / (dist * dist), 0.9999);
-        float cos_max = sqrt(1.0 - sin2);
-        float omega   = 2.0 * PI * sin2 / (1.0 + cos_max);
-        ldir = (ok && soft_shadows == 1) ? sample_cone(ldir_c, cos_max, seed) : ldir_c;
-        p_light = 1.0 / omega;
-        light = em.emission;
-        // Radiance times the cone's solid angle: the cone sample's 1 / pdf.
-        scale = max(0.0, dot(normal, ldir)) * omega;
-        // It lies inside its bounding sphere: reached before the sphere's far side,
-        // if at all, and hidden for sure by what is nearer than the sphere.
-        max_t = dist + em.radius;
-        stop_t = dist - em.radius;
-        target = int(em.material);
+        // A directional light or an emitter. Soft shadows draw a direction inside a
+        // cone around ldir, for either (in one place: the compiler would write it out
+        // once for each), but for a plane.
+        bool  cone = soft_shadows == 1;
+        float cos_max = 1.0, unit = 1.0;
+        if (emitter < 0) {
+            // A directional light: within its angular radius.
+            GPUDirLight l = dir_lights[directional];
+            ldir = l.direction;
+            cos_max = l.cos_angular;
+            light = l.color;
+            scale = l.intensity;
+            unit = PI; // as a point light's
+        } else {
+            // An emitter, for its radiance if the ray reaches the emitter itself, times
+            // one over the density of the direction (with hard shadows, its centre's).
+            GPUEmitter em = emitters[emitter];
+            vec3  lvec = em.position - from;
+            float dist = length(lvec), slack = em.radius;
+            ldir = lvec / dist;
+            if (em.half_length > 0.0) {
+                ok = sample_plane(em, lvec, mis, seed, ldir, dist, scale);
+                slack = 0.01 * dist;
+                cone = false;
+            } else {
+                // The cone its bounding sphere fills, and its solid angle: 1 - cos_max as
+                // sin2 / (1 + cos_max), the same, but a small distant emitter keeps its
+                // solid angle instead of rounding to none.
+                ok = dist >= 1e-4;
+                cone = ok && cone;
+                float sin2 = min((em.radius * em.radius) / (dist * dist), 0.9999);
+                cos_max = sqrt(1.0 - sin2);
+                scale = 2.0 * PI * sin2 / (1.0 + cos_max);
+            }
+            p_light = 1.0 / scale;
+            light = em.emission;
+            // It lies inside its bounding sphere: reached before the sphere's far side,
+            // if at all, and hidden for sure by what is nearer than the sphere. A plane is
+            // where it was aimed at, but for the rounding.
+            max_t = dist + slack;
+            stop_t = dist - slack;
+            target = int(em.material);
+        }
+        if (cone) ldir = sample_cone(ldir, cos_max, seed);
+        scale = max(0.0, dot(normal, ldir)) * scale * unit;
     }
     ok = ok && dot(normal, ldir) > 0.0;
     if (ok) {
-        // Multiple importance sampling needs both ways to sample at random: soft
-        // shadows, and GI's bounce drawn from the BRDF.
-        bool mis = (techniques & TECH_MIS) != 0 && soft_shadows == 1 && enable_indirect == 1;
         vec3 f = brdf_eval(normal, view, load_material(material), ldir, p_light, mis);
         ok = f.r + f.g + f.b > 0.0;
         light = f * light * scale;
@@ -1050,19 +1149,23 @@ bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout 
 // bounce drawn from the BRDF, the light sampling at the previous surface aimed a
 // shadow ray at this emitter too: it took all of its light or, with multiple
 // importance sampling, a share, and this ray counts the rest (the power
-// heuristic's share for its density, bounce_pdf, against the shadow ray's: one
-// over the solid angle of the emitter's cone, if the ray is inside it, seen from
-// the ray's origin).
+// heuristic's share for its density, bounce_pdf, against the shadow ray's: seen
+// from the ray's origin, one over the solid angle of the emitter's cone, if the
+// ray is inside it, or a plane's own, plane_pdf).
 float emitter_share(Ray ray, GPUMaterial mat, float bounce_pdf) {
     float share = bounce_pdf < 0.0 ? 0.0 : 1.0;
     if (bounce_pdf > 0.0 && mat.emitter > 0.0) {
         GPUEmitter em = emitters[int(mat.emitter) - 1];
         vec3  lvec = em.position - ray.origin;
-        float dist = length(lvec);
-        float sin2 = min((em.radius * em.radius) / max(dist * dist, 1e-8), 0.9999);
-        float cos_max = sqrt(1.0 - sin2);
-        float p_light = (dist >= 1e-4 && dot(ray.direction, lvec) >= cos_max * dist)
-            ? (1.0 + cos_max) / (2.0 * PI * sin2) : 0.0;
+        float p_light = 0.0;
+        if (em.half_length > 0.0) {
+            p_light = plane_pdf(em, lvec, ray.direction);
+        } else {
+            float dist = length(lvec);
+            float sin2 = min((em.radius * em.radius) / max(dist * dist, 1e-8), 0.9999);
+            float cos_max = sqrt(1.0 - sin2);
+            if (dist >= 1e-4 && dot(ray.direction, lvec) >= cos_max * dist) p_light = (1.0 + cos_max) / (2.0 * PI * sin2);
+        }
         share = mis_weight(bounce_pdf, p_light);
     }
     return share;

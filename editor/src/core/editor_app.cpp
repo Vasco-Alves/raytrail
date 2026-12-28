@@ -2760,8 +2760,9 @@ namespace editor {
 				property(tr("MIS"), tr("Multiple importance sampling. An emitter's light can be found two ways: by the shadow ray aimed at it,\nand by a "
 					"bounce that happens to hit it. Each counts a share of it, by how likely its way was to find that\n"
 					"direction (Veach's power heuristic): the shadow ray takes small emitters and matte surfaces, the\n"
-					"bounce sharp reflections. Off: a lobe sharper than roughness 0.2 leaves emitters to the bounce, any\n"
-					"other to the shadow ray, so glossy reflections of large emitters are noisier.\n"
+					"bounce sharp reflections. A plane that fills nearly all a surface sees, as a glowing floor does,\n"
+					"gets no shadow ray: the bounce finds it anyway. Off: a lobe sharper than roughness 0.2 leaves\n"
+					"emitters to the bounce, any other to the shadow ray, so glossy reflections of large emitters are noisier.\n"
 					"With Next Event Estimation, Soft Shadows and Global Illumination on."));
 				ImGui::BeginDisabled(!t.nee);
 				changed |= ImGui::Checkbox("##MIS", &t.mis);

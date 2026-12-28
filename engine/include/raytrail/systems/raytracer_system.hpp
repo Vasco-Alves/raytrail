@@ -330,7 +330,9 @@ namespace raytrail::systems {
 		//            it, and each counts with a share by how likely its way was to
 		//            find that direction (the power heuristic): the shadow ray
 		//            wins for small emitters and wide lobes, the bounce for large
-		//            emitters and sharp lobes. Off, each lobe takes emitters one
+		//            emitters and sharp lobes. A plane that fills nearly all a
+		//            surface sees, as a glowing floor does, is the bounce's alone,
+		//            with no shadow ray. Off, each lobe takes emitters one
 		//            way only: a lobe sharper than SHARP_ROUGHNESS by the bounce,
 		//            the others by the shadow ray, so glossy reflections of large
 		//            emitters are noisier.
@@ -459,9 +461,10 @@ namespace raytrail::systems {
 		// `reached`, when given, receives how far it went to reach it.
 		Vector3 emitter_transmittance(const Vector3& origin, const Vector3& dir, float max_t, int index, float* reached = nullptr,
 			bool bvh = true);
-		// The density with which a shadow ray from `from` aims along `dir` at
-		// emitter `index`: one over the solid angle of the cone its bounding
-		// sphere fills, inside that cone; 0 outside it.
+		// The density with which a shadow ray from `from` aims along `dir`, a ray
+		// that hits emitter `index`, at it: one over the solid angle of the cone its
+		// bounding sphere fills, inside that cone; 0 outside it. A plane has its own
+		// (plane_pdf), 0 where it's left to the bounce.
 		float emitter_pdf(int index, const Vector3& from, const Vector3& dir) const;
 
 		// Light from the point, directional and emissive lights that a surface
