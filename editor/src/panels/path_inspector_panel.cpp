@@ -1711,7 +1711,7 @@ namespace editor {
 		for (const PathOverlay::Label& l : o.labels) {
 			if (proj.depth(l.p) < PathProjector::kNear) continue;
 			const Vector2 s = proj.screen(l.p);
-			dl->AddText(ImVec2(s.x + 4.0f * scale, s.y - 8.0f * scale), imcol(l.colour), l.text);
+			dl->AddText(ImVec2(s.x + 8.0f * scale, s.y + 3.0f * scale), imcol(l.colour), tr(l.text)); // clear of a number at the same point
 		}
 		// The vertices the path has reached, numbered.
 		for (const PathOverlay::Marker& m : o.markers) {

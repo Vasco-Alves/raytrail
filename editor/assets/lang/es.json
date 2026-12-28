@@ -1159,6 +1159,8 @@
 		"A shadow ray": "Un rayo de sombra",
 		"any hit": "cualquier impacto",
 		"nearest hit": "impacto más cercano",
+		"nearest so far": "lo más cercano hasta ahora",
+		"blocks the light": "tapa la luz",
 		"A shadow ray toward a point or directional light: any opaque surface in the way blocks the light, so the walk stops at the first it finds, the nearest or not, and goes on past glass.": "Un rayo de sombra hacia una luz puntual o direccional: cualquier superficie opaca en medio tapa la luz, así que el recorrido se detiene en la primera que encuentra, sea o no la más cercana, y sigue más allá del vidrio.",
 		"The walk looks for the nearest surface the ray hits: a camera or bounce ray, or a shadow ray toward an emitter, which has to reach the emitter itself.": "El recorrido busca la superficie más cercana con la que choca el rayo: un rayo de cámara o de rebote, o un rayo de sombra hacia un emisor, que tiene que llegar al propio emisor.",
 		"First step: the root's box": "Primer paso: la caja de la raíz",

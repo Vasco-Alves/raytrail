@@ -8,6 +8,7 @@
 // nearest hit so far.
 
 #include "editor/panels/path_view.hpp"
+#include "editor/ui/i18n.hpp"
 
 #include <raytrail/render/bvh_walk.hpp>
 
@@ -405,7 +406,7 @@ namespace editor {
 		o.lines.push_back({ w.origin, stop, with_alpha(in.ray, 255), 2.5f });
 		if (found) {
 			o.dots.push_back({ stop, walk_colours::hit, 4.0f });
-			o.labels.push_back({ stop, end ? (w.query == BvhWalk::Query::Any ? "blocks the light" : "nearest hit") : "nearest so far",
+			o.labels.push_back({ stop, end ? (w.query == BvhWalk::Query::Any ? N_("blocks the light") : N_("nearest hit")) : N_("nearest so far"),
 				walk_colours::hit });
 		}
 		o.vertices = { w.origin, Vector3Add(w.origin, Vector3Scale(w.direction, found ? reach : std::min(far, 5.0f))) };

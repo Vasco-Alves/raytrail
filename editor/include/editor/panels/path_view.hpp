@@ -329,7 +329,7 @@ namespace editor {
 		// playback's, and with a glow ring while the mouse is on it or it's
 		// selected (glow: the ring's opacity).
 		struct Marker { Vector3 p; int number; bool hot; unsigned char glow = 0; };
-		struct Label { Vector3 p; const char* text; ::Color colour; };
+		struct Label { Vector3 p; const char* text; ::Color colour; }; // the words in English: tr() where they're drawn
 		std::vector<Line> lines;     // the faint paths first, then the shadow rays, then the path
 		std::vector<Dot> dots;
 		std::vector<Marker> markers; // the vertices the path has reached
