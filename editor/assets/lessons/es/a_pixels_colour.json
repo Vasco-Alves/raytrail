@@ -1,0 +1,88 @@
+{
+	"title": "El color de un píxel",
+	"summary": "El triángulo dice qué píxeles, y la prueba de profundidad, qué triángulo. Queda la luz que cada píxel manda al ojo: la parte mate, el brillo, y la luz de un cielo entero guardada en nueve números.",
+	"steps": [
+		{
+			"title": "Una vez por píxel",
+			"text": [
+				"El triángulo cubre el píxel, y no tiene nada delante. ¿De qué color es, entonces? La luz que recibe va con $\\mathbf{n} \\cdot \\mathbf{l}$, como en tu primera bola (*Un rayo y una esfera, en código*). Lo que hay que elegir es cuántas veces calcularla.",
+				"Una vez por triángulo delata todas las caras. Una vez por vértice cuesta aún menos, porque los triángulos comparten vértices, y mezclar los colores entre ellos (*Dentro de un triángulo*) esconde las caras. Pero solo sabe lo que ven los vértices: un brillo que caiga entre ellos se pierde. Una vez por píxel, mezclando ahí las normales de los vértices, parece una bola redonda.",
+				"Durante muchos años, una tarjeta gráfica solo tenía tiempo para la segunda. Ahora lo normal es la tercera, y para eso está el fragment shader (*El viaje de un vértice*)."
+			],
+			"try": [
+				"Mira el brillo mientras giran las bolas: en la segunda crece y se apaga, según se le acerca un vértice o se le va.",
+				"Dales más gajos a las bolas: las dos primeras se parecen cada vez más a la tercera, y les cuesta cada vez más cálculos.",
+				"Arrastra la luz."
+			]
+		},
+		{
+			"title": "Lo que llega al ojo",
+			"text": [
+				"Una superficie mate manda la misma luz hacia todas partes, así que da igual dónde esté el ojo. Una brillante manda más hacia donde la mandaría un espejo (*Metal*), y un ojo que esté cerca de ahí ve un **brillo**.",
+				"Lo cerca que está lo dice un vector, $\\mathbf{h}$, a medio camino entre la dirección de la luz, $\\mathbf{l}$, y la del ojo, $\\mathbf{v}$: $$\\mathbf{h} = \\frac{\\mathbf{l} + \\mathbf{v}}{\\lVert \\mathbf{l} + \\mathbf{v} \\rVert}$$ Un espejo que mirara hacia $\\mathbf{h}$ mandaría la luz derecha al ojo. Por eso, cuanto más cerca está $\\mathbf{h}$ de la normal de la superficie, más fuerte es el brillo: es $\\mathbf{n} \\cdot \\mathbf{h}$, elevado a una potencia. Esa potencia es el **pulido**, y cuanto más alta es, más pequeño es el brillo.",
+				"La curva dice cuánta luz manda $\\mathbf{P}$ hacia cada lado. El medio círculo es la parte mate, y lo que sobresale de él, el brillo."
+			],
+			"try": [
+				"Arrastra el ojo por delante del bulto y mira el cuadrado: es el color con el que el ojo ve $\\mathbf{P}$.",
+				"Arrastra la luz: el bulto se va hacia el otro lado, como en un espejo.",
+				"Desliza el pulido de un extremo al otro."
+			]
+		},
+		{
+			"title": "Te toca: atrapa el brillo",
+			"text": [
+				"El brillo es máximo cuando $\\mathbf{h}$ cae justo sobre $\\mathbf{n}$. Así que la normal tiene que quedar a medio camino entre la luz y el ojo.",
+				"Esta superficie está inclinada, y su luz no se mueve. ¿A cuánto está de la normal? El ojo tiene que estar a lo mismo, al otro lado."
+			],
+			"task": "Arrastra el ojo hasta donde vea el brillo más fuerte."
+		},
+		{
+			"title": "Te toca: el brillo",
+			"text": [
+				"`highlight` recibe las tres direcciones, las tres ya de longitud 1, y da un número de 0 a 1. La imagen le suma ese tanto de blanco al color mate.",
+				"No hay brillo que buscar cuando la luz está detrás de la superficie, con $\\mathbf{n} \\cdot \\mathbf{l}$ en 0 o por debajo: ahí da 0.",
+				"La bola es la misma las tres veces. Solo cambia su pulido: 8, 40 y 200."
+			],
+			"try": [
+				"Pon el ratón en medio de un brillo: $\\mathbf{n}$ y $\\mathbf{h}$ son casi iguales.",
+				"Cuando lo resuelvas, cambia la última línea por `return max(0, dot(v, reflect(-l, n))) ^ shininess`. Es una manera más antigua, la de Phong, con el rayo reflejado en lugar de $\\mathbf{h}$: con el mismo pulido, el brillo sale la mitad de ancho."
+			],
+			"task": "Haz que `highlight` dé $\\mathbf{n} \\cdot \\mathbf{h}$ elevado al pulido, y 0 si la luz está detrás de la superficie."
+		},
+		{
+			"title": "Un cielo en nueve números",
+			"text": [
+				"Al aire libre, la luz viene de todo el cielo (*El cielo como luz*). El path tracer lanza rayos para saber cuánta. Sin rayos, cada píxel tendría que sumar todas las direcciones que hay, y para eso no da tiempo.",
+				"Pero una superficie mate desenfoca lo que la ilumina. Recoge luz de medio cielo a la vez, así que, si gira un poco, recoge casi la misma. Lo que cambia tan poco se puede guardar en muy poco: Raytrail suma el cielo una sola vez, en nueve números para el rojo, nueve para el verde y nueve para el azul. A partir de ahí, a un píxel le basta con ellos y con su normal:",
+				{
+					"glsl": [
+						"vec3 e = sky_sh[0] * 0.282095",
+						"       + sky_sh[1] * (0.488603 * d.y)",
+						"       + sky_sh[2] * (0.488603 * d.z)",
+						"       + sky_sh[3] * (0.488603 * d.x)",
+						"       + sky_sh[4] * (1.092548 * d.x * d.y)",
+						"       + sky_sh[5] * (1.092548 * d.y * d.z)",
+						"       + sky_sh[6] * (0.315392 * (3.0 * d.z * d.z - 1.0))",
+						"       + sky_sh[7] * (1.092548 * d.x * d.z)",
+						"       + sky_sh[8] * (0.546274 * (d.x * d.x - d.y * d.y));"
+					],
+					"from": "engine/assets/shaders/lighting.fs"
+				},
+				"`d` es la normal, girada como lo esté el cielo. El primer número es lo claro que es el cielo en conjunto; los tres siguientes, hacia qué lado es más claro; y los otros cinco, diferencias más finas. Son los nueve primeros **armónicos esféricos**. El sol es demasiado pequeño y demasiado fuerte para caber en ellos, así que se queda fuera, e ilumina como una luz más, con $\\mathbf{n} \\cdot \\mathbf{l}$."
+			],
+			"image": { "caption": "El cielo de la lección en una bola de espejo. Una bola blanca iluminada por todo él menos el sol, sumado dirección a dirección. Y la misma bola iluminada por los nueve números: se llevan alrededor de un 1 %, y un 5 % donde peor sale." }
+		},
+		{
+			"title": "En Raytrail",
+			"text": [
+				"A la izquierda de la línea está el path tracer, y a la derecha, la vista con la que editas, dibujada con triángulos. Toma el sol como una luz, con su brillo, y el resto del cielo, de sus nueve números. Donde nada más tiene algo que decir, los dos dan el mismo color: mira el suelo.",
+				"Su brillo es primo del tuyo. Tiene el mismo $\\mathbf{h}$, pero otra curva, la **GGX**: se apaga más despacio, y cuanto más ancho es el brillo, más tenue, porque la luz que hay se tiene que repartir. Es la que siguen los rayos del path tracer (*Muestreo por importancia*), y por eso los dos le ponen el mismo brillo a la bola dorada.",
+				"Lo que no es igual viene del resto de la escena, y de eso un píxel suelto no sabe nada. A las bolas no les llega luz del suelo, y no le quitan cielo. Y el espejo, sin nada más que los nueve números que mirar, enseña una mancha borrosa."
+			],
+			"try": [
+				"Arrastra la línea por las bolas, y párate en cada una.",
+				"Mira las bolas por debajo: con rayos, las ilumina el suelo."
+			]
+		}
+	]
+}

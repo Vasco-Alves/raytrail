@@ -5,6 +5,7 @@
 #include <vector>
 #include <raytrail/ecs/ecs.hpp>
 #include <raytrail/ecs/components.hpp>
+#include <raytrail/render/renderer.hpp>
 #include "editor/core/icommands.hpp"
 
 namespace raytrail::systems { class RaytracerSystem; }
@@ -17,8 +18,21 @@ namespace editor {
 		void on_start();
 		void on_shutdown() const;
 
-		void begin_render();
+		void begin_render(); // in as many pixels as the view has
+		void begin_render(int width, int height);
 		void end_render();
+
+		// The scene drawn with triangles, past the split screen's line, beside the path
+		// tracer's image (RaytracerSystem::Compare::Triangles): the host draws it, between
+		// begin_render and end_render, in as many pixels as the tracer's image has.
+		struct TrianglesSide {
+			raytrail::render::Shown shown = raytrail::render::Shown::Lit; // (its tag chooses it too)
+			float ms = -1.0f; // the GPU's time for an image; below 0, it isn't known yet
+			int count = 0;    // the triangles that were sent
+		};
+		TrianglesSide triangles;
+		// What it can show, in words, in the order of Shown (for tr()).
+		static const char* const kTrianglesShown[3];
 
 		void on_imgui_render(
 			raytrail::components::TransformComponent& cam_transform,
@@ -58,6 +72,7 @@ namespace editor {
 		bool m_IsFocused = false;
 		bool m_IsHovered = false;
 		bool m_SplitDragging = false; // the split screen's line, being dragged (Render mode, Compare)
+		double m_CompilingSince = -1.0; // ImGui's time when the path tracer's shader began to compile (< 0: it isn't)
 	};
 
 }

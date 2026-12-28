@@ -1,0 +1,62 @@
+{
+	"title": "Dos maneras de dibujar",
+	"summary": "La misma escena con rayos y con triángulos, una al lado de la otra: qué da cada manera, qué cuesta, y cómo las juntan los juegos de hoy. Y tus dos programas, en uno solo.",
+	"steps": [
+		{
+			"title": "La misma escena, dos veces",
+			"text": [
+				"Has escrito las dos maneras que hay de hacer una imagen. Una va píxel a píxel, y pregunta qué objeto ve cada uno (*Un trazador de rayos pequeño*). La otra va objeto a objeto, todos cortados en triángulos, y pregunta qué píxeles cubre cada uno (*De los triángulos a los píxeles*). Son los mismos dos bucles, uno dentro de otro. Lo que cambia es cuál va por fuera.",
+				"Aquí están con la misma escena, las mismas luces y la misma cámara: rayos a la izquierda de la línea, y triángulos a la derecha."
+			],
+			"try": [
+				"Arrastra la línea de un lado a otro, y busca qué cambia.",
+				"Haz clic en la etiqueta Triángulos, en lo alto de la línea, y elige Cada triángulo: eso es lo que recibe la tarjeta gráfica. Las distancias son lo que guarda, para saber qué queda delante."
+			]
+		},
+		{
+			"title": "Lo que los rayos dan sin pedirlo",
+			"text": [
+				"Un rayo no sabe con qué va a chocar, ni le hace falta. En cada superficie sigue adelante, y trae la luz que encuentra (*Luz que rebota*). El espejo, el vidrio, la luz de la bola luminosa, el rojo que el muro deja en el suelo y las sombras que se difuminan al alejarse salen todos de esa única regla.",
+				"Un triángulo no sabe más que de sus píxeles. Así que cada una de esas cosas necesita un truco propio, preparado de antemano. Para un espejo, una imagen de lo que tiene alrededor. Para la luz que rebota, calcularla una vez y pintarla en las paredes. Para las sombras, un mapa por cada luz (*Sombras sin rayos*). Con cada truco se pierde algo, y donde la vista de Raytrail no tiene ninguno, falta esa luz."
+			],
+			"try": [
+				"Pasa la línea por la mitad de la bola de espejo, y después por la de vidrio.",
+				"Mira el suelo junto a la bola luminosa y junto al muro rojo, a los dos lados de la línea."
+			]
+		},
+		{
+			"title": "Lo que cuesta cada una",
+			"text": [
+				"Las etiquetas dicen cuánto tarda cada manera en tu ordenador: con triángulos, una imagen entera, y con rayos, una muestra por píxel. Una sola muestra es puro ruido (*Ruido*), y una imagen lleva cientos.",
+				"No crecen con lo mismo. Con rayos, lo que cuenta son los píxeles. Los triángulos casi dan igual, porque el árbol se los salta casi todos (*El BVH*). Con triángulos, lo que cuenta son los triángulos: hay que mandarlos y moverlos todos, aunque nadie los vea, pero un píxel más no cuesta casi nada.",
+				"En un portátil, con nueve dragones en lugar de este, un millón de triángulos en total, una muestra con rayos tarda vez y media lo que tardaba. La imagen con triángulos, entre cinco y siete veces lo que tardaba."
+			],
+			"try": [
+				"Haz pequeña la ventana de Raytrail, y luego todo lo grande que se pueda. El tiempo de los rayos va con ella, y el de los triángulos apenas se mueve."
+			]
+		},
+		{
+			"title": "Las dos a la vez",
+			"text": [
+				"Una película puede dedicarle horas a una sola imagen. Un juego tiene una sexagésima de segundo, y durante décadas ahí solo cabían triángulos. Desde 2018 hay tarjetas gráficas con una parte hecha para recorrer árboles como el de *El BVH*, y los juegos usan las dos maneras: triángulos para lo que ve el ojo, y rayos para lo que los triángulos hacen mal, que son las sombras, los espejos y la luz que rebota.",
+				"Aun así da tiempo a muy poco, uno o dos rayos por píxel. Es lo que enseña ahora el lado izquierdo: una sola muestra. Del resto se encarga un filtro, que limpia el ruido con los píxeles de alrededor y con las imágenes anteriores. Lo hace tan bien que algunos juegos ya lo dibujan todo con rayos."
+			],
+			"try": [
+				"Busca los sitios con más grano, y los que no tienen ninguno: ¿de dónde viene la luz en cada uno?"
+			]
+		},
+		{
+			"title": "Tus dos programas",
+			"text": [
+				"Esto es lo que has escrito en estas lecciones, en un solo programa: rayos a la izquierda, y triángulos a la derecha. La escena es la del trazador pequeño, y `cut` la ha cortado en triángulos.",
+				"Mira cuánto comparten: la escena, la lámpara, y `shade`, que da el color. Lo que cambia es cómo se responden tres preguntas. ¿Qué ve este píxel? Uno pregunta a todas las bolas, y el otro mira lo que guardó `cover`. ¿Está en sombra? Un rayo a la lámpara, o el mapa de la propia lámpara. ¿Qué hay en el espejo? Otro rayo. Los triángulos solo saben decir el cielo.",
+				"Y aquí acaba el curso. Los shaders de Raytrail son estos mismos dos programas, ya mayores: `raytracer.comp` va con rayos, y `lighting.vs` y `lighting.fs`, con triángulos. Ya puedes leerlos, y llevar los tuyos adonde quieras."
+			],
+			"try": [
+				"Cambia `split` a 1.8, y después a -1.8: es todo rayos, y luego todo triángulos.",
+				"Corta las bolas en 6 gajos, en `cut(spheres, 16)`: ahora sus bordes tienen esquinas, pero la luz sobre ellas sigue siendo suave.",
+				"Quita la prueba de profundidad: en `cover`, escribe `if true then`. El suelo se dibuja el último, y tapa las bolas."
+			]
+		}
+	]
+}

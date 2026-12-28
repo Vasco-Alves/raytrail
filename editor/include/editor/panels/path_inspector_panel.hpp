@@ -67,6 +67,8 @@ namespace editor {
 		// of it), or played back from its start.
 		void request_steps(int steps) { m_StepsRequest = std::max(0, steps); }
 		void request_play() { m_PlayRequest = true; }
+		// A playback is going on: the path's, or the BVH walk's.
+		bool playing() const { return m_Playback.playing() || m_WalkPlayback.playing(); }
 		// Whether the paths of the first samples show faint around the path.
 		void set_show_samples(bool show) { m_ShowSamples = show; }
 		bool show_samples() const { return m_ShowSamples; }

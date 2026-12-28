@@ -1,19 +1,25 @@
-// Compiles the engine's shaders exactly like the runtime does — the raytracer
-// compute shader (as RaytracerSystem::on_start) and the lighting, depth and sky
-// vertex/fragment pairs (as render::init) — and reports whether they link. Compute shaders need a
-// GL 4.3 context, so this briefly opens a tiny window. Run from a directory that
+// Compiles the engine's shaders exactly like the runtime does — every build of the
+// raytracer compute shader (as RaytracerSystem::update_build) and the vertex/fragment
+// pairs of the real-time views (as render::init) — and reports whether they link. Compute
+// shaders need a GL 4.3 context, so this opens a hidden window. Run from a directory that
 // contains assets/shaders/.
 //
-// On a GLSL error, rlgl logs the compiler output (with line numbers) to stdout,
-// which makes this a fast way to validate shader edits without driving the editor.
+// On a GLSL error, the compiler's output (with line numbers) goes to stdout, which makes
+// this a fast way to validate shader edits without driving the editor. A driver only
+// checks what its own compiler checks: this runs on the GPU Windows gives a program it
+// doesn't know (a laptop's integrated one), the editor on the discrete one.
 
 #include <raylib.h>
 #include <rlgl.h>
+
+#include <raytrail/core/events.hpp>
+#include <raytrail/render/compute_program.hpp>
 
 #include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <utility>
 
 static std::string read_text(const char* path) {
 	std::ifstream in(path);
@@ -24,60 +30,66 @@ static std::string read_text(const char* path) {
 
 int main() {
 	SetTraceLogLevel(LOG_ALL);
+	SetConfigFlags(FLAG_WINDOW_HIDDEN);
 	InitWindow(96, 96, "shader_check");
+	raytrail::get_event_bus().subscribe<raytrail::events::LogEvent>([](raytrail::events::LogEvent* e) {
+		printf("%s\n", e->message.c_str());
+	});
 
 	bool ok = true;
 
 	// --- Raytracer compute shader ---
-	std::string comp = read_text("assets/shaders/raytracer.comp");
+	const std::string comp = read_text("assets/shaders/raytracer.comp");
 	if (comp.empty()) {
 		printf("SHADER_CHECK_FAIL: could not read assets/shaders/raytracer.comp\n");
 		ok = false;
 	} else {
-		unsigned int csId = rlLoadShader(comp.c_str(), RL_COMPUTE_SHADER);
-		unsigned int prog = rlLoadShaderProgramCompute(csId);
-		printf("SHADER_CHECK raytracer.comp: compiled_id=%u program_id=%u\n", csId, prog);
-		if (prog == 0) ok = false;
-
-		// ...and its builds for the debug views (Noise's too), of each without the BVH, and of
-		// those that trace paths for a sky with an HDR map, as RaytracerSystem::ensure_program
-		// makes them: the defines after the #version line.
-		struct Build { const char* name; const char* defines; };
-		const Build builds[] = {
-			{ "DEBUG_VIEWS + DEBUG_CAMERA_RAY", "#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n#line 2\n" },
-			{ "DEBUG_VIEWS", "#define DEBUG_VIEWS\n#line 2\n" },
-			{ "NOISE_VIEW", "#define NOISE_VIEW\n#line 2\n" },
-			{ "NO_BVH", "#define NO_BVH\n#line 2\n" },
-			{ "NO_BVH + DEBUG_VIEWS + DEBUG_CAMERA_RAY", "#define NO_BVH\n#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n#line 2\n" },
-			{ "NO_BVH + DEBUG_VIEWS", "#define NO_BVH\n#define DEBUG_VIEWS\n#line 2\n" },
-			{ "NO_BVH + NOISE_VIEW", "#define NO_BVH\n#define NOISE_VIEW\n#line 2\n" },
-			// A sky with an HDR map: the builds of the views that trace paths.
-			{ "ENV_MAP", "#define ENV_MAP\n#line 2\n" },
-			{ "ENV_MAP + DEBUG_VIEWS", "#define ENV_MAP\n#define DEBUG_VIEWS\n#line 2\n" },
-			{ "ENV_MAP + NOISE_VIEW", "#define ENV_MAP\n#define NOISE_VIEW\n#line 2\n" },
-			{ "ENV_MAP + NO_BVH", "#define ENV_MAP\n#define NO_BVH\n#line 2\n" },
-			{ "ENV_MAP + NO_BVH + DEBUG_VIEWS", "#define ENV_MAP\n#define NO_BVH\n#define DEBUG_VIEWS\n#line 2\n" },
-			{ "ENV_MAP + NO_BVH + NOISE_VIEW", "#define ENV_MAP\n#define NO_BVH\n#define NOISE_VIEW\n#line 2\n" },
+		// Each of its builds, made as RaytracerSystem::update_build makes them: the
+		// defines after the #version line. The image's, the debug views' (Noise's too),
+		// each without the BVH, and those that trace paths for a sky with an HDR map.
+		using raytrail::render::ComputeProgram;
+		struct Build { const char* name; const char* defines; ComputeProgram program{}; };
+		Build builds[] = {
+			{ "the image", "" },
+			{ "DEBUG_VIEWS + DEBUG_CAMERA_RAY", "#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n" },
+			{ "DEBUG_VIEWS", "#define DEBUG_VIEWS\n" },
+			{ "NOISE_VIEW", "#define NOISE_VIEW\n" },
+			{ "NO_BVH", "#define NO_BVH\n" },
+			{ "NO_BVH + DEBUG_VIEWS + DEBUG_CAMERA_RAY", "#define NO_BVH\n#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n" },
+			{ "NO_BVH + DEBUG_VIEWS", "#define NO_BVH\n#define DEBUG_VIEWS\n" },
+			{ "NO_BVH + NOISE_VIEW", "#define NO_BVH\n#define NOISE_VIEW\n" },
+			{ "ENV_MAP", "#define ENV_MAP\n" },
+			{ "ENV_MAP + DEBUG_VIEWS", "#define ENV_MAP\n#define DEBUG_VIEWS\n" },
+			{ "ENV_MAP + NOISE_VIEW", "#define ENV_MAP\n#define NOISE_VIEW\n" },
+			{ "ENV_MAP + NO_BVH", "#define ENV_MAP\n#define NO_BVH\n" },
+			{ "ENV_MAP + NO_BVH + DEBUG_VIEWS", "#define ENV_MAP\n#define NO_BVH\n#define DEBUG_VIEWS\n" },
+			{ "ENV_MAP + NO_BVH + NOISE_VIEW", "#define ENV_MAP\n#define NO_BVH\n#define NOISE_VIEW\n" },
 		};
-		for (const Build& b : builds) {
-			std::string debug = comp;
-			const size_t eol = debug.find('\n');
-			if (eol != std::string::npos) debug.insert(eol + 1, b.defines);
-			unsigned int dbgCs = rlLoadShader(debug.c_str(), RL_COMPUTE_SHADER);
-			unsigned int dbgProg = dbgCs != 0 ? rlLoadShaderProgramCompute(dbgCs) : 0;
-			printf("SHADER_CHECK raytracer.comp (%s): compiled_id=%u program_id=%u\n", b.name, dbgCs, dbgProg);
-			if (dbgProg == 0) ok = false;
+		// All handed over before any is waited for: a driver that compiles in the
+		// background does several at a time.
+		for (Build& b : builds) {
+			std::string source = comp;
+			const size_t eol = source.find('\n');
+			if (eol != std::string::npos) source.insert(eol + 1, std::string(b.defines) + "#line 2\n");
+			b.program.start(std::move(source), b.name);
+		}
+		for (Build& b : builds) {
+			const bool ready = b.program.update(true) == ComputeProgram::State::Ready;
+			printf("SHADER_CHECK raytracer.comp (%s): program_id=%u\n", b.name, b.program.id());
+			ok = ok && ready;
+			b.program.unload();
 		}
 	}
 
 	// --- Vertex/fragment pairs: the forward renderer (instanced, with shadow
-	// sampling), its shadow-map depth pass, and the sky behind it ---
-	for (const char* name : { "lighting", "depth", "sky" }) {
-		const std::string base = std::string("assets/shaders/") + name;
-		std::string vs = read_text((base + ".vs").c_str());
-		std::string fs = read_text((base + ".fs").c_str());
+	// sampling), its shadow-map depth pass, how it draws, and the sky behind it ---
+	const std::pair<const char*, const char*> pairs[] = { { "lighting", "lighting" }, { "depth", "depth" }, { "depth", "shown" }, { "sky", "sky" } };
+	for (const auto& [vertex, name] : pairs) {
+		const std::string folder = "assets/shaders/";
+		std::string vs = read_text((folder + vertex + ".vs").c_str());
+		std::string fs = read_text((folder + name + ".fs").c_str());
 		if (vs.empty() || fs.empty()) {
-			printf("SHADER_CHECK_FAIL: could not read %s.vs/.fs\n", base.c_str());
+			printf("SHADER_CHECK_FAIL: could not read %s.vs or %s.fs\n", vertex, name);
 			ok = false;
 			continue;
 		}

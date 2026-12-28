@@ -329,7 +329,7 @@ namespace editor {
 		// playback's, and with a glow ring while the mouse is on it or it's
 		// selected (glow: the ring's opacity).
 		struct Marker { Vector3 p; int number; bool hot; unsigned char glow = 0; };
-		struct Label { Vector3 p; const char* text; ::Color colour; };
+		struct Label { Vector3 p; const char* text; ::Color colour; }; // the words in English: tr() where they're drawn
 		std::vector<Line> lines;     // the faint paths first, then the shadow rays, then the path
 		std::vector<Dot> dots;
 		std::vector<Marker> markers; // the vertices the path has reached
@@ -731,11 +731,11 @@ namespace editor {
 	// first vertex (the surface of the picked pixel, or the picked point) with
 	// some of the scene around it; then the rest of the path and the lights that
 	// vertex looks for, where they stay within twice the eye's distance of it.
-	// A bounce that lands far away (a grazing ray across a floor, an infinite
-	// plane to the tracer) would otherwise push the camera back until the scene
-	// is a dot; it is still drawn, past the edge of the frame. `vertices` and
-	// `lights` as PathOverlay's; with no vertices (a pixel of sky), a point a few
-	// units along `forward` stands for them.
+	// A bounce that lands far away (a grazing ray across a floor that runs to the
+	// horizon) would otherwise push the camera back until the scene is a dot; it
+	// is still drawn, past the edge of the frame. `vertices` and `lights` as
+	// PathOverlay's; with no vertices (a pixel of sky), a point a few units along
+	// `forward` stands for them.
 	inline std::vector<FramedPoint> framed_points(const Vector3& eye, const Vector3& forward, const std::vector<Vector3>& vertices,
 		const std::vector<Vector3>& lights) {
 		if (vertices.empty()) return { { eye }, { Vector3Add(eye, Vector3Scale(forward, 5.0f)) } };

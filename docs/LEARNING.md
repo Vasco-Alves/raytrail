@@ -2,7 +2,7 @@
 
 Raytrail is a place to learn, and to practise, the mathematics and the ideas behind 3D graphics: the geometry of the plane and of space, vectors and the dot product, then rays, light and how a path tracer makes an image. It has two ways in, on the same project and the same scene:
 
-- **Learn**, a course: lessons that teach one idea at a time, with figures that move and can be dragged, exercises that check themselves, and scenes the path tracer renders while you watch.
+- **Learn**, a course: lessons that teach one idea at a time, with figures that move and can be dragged, exercises that check themselves, code to write, and scenes the path tracer renders while you watch.
 - **Create**, the editor: scenes of your own, to build, light, render and animate, for experiments, pictures and videos.
 
 The two are one program on purpose. A lesson's scene can be taken over to Create to change and keep (*Open in Create*), and Create's tools (the Path Inspector, the Trail View, the debug views, the timeline) are the ones the lessons point at. This document is about Learn: what a lesson is made of, and where the course is going.
@@ -11,19 +11,22 @@ The two are one program on purpose. A lesson's scene can be taken over to Create
 
 The course is `editor/assets/lessons/course.json`: parts, each a few lessons in order. A lesson is a JSON file beside it, written by hand. Its steps each have:
 
-- **words**: paragraphs of rich text, with **bold**, *italic*, `code`, [links](https://raytracing.github.io/) and formulas in a small part of LaTeX (fractions, roots, norms, matrices), inline or on a line of their own;
+- **words**: paragraphs of rich text, with **bold**, *italic*, `code`, [links](https://raytracing.github.io/) and formulas in a small part of LaTeX (fractions, roots, norms, matrices), inline or on a line of their own; and blocks of GLSL in colours, with the file they come from when they are Raytrail's own;
 - **a figure** (optional): a drawing above the words that moves by itself and can be dragged, its points snapping to the grid, its parts coming and going as the steps go by;
 - **an exercise** (optional): a goal the figure checks as the reader lets go, or with each click where it's done by clicking ("put P at (3, −2)", "make a and b perpendicular"), with a target that can be random, and Another one after each solved, to practise;
+- **code to write** (optional, in the figure's place): a function in Lua, the picture it draws, and checks with known answers; or a whole program to change at will, with nothing to solve;
 - **an image** (optional): a PNG, with its caption;
 - **things to try**.
 
 A lesson can end with **references**: books, pages and videos to read or watch next, opened in the browser.
 
-There are two kinds of lesson. A **page lesson** is words, figures and exercises alone: it fills Learn like a page of a book, and on a wide window in columns, the part's lessons and the lesson's steps on the left, the step's figure big in the middle, its words on the right. A **lesson with a scene** is taken in the lab: its page beside the scene, and each step sets the lab up for what it says (Render or Edit mode, the camera, the view, the techniques, a split screen, the pixel or the point the Path Inspector shows, how much of its path plays, the Trail View). A step looks the same however it is reached, by Next, by Back or by its dot: its setup is the lesson's defaults with every step's setup up to it laid on top.
+There are two kinds of lesson. A **page lesson** is words, figures and exercises alone: it fills Learn like a page of a book, and on a wide window in columns, the part's lessons and the lesson's steps on the left, the step's figure big in the middle, its words on the right. A **lesson with a scene** is taken in the lab: its page beside the scene, and each step sets the lab up for what it says (Render or Edit mode, the camera, the view, the techniques, a split screen (a technique both ways, or rays beside triangles), the pixel or the point the Path Inspector shows, how much of its path plays, the Trail View). A step whose figure or code needs the room can be a page all the same (`page`), and the lab comes back with the next one that isn't. A step looks the same however it is reached, by Next, by Back or by its dot: its setup is the lesson's defaults with every step's setup up to it laid on top.
 
-The full format, every key and its range, is in `editor/include/editor/learn/lessons.hpp`. The parser names any mistake and where it is, and the `lessons` test checks every lesson shipped: it reads; every exercise has its words; a scene lesson's scene opens, and every pixel it inspects is on the image and sees a surface.
+The full format, every key and its range, is in `editor/include/editor/learn/lessons.hpp`. The parser names any mistake and where it is, and the `lessons` test checks every lesson shipped: it reads; every exercise has its words; a scene lesson's scene opens, and every pixel it inspects is on the image and sees a surface; and the lines of GLSL said to be Raytrail's are in its shaders, so that a lesson can't be left quoting what has changed.
 
-Figures are C++, one per kind, each with the parts a step can show and the exercises it can set. In the plane (`editor/src/learn/figures.cpp`): `point`, `vector`, `vector_sum`, `length`, `dot`, `line`, `circle`, and `ray_circle` (or `ray_sphere`). For space and transforms (`editor/src/learn/figures_space.cpp`): `space` and `cross`, drawn in 3D and turned by dragging, then `matrix`, `transform`, `frames` and `projection`, with sliders for the numbers that aren't points (an angle, a scale, a focal length). The other parts' are beside them, in `figures_rays.cpp`, `figures_light.cpp`, `figures_noise.cpp` and `figures_speed.cpp`.
+Figures are C++, one per kind, each with the parts a step can show and the exercises it can set. In the plane (`editor/src/learn/figures.cpp`): `point`, `vector`, `vector_sum`, `length`, `dot`, `line`, `circle`, and `ray_circle` (or `ray_sphere`). For space and transforms (`editor/src/learn/figures_space.cpp`): `space` and `cross`, drawn in 3D and turned by dragging, then `matrix`, `transform`, `frames` and `projection`, with sliders for the numbers that aren't points (an angle, a scale, a focal length). The other parts' are beside them, in `figures_rays.cpp`, `figures_light.cpp`, `figures_noise.cpp`, `figures_speed.cpp`, `figures_raster.cpp` and `figures_shading.cpp`.
+
+A **code exercise** needs no C++: it's a file of its own in `editor/assets/lessons/code`, all Lua, with the functions already written that the reader's code can call (what they wrote in the steps before, most of the time), the code they start from, a solution, the code that draws a picture with what they write, and the checks, each a call, the answer it should give, and what to say of the wrong ones. Without a solution and checks it's code to play with. The reader's code runs in a Lua of its own, which has vectors and GLSL's functions for them (`vec3`, `dot`, `normalize`, `mix`) and nothing that reads files. The picture is painted as they type, by several threads at once, since no pixel needs another's answer: rough in a few hundredths of a second, then whole. With the mouse over a pixel, the page says what the function gives there. A mistake is explained in the reader's language, on its line; a loop without an end is cut short, and its line named. What they wrote is kept with their progress. The format is in `editor/include/editor/learn/code_exercise.hpp`, and the `lessons` test runs every exercise: its solution passes all of its checks, the code it starts from doesn't, and each language's copy is the same code with other comments.
 
 How far each lesson got, and how many of its exercises were solved, is kept in the editor's config; the course's map shows it, and Continue goes on where you left off.
 
@@ -39,6 +42,7 @@ The course is in English and in Spanish, in the editor's language (chosen in the
 | Light | Shadows and direct light · How much light · The sky as a light · Light that bounces · The rendering equation |
 | Less noise | Noise · Importance sampling · Multiple importance sampling · Russian roulette |
 | Speed | Rays and boxes · The BVH · Building the tree · Trees in trees |
+| Graphics programming | An image is a function · A ray and a sphere, in code · A small ray tracer · From triangles to pixels · Inside a triangle · What is in front · A vertex's journey · A pixel's colour · Shadows without rays · Two ways to draw |
 
 Geometry in 2D builds every idea on the one before: a point is two numbers; a vector is the move between two points; moves add up and scale; a vector has a length and a direction; the dot product says how far apart two directions point; a point and a direction make a line, cut into a ray; a circle is every point at one distance from a centre; and where a ray meets a circle is a quadratic, the same one a ray tracer solves for every ray and every sphere. Each lesson has an exercise to practise on, and links to read or watch more (3Blue1Brown's *Essence of linear algebra*, *Immersive Linear Algebra*, Scratchapixel, *Ray Tracing in One Weekend*).
 
@@ -82,13 +86,29 @@ Less noise asks why a path-traced image starts out grainy, and how it clears soo
 
 Its exercises: set the points for a guess so many times closer; find the random number that sends a bounce off at an angle; mark a direction where the shadow rays get a given share of the light; set the weight that makes the roulette's bet fair.
 
-Speed asks how a ray finds what it hits without testing everything there is, in the same way, and closes the course:
+Speed asks how a ray finds what it hits without testing everything there is, in the same way:
 - **Rays and boxes:** a box round a shape, whose one test can save all of its triangles'; the times a ray is between each pair of the box's sides, and the slab method, the last way in against the first way out.
 - **The BVH:** boxes in boxes, the walk down them a ray takes, the nearer half first, in a figure and then in the scene; what each pixel's ray costs, with the BVH and without it; and how little the tests grow with the scene.
 - **Building the tree:** where to cut a box's shapes in two; how likely a ray is to cross a box, its surface over that of the one it is in; and the cost of every cut, the surface area heuristic.
 - **Trees in trees:** ten copies of a dragon of a hundred thousand triangles, one tree for the model and one for the scene, and the ray taken into the model's own space by the inverse of the copy's matrix; then one pixel's whole path, with every part of the course in it.
 
 Its exercises: turn a ray until it is in a box for a given time; click the leaves a ray's walk tests; size a box so that a given share of the rays cross it; find the cheapest cut of a row of shapes; put a ray where a copy's model sees it.
+
+Graphics programming is where the reader writes the code, a few lines at a time, and what they write in one step is there for the next to call:
+- **An image is a function:** a function that's given a place and answers with a colour, asked once for each pixel. A gradient, a disc, and an edge without steps, by how far it is; then the same lines in GLSL, which a graphics card runs for all the pixels at once.
+- **A ray and a sphere, in code:** the quadratic of *Where a ray meets a circle*, in two parts: its three numbers, which already give the sphere's outline, and the nearest hit in front of the camera. Then the normal as a colour, and the light by its angle, beside Raytrail's own `intersect_sphere`.
+- **A small ray tracer:** the nearest of many spheres, a ground, a shadow ray, and a mirror, by a function that calls itself; and the whole program, seventy lines to change at will, with what separates it from Raytrail's path tracer.
+
+- **From triangles to pixels:** the question the other way round, which pixels a triangle covers. The side of each edge a pixel's centre is on, by three cross products; only the pixels in the box round the triangle; and the rule for a centre right on an edge that two triangles share.
+- **Inside a triangle:** a point's three weights, which mix whatever the corners bring: a colour, or a normal, so that a model of few triangles looks round. And why, in perspective, the mix has to count the distance.
+- **What is in front:** painting from back to front, and three triangles that no order gets right; a distance kept in each pixel; and the steps it's kept in, fine nearby and so long far away that two surfaces flicker.
+- **A vertex's journey:** from a model's axes to a pixel, by three matrices and a division; what the near plane cuts off, the triangles that face away and the objects nobody would see; and the two programs one writes for a graphics card, with the vertex shader that Raytrail draws its scene with, whole.
+
+- **A pixel's colour:** how many times to work the light out, once for each triangle, each corner or each pixel; the highlight, by the direction halfway from the light to the eye; and the light of a whole sky in nine numbers for each colour, which is how Raytrail's real-time view takes it.
+- **Shadows without rays:** the scene drawn from the sun, keeping only distances; a point's own distance against the one kept there; the margin that takes the stripes away, and lets light in at the foot of a wall when it's too big; and an edge made softer by nine readings.
+- **Two ways to draw:** the same scene by rays and by triangles, on each side of a line to drag: what rays give without being asked, what each way takes and what that grows with, and how games use both. It ends with the reader's two programs in one, drawing the same three balls.
+
+Fourteen of its steps are exercises in code, and seven are code to play with. Six more are exercises in a figure: move a triangle until it covers so many pixels; put a point where its weights are the ones asked for; move the near plane until two surfaces are told apart; click the triangles that get drawn; put the eye where a highlight is at its brightest; find a shadow map's margin.
 
 ## Where it is going
 
@@ -100,7 +120,7 @@ The course should start from nothing a student doesn't have, and get to a path t
 4. **Light**: done, with figures and exercises like the parts before it. Next for it: an area light's solid angle, and *The Next Week*'s lights, quads that glow, in a Cornell box built in a lesson.
 5. **Less noise**: done, with figures and exercises like Light. Next for it: mixture densities, as *The Rest of Your Life* builds them, and the bounces' random numbers spread evenly too.
 6. **Speed**: done, with figures and exercises like the parts before it. Next for it: trees over things that move (built again, or fitted to where they are now), and the wide trees graphics cards walk.
-7. **Graphics programming**: how the rasterizer draws the same scene (projection, the depth buffer, shading), and small pieces of code to write and test, a ray-sphere intersection first.
+7. **Graphics programming**: done. By its end the reader has written two small programs that draw the same scene, one by sending rays and the other by painting triangles, as games do, and knows what each gains and loses. The code is in Lua, with the same lines of Raytrail's own GLSL beside it: a mistake reads the same on every computer, a loop without an end can be cut short, and the tests run every exercise without a graphics card. Next for it: textures, and what a pixel far away should read of one; and code that moves, with the time as one more number.
 8. **Practice**: more exercises in every part, challenges that check a whole scene (light a room so the noise drops under a level within so many samples), and a record of what was practised.
 
 Alongside the course, the tools that make it:

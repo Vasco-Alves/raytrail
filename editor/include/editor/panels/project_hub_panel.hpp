@@ -11,7 +11,7 @@ namespace editor {
 
 	class ProjectHubPanel {
 	public:
-		void on_imgui_render();
+		void on_imgui_render(float dt); // the whole frame, ImGui's own included: `dt` seconds after the last
 
 		// Frees the background texture once a project is loaded (the hub is gone).
 		void unload_background();

@@ -8,6 +8,7 @@
 #include <raymath.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <execution>
 #include <numeric>
@@ -97,6 +98,12 @@ namespace raytrail::systems {
 
 	RaytracerSystem::~RaytracerSystem() {
 		on_stop();
+		// The shader's builds outlive on_stop. (Once the window is closed, they're
+		// gone with its context.)
+		if (IsWindowReady()) {
+			unload_builds();
+			m_SampleTimer.unload();
+		}
 	}
 
 	void RaytracerSystem::on_start(int width, int height) {
@@ -119,23 +126,23 @@ namespace raytrail::systems {
 		// may be stale from a previous play/render session).
 		m_RealtimeBuilt = false;
 
-		// --- LOAD COMPUTE SHADER ---
-		std::string compShaderSrc = raytrail::fs::read_text("engine://shaders/raytracer.comp");
+		m_HasImage = m_Compiling = false;
 
-		if (!compShaderSrc.empty()) {
-			unsigned int csId = rlLoadShader(compShaderSrc.c_str(), RL_COMPUTE_SHADER);
-			m_ComputeShaderProgram = rlLoadShaderProgramCompute(csId);
-
-			if (m_ComputeShaderProgram != 0) {
-				cache_gpu_uniform_locations(m_ComputeShaderProgram, m_Loc);
-				recreate_accum_texture();
-				if (m_SpecularLutTexture == 0) m_SpecularLutTexture = raytrail::raytracing::create_specular_albedo_texture();
-				raytrail::logger::info("Compute Shader compiled and linked successfully!");
-			} else {
-				raytrail::logger::error("Failed to link compute shader program!");
-			}
-		} else {
-			raytrail::logger::error("Failed to load raytracer.comp!");
+		// --- The compute shader's source ---
+		// Each build of it is compiled when on_update first needs it (update_build),
+		// and stays for the next on_start: leaving Render mode and coming back
+		// compiles nothing, unless the file changed. One that failed gets another go.
+		std::string source = raytrail::fs::read_text("engine://shaders/raytracer.comp");
+		if (source.empty()) raytrail::logger::error("Failed to load raytracer.comp: the path tracer renders on the CPU");
+		if (source != m_KernelSource) unload_builds();
+		m_KernelSource = std::move(source);
+		for (auto& kind : m_Builds)
+			for (auto& walk : kind)
+				for (Build& b : walk)
+					if (b.program.state() == raytrail::render::ComputeProgram::State::Failed) b.program.unload();
+		if (gpu_ready()) {
+			recreate_accum_texture();
+			if (m_SpecularLutTexture == 0) m_SpecularLutTexture = raytrail::raytracing::create_specular_albedo_texture();
 		}
 
 		raytrail::logger::info("Raytracer initialized at " + std::to_string(width) + "x" + std::to_string(height));
@@ -186,69 +193,39 @@ namespace raytrail::systems {
 		l.num_primitives = loc("num_primitives");
 	}
 
-	// A debug view's defines (none for the image's views).
-	static const char* view_defines(DebugView view) {
-		if (RaytracerSystem::shows_light(view)) return "";
-		return view == DebugView::Bounces ? "#define DEBUG_VIEWS\n"
-			: view == DebugView::Noise ? "#define NOISE_VIEW\n"
-			: "#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n";
+	raytrail::render::ComputeProgram::State RaytracerSystem::update_build(DebugView view, bool bvh) {
+		using State = raytrail::render::ComputeProgram::State;
+		const bool map = m_EnvMap && traces_paths(view);
+		Build& b = build_of(view, bvh, map);
+		if (b.program.state() == State::None) {
+			// The shader's own source with the build's defines after its #version
+			// line (#line keeps the compiler's line numbers those of the file).
+			std::string defines, name;
+			switch (kernel_of(view)) {
+			case Kernel::CameraRay: defines = "#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n"; name = "the camera ray's views"; break;
+			case Kernel::Bounces: defines = "#define DEBUG_VIEWS\n"; name = "the Bounces view"; break;
+			case Kernel::Noise: defines = "#define NOISE_VIEW\n"; name = "the Noise view"; break;
+			default: name = "the image"; break;
+			}
+			if (map) { defines += "#define ENV_MAP\n"; name += " under an HDR sky"; }
+			if (!bvh) { defines += "#define NO_BVH\n"; name += ", without the BVH"; }
+			std::string source = m_KernelSource;
+			const size_t eol = source.find('\n');
+			source.insert(eol == std::string::npos ? source.size() : eol + 1, defines + "#line 2\n");
+			b.program.start(std::move(source), std::move(name));
+		}
+		if (b.program.state() == State::Compiling) {
+			const State now = b.program.update(!compile_in_background);
+			if (now == State::Ready) cache_gpu_uniform_locations(b.program.id(), b.loc);
+			else if (now == State::Failed) raytrail::logger::warn("The path tracer renders it on the CPU instead");
+		}
+		return b.program.state();
 	}
 
-	bool RaytracerSystem::build_program(DebugProgram& p, const std::string& defines, const char* what) {
-		// The shader's own source with the build's defines after its #version
-		// line (#line keeps the compiler's line numbers those of the file).
-		std::string src = raytrail::fs::read_text("engine://shaders/raytracer.comp");
-		const size_t eol = src.find('\n');
-		if (eol != std::string::npos) {
-			src.insert(eol + 1, defines + "#line 2\n");
-			const unsigned int cs = rlLoadShader(src.c_str(), RL_COMPUTE_SHADER);
-			if (cs != 0) p.id = rlLoadShaderProgramCompute(cs);
-		}
-		if (p.id == 0) {
-			p.failed = true;
-			raytrail::logger::error(std::string("The compute shader's build ") + what + " failed: it renders on the CPU");
-			return false;
-		}
-		cache_gpu_uniform_locations(p.id, p.loc);
-		return true;
-	}
-
-	bool RaytracerSystem::ensure_debug_program(DebugView view) {
-		DebugProgram& p = m_DebugPrograms[debug_program_index(view)];
-		if (p.id != 0) return true;
-		if (p.failed || m_ComputeShaderProgram == 0) return false;
-		return build_program(p, view_defines(view), "for a debug view");
-	}
-
-	bool RaytracerSystem::ensure_program(DebugView view, bool bvh) {
-		if (m_ComputeShaderProgram == 0) return false;
-		// A sky with a map: the views that trace paths have builds of their own.
-		if (m_EnvMap && traces_paths(view)) {
-			DebugProgram& p = m_MapPrograms[bvh ? 0 : 1][map_program_index(view)];
-			if (p.id != 0) return true;
-			if (p.failed) return false;
-			return build_program(p, std::string("#define ENV_MAP\n") + (bvh ? "" : "#define NO_BVH\n") + view_defines(view),
-				"for a sky with a map");
-		}
-		if (bvh) return shows_light(view) || ensure_debug_program(view);
-		DebugProgram& p = no_bvh_program(view);
-		if (p.id != 0) return true;
-		if (p.failed) return false;
-		return build_program(p, std::string("#define NO_BVH\n") + view_defines(view), "without the BVH");
-	}
-
-	RaytracerSystem::ProgramRef RaytracerSystem::program_for(DebugView view, bool bvh) {
-		if (m_EnvMap && traces_paths(view)) {
-			const DebugProgram& p = m_MapPrograms[bvh ? 0 : 1][map_program_index(view)];
-			return { p.id, &p.loc };
-		}
-		if (!bvh) {
-			const DebugProgram& p = no_bvh_program(view);
-			return { p.id, &p.loc };
-		}
-		if (shows_light(view)) return { m_ComputeShaderProgram, &m_Loc };
-		const DebugProgram& p = m_DebugPrograms[debug_program_index(view)];
-		return { p.id, &p.loc };
+	void RaytracerSystem::unload_builds() {
+		for (auto& kind : m_Builds)
+			for (auto& walk : kind)
+				for (Build& b : walk) b.program.unload();
 	}
 
 	void RaytracerSystem::recreate_accum_texture() {
@@ -256,7 +233,7 @@ namespace raytrail::systems {
 			rlUnloadTexture(m_AccumTextureId);
 			m_AccumTextureId = 0;
 		}
-		if (m_ComputeShaderProgram == 0) return;
+		if (!gpu_ready()) return;
 		m_AccumTextureId = rlLoadTexture(nullptr, m_Width, m_Height, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
 	}
 
@@ -282,26 +259,8 @@ namespace raytrail::systems {
 			m_EnvSamplingTexture = 0;
 		}
 
-		// Zeroed so the destructor's on_stop() doesn't delete it a second time
-		// (by then the id may name another program, or the context be gone).
-		if (m_ComputeShaderProgram != 0) {
-			rlUnloadShaderProgram(m_ComputeShaderProgram);
-			m_ComputeShaderProgram = 0;
-		}
-		for (DebugProgram& p : m_DebugPrograms) {
-			if (p.id != 0) rlUnloadShaderProgram(p.id);
-			p = DebugProgram{}; // the next on_start may manage a failed one
-		}
-		for (DebugProgram& p : m_NoBvhPrograms) {
-			if (p.id != 0) rlUnloadShaderProgram(p.id);
-			p = DebugProgram{};
-		}
-		for (auto& builds : m_MapPrograms) {
-			for (DebugProgram& p : builds) {
-				if (p.id != 0) rlUnloadShaderProgram(p.id);
-				p = DebugProgram{};
-			}
-		}
+		// (The shader's builds stay for the next on_start: see there.)
+		m_HasImage = m_Compiling = false;
 
 		// Delete SSBOs from VRAM
 		if (m_ssboNodes != 0) rlUnloadShaderBuffer(m_ssboNodes);
@@ -351,6 +310,8 @@ namespace raytrail::systems {
 
 		m_Width = width;
 		m_Height = height;
+		m_SampleTimer.reset(); // (of another number of pixels)
+		m_CpuSampleMs = -1.0f;
 
 		m_AccumulationBuffer.assign(width * height, Vector3{ 0.0f, 0.0f, 0.0f });
 		m_AccumulationSquares.assign(width * height, 0.0f);
@@ -440,8 +401,10 @@ namespace raytrail::systems {
 		// scene — that's the conditional block above).
 		reset_accumulation();
 
-		for (int i = 0; i < samples; ++i)
+		for (int i = 0; i < samples; ++i) {
 			on_update(registry, camera, cam_transform);
+			if (m_Compiling) break; // no image this frame: the next one asks again
+		}
 
 		accumulate = saved_accumulate;
 		preview_samples = saved_target;
@@ -663,15 +626,35 @@ namespace raytrail::systems {
 		}
 
 
-		// The GPU renders the debug views with its debug build of the shader,
-		// and each side of the image without the BVH with a build of its own;
-		// it leaves them to the CPU when a build it needs failed.
+		// The GPU renders each kind of view, and each side of the image without the
+		// BVH, with a build of the shader of its own: while one it needs compiles,
+		// there's nothing to render with (compile_in_background). It leaves the view
+		// to the CPU when one failed.
 		const DebugView view = debug_view;
 		const bool image_light = traces_image(view);
-		if (current_backend == RenderBackend::GPU && m_ComputeShaderProgram != 0 && ensure_program(view, techniques.bvh) &&
-			(compare_column(m_Width) >= m_Width || ensure_program(view, compared_techniques().bvh))) {
+		bool on_gpu = current_backend == RenderBackend::GPU && gpu_ready();
+		m_Compiling = false;
+		if (on_gpu) {
+			using State = raytrail::render::ComputeProgram::State;
+			// (Both sides' first, so that they compile at the same time.)
+			const State left = update_build(view, techniques.bvh);
+			const State right = compare_column(m_Width) < m_Width ? update_build(view, compared_techniques().bvh) : left;
+			on_gpu = left != State::Failed && right != State::Failed;
+			if (on_gpu && (left == State::Compiling || right == State::Compiling)) {
+				m_Compiling = true;
+				m_HasImage = false;
+				m_ActiveRegistry = nullptr;
+				return;
+			}
+		}
+		const bool timed = compare == Compare::Triangles;
+		m_SampledOnGpu = on_gpu;
+		if (on_gpu) {
+			if (timed) m_SampleTimer.begin();
 			render_gpu_path(registry, camera, cam_transform);
+			if (timed) m_SampleTimer.end();
 		} else {
+			const auto started = std::chrono::steady_clock::now();
 			std::vector<int> rows(m_Height);
 			std::iota(rows.begin(), rows.end(), 0);
 			const uint32_t frame_hash = pcg_mix(static_cast<uint32_t>(m_TotalFramesRendered) + seed_salt * 1000003u);
@@ -770,11 +753,17 @@ namespace raytrail::systems {
 				}
 				});
 			m_Shown = all_bounces();
+			if (timed) {
+				const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
+				m_CpuSampleMs = m_CpuSampleMs < 0.0f ? ms : m_CpuSampleMs + 0.2f * (ms - m_CpuSampleMs);
+			}
 
 			// CPU path: upload the pixel buffer to the texture.
 			UpdateTexture(m_OutputTexture, m_PixelData.data());
 		}
 		// GPU path writes directly into m_OutputTexture via compute shader — no upload needed.
+
+		m_HasImage = true;
 
 		if (accumulate) m_FrameCount++;
 		m_TotalFramesRendered++;
@@ -1224,7 +1213,7 @@ namespace raytrail::systems {
 			p.transmission = 0.0f;
 			p.roughness = 1.0f;
 		}
-		Vector3 shadow_origin = Vector3Add(p.hit_point, Vector3Scale(p.normal, 0.001f));
+		const Vector3 shadow_origin = Vector3Add(p.hit_point, Vector3Scale(p.own_normal, p.lift));
 		if (record) {
 			PathVertex& v = vertex();
 			v.position = p.hit_point;
@@ -1320,9 +1309,10 @@ namespace raytrail::systems {
 					bounce_dir, Vector3Scale(random_unit_vector(seed), p.roughness)));
 			}
 
-			const Vector3 bounce_origin = Vector3DotProduct(bounce_dir, p.normal) < 0.0f
-				? Vector3Subtract(p.hit_point, Vector3Scale(p.normal, 0.001f))
-				: Vector3Add(p.hit_point, Vector3Scale(p.normal, 0.001f));
+			// On the side it goes on by: the surface's own, whatever a model's mixed
+			// normal says.
+			const float side = Vector3DotProduct(bounce_dir, p.own_normal) < 0.0f ? -RAY_LIFT : RAY_LIFT;
+			const Vector3 bounce_origin = Vector3Add(p.hit_point, Vector3Scale(p.own_normal, side));
 
 			const Vector3 next_throughput = { throughput.x * weight.x, throughput.y * weight.y, throughput.z * weight.z };
 			const float survival = roulette(next_throughput);
@@ -1512,6 +1502,7 @@ namespace raytrail::systems {
 				const auto& tri = blas->m_triangles[blas->m_triangle_indices[j]];
 				raytrail::render::gpu::GPUTriangle g_tri;
 				g_tri.v0 = tri.v0; g_tri.v1 = tri.v1; g_tri.v2 = tri.v2;
+				g_tri.n0 = tri.n0; g_tri.n1 = tri.n1; g_tri.n2 = tri.n2;
 				m_GPUTriangles.push_back(g_tri);
 			}
 		}
@@ -1576,6 +1567,8 @@ namespace raytrail::systems {
 			}
 
 			// --- Setup Material ---
+			// One each, in the primitive's own place: raytracer.comp finds a hit's
+			// primitive by its material.
 			raytrail::render::gpu::GPUMaterial gpu_mat{};
 			if (mat) {
 				gpu_mat.base_color = raytrail::raytracing::to_linear(mat->albedo);
@@ -1600,7 +1593,7 @@ namespace raytrail::systems {
 
 			// --- Collect emissive area lights (for Next Event Estimation) ---
 			// Any object with a non-zero emission becomes a sphere light so it can
-			// illuminate the rest of the scene. Infinite planes are skipped: their
+			// illuminate the rest of the scene. Planes are skipped: a floor's
 			// bounding sphere would be enormous and behave like a sky-sized light.
 			if (gpu_mat.emission > 0.0f && t) {
 				bool is_plane = shape && shape->type == raytrail::components::Shape3DComponent::Plane;
@@ -1900,12 +1893,12 @@ namespace raytrail::systems {
 		const GpuUniformLocs* loc = nullptr;
 		for (const auto& side : sides) {
 			if (side.to <= side.from) continue;
-			const ProgramRef program = program_for(debug_view, side.tech.bvh);
-			if (program.id == 0) continue; // (on_update checked; never, then)
-			if (program.id != enabled) {
-				rlEnableShader(program.id);
-				enabled = program.id;
-				loc = program.loc;
+			const Build& build = build_of(debug_view, side.tech.bvh, m_EnvMap != nullptr);
+			if (build.program.id() == 0) continue; // (on_update checked; never, then)
+			if (build.program.id() != enabled) {
+				enabled = build.program.id();
+				rlEnableShader(enabled);
+				loc = &build.loc;
 				use(*loc);
 			}
 			const int bits = side.tech.bits();

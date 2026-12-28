@@ -161,6 +161,12 @@ namespace editor {
 		return out;
 	}
 
+	std::string thousands(int count) {
+		std::string text = std::to_string(count);
+		for (int at = static_cast<int>(text.size()) - 3; at > 0; at -= 3) text.insert(static_cast<size_t>(at), " ");
+		return text;
+	}
+
 	const char* window_title(const char* english) {
 		static std::string key;
 		key.assign("\x1e").append(english);

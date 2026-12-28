@@ -57,6 +57,7 @@
 
 #include <raytrail/core/engine.hpp>
 #include <raytrail/core/vfs.hpp>
+#include <raytrail/core/discrete_gpu.hpp>
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/render/renderer.hpp>
 #include <raytrail/scene/environment.hpp>
@@ -75,15 +76,6 @@
 using Clock = std::chrono::steady_clock;
 using raytrail::systems::DebugView;
 using raytrail::systems::RenderBackend;
-
-#ifdef _WIN32
-// Hybrid-GPU laptops: ask the NVIDIA/AMD drivers for the discrete GPU. A new
-// executable otherwise gets the integrated one, and the GPU timings with it.
-extern "C" {
-	__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
-	__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
-}
-#endif
 
 namespace {
 
@@ -315,7 +307,7 @@ int main(int argc, char** argv) {
 	// Without its compute shader the tracer renders on the CPU instead, which
 	// would be timed and reported as the GPU.
 	if (backend == RenderBackend::GPU && !rt.gpu_ready()) {
-		std::fprintf(stderr, "the GPU backend is unavailable (raytracer.comp did not build)\n");
+		std::fprintf(stderr, "the GPU backend is unavailable (no raytracer.comp)\n");
 		return 1;
 	}
 

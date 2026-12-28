@@ -31,4 +31,5 @@ namespace raytrail::audio {
 
 	// Must be called once per frame if any music is playing.
 	void     update();
+	bool     music_playing(); // some is: neither stopped, nor paused, nor over
 }

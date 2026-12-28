@@ -9,6 +9,7 @@
 
 #include <raytrail/core/application.hpp>
 #include <raytrail/ecs/components.hpp>
+#include <raytrail/render/gpu_timer.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
 
 // --- Panels ---
@@ -69,6 +70,7 @@ namespace editor {
 		void poll_shortcuts();
 		void draw_raster_view(const raytrail::components::TransformComponent* view_t,
 			const raytrail::components::CameraComponent* view_c);
+		void draw_triangles_side();
 		void draw_menu_bar();
 		void draw_toolbar();
 		void draw_status_bar();
@@ -81,11 +83,7 @@ namespace editor {
 		void update_window_title();
 
 		// What the tracer shows and how it estimates it (the Raytracer Settings,
-		// a lesson). On the GPU a build of the kernel it hasn't compiled yet (the
-		// whole path tracer: the Bounces and Noise views, the image without the
-		// BVH) freezes the window for seconds while the driver compiles it, so a
-		// toast says so first and the change follows a few frames later, once the
-		// toast is on screen.
+		// a lesson).
 		void set_tracer(raytrail::systems::DebugView view, raytrail::systems::RaytracerSystem::Techniques techniques,
 			raytrail::systems::RaytracerSystem::Compare compare);
 
@@ -126,7 +124,22 @@ namespace editor {
 		// until the preview has all its samples.
 		void apply_frame_pacing();
 		void update_render_pacing();
-		bool m_RenderIdle = false; // Render mode with a converged preview
+		bool m_RenderIdle = false; // Render mode with a converged preview, or its shader compiling
+
+		// With nobody at the keyboard or the mouse and nothing moving on screen for a
+		// while, the editor idles: ten frames a second, to spare the battery and the
+		// fan. The first input ends it at once (raytrail::set_idle_wait).
+		void update_idle(float dt);
+		bool drawing_changed();    // ImGui drew something else than when last asked
+		bool moves_unseen() const; // something moves that ImGui's drawing doesn't tell
+		// Whether the frame rate tells how fast the editor goes: not while it idles,
+		// nor for a moment after, which raylib's average still counts.
+		bool at_full_rate() const { return m_Awake > 0.8f; }
+		// Seconds since someone used the keyboard or the mouse, since they did or
+		// something moved, since the drawing was looked at, and since it last idled.
+		float m_Unused = 0.0f, m_Still = 0.0f, m_Unlooked = 0.0f, m_Awake = 1.0f;
+		std::vector<ImDrawVert> m_Drawing; // what ImGui had drawn when it was
+		float m_FrameTime = 0.0f; // on_update's, for ImGui's clock to go by
 
 		// The dock layouts: Edit's, Render's and Learn's. Create swaps Edit's and
 		// Render's as it crosses between them (Play shares Edit's; with Per-Mode
@@ -141,6 +154,10 @@ namespace editor {
 		// Learn's layout when none was saved: its page on the left, the Scene View
 		// beside it, the Path Inspector under that.
 		void build_learn_layout(ImGuiID dockspace);
+		// Puts a layout on screen. One saved before a panel existed doesn't say where it
+		// goes: the panel then finds a place of its own, as the first time it opened, and
+		// doesn't float where the layout before had it.
+		void load_layout(const std::string& ini);
 
 		// --- Layout persistence (explicit-save model) ---
 		// ImGui's continuous imgui.ini autosave is disabled. Within a session,
@@ -383,28 +400,9 @@ namespace editor {
 		// --- Sub-Systems ---
 		raytrail::systems::RaytracerSystem m_Raytracer;
 
-		// A view and techniques whose GPU build still has to be compiled: they
-		// take over a few frames later, so that the toast saying the window is
-		// about to freeze while it compiles is on screen first (set_tracer).
-		raytrail::systems::DebugView m_PendingView = raytrail::systems::DebugView::Image;
-		raytrail::systems::RaytracerSystem::Techniques m_PendingTechniques{};
-		raytrail::systems::RaytracerSystem::Compare m_PendingCompare = raytrail::systems::RaytracerSystem::Compare::None;
-		int m_PendingTracerFrames = 0;
-
 		// The scene's environment as it was when a widget of Raytracer Settings >
 		// Environment began to change it: the undo step's state before.
 		raytrail::scene::Environment m_EnvironmentBeforeEdit;
-
-		// A sky with an HDR map renders on the GPU with builds of the kernel of its
-		// own, compiled the first time one is needed, with the window frozen for
-		// seconds. Before the tracer renders with one not compiled yet (`view`,
-		// `techniques`, `compare`, as it will render), a toast says so, and the
-		// tracer holds for a few frames, so that the toast is on screen first.
-		// True while it holds.
-		bool hold_for_sky_build(raytrail::systems::DebugView view, const raytrail::systems::RaytracerSystem::Techniques& techniques,
-			raytrail::systems::RaytracerSystem::Compare compare);
-		int m_SkyBuildFrames = 0;
-		std::string m_SkyBuildAnnounced; // the map the toast was for: said once per map
 
 		// --- Learn mode ---
 		LearnPanel m_LearnPanel;
@@ -422,6 +420,7 @@ namespace editor {
 			raytrail::systems::RaytracerSystem::Techniques techniques{};
 			raytrail::systems::RaytracerSystem::Compare compare = raytrail::systems::RaytracerSystem::Compare::None;
 			float compare_split = 0.5f;
+			raytrail::render::Shown triangles_shown = raytrail::render::Shown::Lit;
 			float aperture = 0.0f, focus_distance = 10.0f;
 			int cost_scale = 50;
 			float noise_scale = 0.1f;
@@ -449,6 +448,7 @@ namespace editor {
 		// Learn's dock layout is still to be made (see build_learn_layout), once the
 		// dockspace is known: the id of the editor's dockspace, from the last frame.
 		bool m_BuildLearnLayout = false;
+		bool m_PlaceTrailView = true; // the layout on screen doesn't say where it goes: it waits for a place
 		ImGuiID m_DockspaceId = 0;
 
 		// Play mode renders through the path tracer (the Play button's menu, set in
@@ -463,6 +463,7 @@ namespace editor {
 		ContentBrowserPanel m_BrowserPanel;
 		ConsolePanel m_ConsolePanel;
 		ViewportPanel m_ViewportPanel;
+		raytrail::render::GpuTimer m_TrianglesTimer; // of draw_triangles_side
 		PathInspectorPanel m_PathInspectorPanel; // Render mode: a pixel's path, ray by ray
 		TrailViewPanel m_TrailViewPanel;             // its paths in 3D, from a camera of their own
 		CameraPreviewPanel m_CameraPreviewPanel;     // what the selected camera sees

@@ -5,12 +5,42 @@ layout(rgba8, binding = 0) uniform image2D img_output;
 layout(rgba32f, binding = 1) uniform image2D img_accum;
 
 // ============================================================================
+// WRITTEN FOR A GPU
+// ============================================================================
+// A GPU core keeps many groups of threads in flight, to have work while some of
+// them wait for memory. Each value a thread keeps alive takes registers that
+// another group could be using, and what doesn't fit goes to slower memory.
+// Nothing says so: the GPU reads 100% busy and the image comes out the same, only
+// later. So this file keeps four rules. The first three made it 2.2 times faster
+// on an RTX 4070 Laptop, and 1.15 times on an Intel UHD, which minds less. What
+// breaking each one costs was measured on the RTX:
+//
+//   One walk of the scene. The compiler writes a function out again at every
+//   place that calls it, with registers of its own, and the walk is most of this
+//   kernel. So the path's rays and the shadow rays all go through the one call of
+//   traverse_scene in main's loop, which traces one ray a turn, whichever comes
+//   next. A second call: 1.2 times slower. (It compiles in a second, too; with
+//   the four calls it had, NVIDIA's compiler took 15.)
+//
+//   A first value for every variable. One that only a branch sets might still
+//   hold, for all the compiler can tell, what an earlier turn of the loop left in
+//   it, so it is kept alive all the way round. The hits alone, without: 1.3 times
+//   slower.
+//
+//   One way out of a function. A return halfway becomes a loop of a single turn
+//   to break out of and, from inside a loop, a flag and a copy of the result kept
+//   alive. In the tests of the boxes and triangles alone: 1.2 times slower.
+//
+//   No array indexed at run time but walk_stack, whose comment tells why. A second
+//   stack: 1.8 times slower.
+
+// ============================================================================
 // MEMORY STRUCTURES (must match gpu_types.hpp exactly)
 // ============================================================================
 struct GPUTriangle {
-    vec3 v0; float pad0;
-    vec3 v1; float pad1;
-    vec3 v2; float pad2;
+    vec3 v0; uint n0; // each vertex with its normal, packed (see unpack_normal)
+    vec3 v1; uint n1;
+    vec3 v2; uint n2;
 };
 struct GPUNode {
     vec3 bounds_min; uint left_child;
@@ -78,10 +108,11 @@ uniform vec3  sky_zenith;
 uniform float sky_intensity;
 #ifdef ENV_MAP
 // The build for a sky with an HDR map (render/environment_map.hpp), made the
-// first time a scene's sky has one: in the image's kernel, a few lines of it
-// made every image 1.4x slower, a gradient sky's too (measured). The
-// equirectangular image on a texture unit of its own, turned by env_turn of a
-// turn, and its average radiance over the sphere (the ambient fill's light).
+// first time a scene's sky has one, so that the gradient's carries none of its
+// code (3% slower with it on an Intel UHD, no slower on an RTX 4070 Laptop;
+// measured). The equirectangular image on a texture unit of its own, turned by
+// env_turn of a turn, and its average radiance over the sphere (the ambient
+// fill's light).
 uniform sampler2D env_map;
 uniform float env_turn;
 uniform vec3  env_average;
@@ -124,7 +155,7 @@ uniform float last_weight;
 // The Noise view's build: the image traced and summed as usual, shown as how
 // uncertain each pixel still is, on the heat scale with this relative error
 // at the top. A build of its own: in the image's kernel, the few lines it
-// takes made the image 1.4 times slower (measured).
+// takes would make the image 4% slower (measured).
 uniform float noise_scale;
 #endif
 
@@ -137,11 +168,10 @@ float bounce_weight(int bounce) {
 // event estimation, 2 cosine-weighted diffuse bounces (else uniform over the
 // hemisphere), 4 the Russian roulette, 8 multiple importance sampling of the
 // emitters (with next event estimation, soft shadows and GI). All on for the
-// image as usual. A
-// uniform, not chosen per pixel: holding a per-pixel choice through the loop
-// made the kernel 1.6x slower (measured). So the split screen is two
-// dispatches, each over its columns (column_offset to column_end) with its
-// side's techniques; without one, a dispatch covers every column.
+// image as usual. A uniform, not chosen per pixel: holding one more value
+// through the loop would make the kernel 4% slower (measured). So the split
+// screen is two dispatches, each over its columns (column_offset to column_end)
+// with its side's techniques; without one, a dispatch covers every column.
 uniform int   techniques;
 uniform int   column_offset;
 uniform int   column_end;
@@ -166,9 +196,8 @@ uniform int   num_primitives;
 //   DEBUG_VIEWS + DEBUG_CAMERA_RAY  Normals, Albedo, BVH Cost: the camera ray
 //                                   only, its BVH work counted
 //   DEBUG_VIEWS                     Bounces: the whole path, and how far it went
-// Two builds rather than one because the camera ray's compiles in a fraction
-// of a second, while the whole path tracer's takes several seconds the first
-// time (before the driver caches it): only Bounces waits for that.
+// Two builds rather than one because the camera ray's is a fraction of the whole
+// path tracer's: its views are quick to draw, and to compile.
 #ifdef DEBUG_VIEWS
 const int DEBUG_NORMALS  = 1; // the values of RaytracerSystem's DebugView
 const int DEBUG_ALBEDO   = 2;
@@ -189,12 +218,20 @@ int dbg_primitives = 0;       // shapes and triangles tested (as BvhCost counts)
 
 const float PI     = 3.14159265359;
 const float INV_PI = 0.31830988618;
+// How far off a surface the rays that leave it start, at least: any closer, and
+// rounding could have them meet it again.
+const float RAY_LIFT = 0.001;
 
 // ============================================================================
 // TYPES
 // ============================================================================
 struct Ray { vec3 origin; vec3 direction; };
-struct HitInfo { float t; vec3 normal; int mat_index; bool front_face; };
+// Where a ray meets a surface, t along it, and which way the surface faces there, on
+// the ray's side. normal is the one light sees: a model's is mixed from those of its
+// vertices (triangle_facing), any other shape's its own. own_normal is the surface's:
+// what is inside and what is out of it; and lift, how far along it the rays that leave
+// start.
+struct HitInfo { float t; vec3 normal; vec3 own_normal; float lift; int mat_index; bool front_face; };
 
 // ============================================================================
 // RNG
@@ -207,12 +244,13 @@ uint pcg_hash(inout uint seed) {
 }
 float random_float(inout uint seed) { return float(pcg_hash(seed)) / 4294967295.0; }
 vec3 random_unit_vector(inout uint seed) {
+    vec3 unit = vec3(0.0, 1.0, 0.0);
     for (int i = 0; i < 32; i++) {
         vec3 p = vec3(random_float(seed)*2.0-1.0, random_float(seed)*2.0-1.0, random_float(seed)*2.0-1.0);
         float lsq = dot(p, p);
-        if (lsq > 0.001 && lsq <= 1.0) return p * inversesqrt(lsq);
+        if (lsq > 0.001 && lsq <= 1.0) { unit = p * inversesqrt(lsq); break; }
     }
-    return vec3(0.0, 1.0, 0.0);
+    return unit;
 }
 float halton(uint index, uint base) {
     float f = 1.0, r = 0.0;
@@ -280,8 +318,6 @@ bool sample_env(inout uint seed, out vec3 dir, out float pdf) {
     return pdf > 0.0;
 }
 // That density for any unit direction (EnvironmentMap::pdf): 0 straight up or down.
-// Computed in full and chosen at the end: an early return there made the whole
-// kernel 1.4x slower, though it runs once a path (measured).
 vec2 env_uv(vec3 dir);
 float env_pdf(vec3 dir) {
     float s = sqrt(max(0.0, 1.0 - dir.y * dir.y));
@@ -355,141 +391,227 @@ float intersect_aabb(vec3 origin, vec3 inv_dir, vec3 bmin, vec3 bmax, float max_
     vec3 t2 = (bmax - origin) * inv_dir;
     float t_min = max(max(min(t1.x,t2.x), min(t1.y,t2.y)), min(t1.z,t2.z));
     float t_max = min(min(max(t1.x,t2.x), max(t1.y,t2.y)), max(t1.z,t2.z));
-    if (t_max < 0.0 || t_min > t_max || t_min > max_t) return 1e38;
-    return t_min;
+    return t_max < 0.0 || t_min > t_max || t_min > max_t ? 1e38 : t_min;
 }
 
 // ============================================================================
 // PRIMITIVE INTERSECTIONS
 // ============================================================================
-bool intersect_sphere(Ray ray, mat4 inv_model, mat4 normal_mat, out float world_t, out vec3 world_n) {
-    vec3 lo = rl_transform_point(inv_model, ray.origin);
-    vec3 ld = rl_transform_dir(inv_model, ray.direction);
-    float scale = length(ld); // a world distance d spans d*scale in local space
-    ld /= scale;
+// Each in the shape's own space, where it is always the same one: the sphere of
+// radius 1, the square from -1 to 1 lying at y = 0, the cube from -1 to 1.
+// traverse_scene brings the ray there (lo, and ld of length 1) and takes back the
+// distance t and the normal n, which mean something only when the test returns true.
+bool intersect_sphere(vec3 lo, vec3 ld, out float t, out vec3 n) {
     float b = 2.0 * dot(lo, ld), c = dot(lo, lo) - 1.0;
     float disc = b*b - 4.0*c;
-    if (disc < 0.0) return false;
-    float sq = sqrt(disc), t = (-b - sq) * 0.5;
-    if (t < 0.001) t = (-b + sq) * 0.5;
-    if (t < 0.001) return false;
-    vec3 local_hit = lo + ld * t;
-    world_t = t / scale;
-    world_n = normalize(rl_transform_dir(normal_mat, local_hit));
-    return true;
+    float sq = sqrt(max(disc, 0.0));
+    t = (-b - sq) * 0.5;
+    if (t < 0.001) t = (-b + sq) * 0.5; // from inside, the far side
+    n = lo + ld * t;
+    return disc >= 0.0 && t >= 0.001;
 }
 
-bool intersect_plane(Ray ray, mat4 inv_model, mat4 normal_mat, out float world_t, out vec3 world_n) {
-    vec3 lo = rl_transform_point(inv_model, ray.origin);
-    vec3 ld = rl_transform_dir(inv_model, ray.direction);
-    float scale = length(ld); // a world distance d spans d*scale in local space
-    ld /= scale;
-    if (abs(ld.y) < 1e-8) return false;
-    float t = -lo.y / ld.y;
-    if (t < 0.001) return false;
-    // A square 1000 units from its centre to each side, as far as its box in
-    // the BVH reaches (bvh.hpp's PLANE_HALF_EXTENT): the BVH must change what a
-    // ray costs, not what it finds. Row i of the inverse model matrix is one
-    // over the scale along axis i long: 1000 world units in local ones.
+// The square has no back: its normal faces the ray.
+bool intersect_plane(vec3 lo, vec3 ld, out float t, out vec3 n) {
+    t = -lo.y / ld.y;
+    n = vec3(0.0, ld.y < 0.0 ? 1.0 : -1.0, 0.0);
     vec3 lh = lo + ld * t;
-    if (abs(lh.x) > 1000.0 * length(inv_model[0].xyz) || abs(lh.z) > 1000.0 * length(inv_model[2].xyz)) return false;
-    world_t = t / scale;
-    world_n = normalize(rl_transform_dir(normal_mat, vec3(0.0, 1.0, 0.0)));
-    return true;
+    return abs(ld.y) >= 1e-8 && t >= 0.001 && abs(lh.x) <= 1.0 && abs(lh.z) <= 1.0;
 }
 
-bool intersect_cube(Ray ray, mat4 inv_model, mat4 normal_mat, out float world_t, out vec3 world_n) {
-    vec3 lo = rl_transform_point(inv_model, ray.origin);
-    vec3 ld = rl_transform_dir(inv_model, ray.direction);
-    float scale = length(ld); // a world distance d spans d*scale in local space
-    ld /= scale;
-    float t_enter = -1e38, t_exit = 1e38;
-    int hit_axis = -1; float hit_sign = 1.0;
-    int exit_axis = -1; float exit_sign = 1.0;
-    for (int axis = 0; axis < 3; axis++) {
-        float d = (axis==0)?ld.x:(axis==1)?ld.y:ld.z;
-        float o = (axis==0)?lo.x:(axis==1)?lo.y:lo.z;
-        if (abs(d) < 1e-8) { if (abs(o) > 1.0) return false; continue; }
-        float inv_d = 1.0/d, t1=(-1.0-o)*inv_d, t2=(1.0-o)*inv_d, s=-1.0;
-        if (t1>t2){float tmp=t1;t1=t2;t2=tmp;s=1.0;}
-        if (t1>t_enter){t_enter=t1;hit_axis=axis;hit_sign=s;}
-        // The exit face on this axis is the opposite one → opposite sign.
-        if (t2<t_exit){t_exit=t2;exit_axis=axis;exit_sign=-s;}
-        if (t_enter>t_exit) return false;
-    }
-    // Entry face when the ray starts outside; exit face when it starts inside
-    // (a refracted interior ray needs the back face so Beer–Lambert sees the
-    // interior distance) — mirrors the sphere's far-hit fallback / CPU intersect_obb.
-    float t_local = t_enter; int face_axis = hit_axis; float face_sign = hit_sign;
-    if (t_enter < 0.001) { t_local = t_exit; face_axis = exit_axis; face_sign = exit_sign; }
-    if (t_local < 0.001 || face_axis < 0) return false;
-    world_t = t_local / scale;
-    vec3 local_n = vec3(0.0);
-    if(face_axis==0)local_n.x=face_sign; else if(face_axis==1)local_n.y=face_sign; else local_n.z=face_sign;
-    world_n = normalize(rl_transform_dir(normal_mat, local_n));
-    return true;
+// The cube is what three slabs share, one along each axis: the ray is in it from
+// the last one it enters to the first one it leaves.
+bool intersect_cube(vec3 lo, vec3 ld, out float t, out vec3 n) {
+    vec3 inv = 1.0 / ld;
+    vec3 a = (-1.0 - lo) * inv, b = (1.0 - lo) * inv;
+    vec3 enter = min(a, b), leave = max(a, b);
+    // A slab the ray runs along has no crossings: it holds the ray all the way
+    // or, from outside, never.
+    bvec3 along = lessThan(abs(ld), vec3(1e-8));
+    bvec3 outside = greaterThan(abs(lo), vec3(1.0));
+    bool missed = (along.x && outside.x) || (along.y && outside.y) || (along.z && outside.z);
+    enter = mix(enter, vec3(-1e38), along);
+    leave = mix(leave, vec3(1e38), along);
+    float t_enter = max(max(enter.x, enter.y), enter.z);
+    float t_exit  = min(min(leave.x, leave.y), leave.z);
+    // The entry face when the ray starts outside; the exit face when it starts
+    // inside (a refracted interior ray needs the back face so Beer–Lambert sees
+    // the interior distance): as the sphere's far side, and the CPU's
+    // intersect_obb.
+    bool inside = t_enter < 0.001;
+    t = inside ? t_exit : t_enter;
+    vec3 face = inside ? leave : enter;
+    // The normal of the axis crossed at t: against the ray where it comes in, and
+    // with it where it goes out.
+    vec3 side = mix(vec3(-1.0), vec3(1.0), greaterThan(ld, vec3(0.0))) * (inside ? 1.0 : -1.0);
+    n = face.x == t ? vec3(side.x, 0.0, 0.0) : face.y == t ? vec3(0.0, side.y, 0.0) : vec3(0.0, 0.0, side.z);
+    return !missed && t_enter <= t_exit && t >= 0.001;
 }
 
+// The test for a shape of this type.
+bool intersect_shape(int type, vec3 lo, vec3 ld, out float t, out vec3 n) {
+    bool hit = false;
+    t = 0.0;
+    n = vec3(0.0, 1.0, 0.0);
+    if (type == 0) hit = intersect_sphere(lo, ld, t, n);
+    else if (type == 1) hit = intersect_plane(lo, ld, t, n);
+    else if (type == 2) hit = intersect_cube(lo, ld, t, n);
+    return hit;
+}
+
+// Möller and Trumbore's test: u and v are where in the triangle the ray crosses
+// its plane, a the determinant (0 when the ray runs along the plane).
 bool intersect_triangle_mt(vec3 ro, vec3 rd, vec3 v0, vec3 v1, vec3 v2, out float t) {
-    vec3 e1=v1-v0, e2=v2-v0, h=cross(rd,e2);
-    float a=dot(e1,h); if(abs(a)<1e-8) return false;
-    float f=1.0/a; vec3 s=ro-v0; float u=f*dot(s,h);
-    if(u<0.0||u>1.0) return false;
-    vec3 q=cross(s,e1); float v=f*dot(rd,q);
-    if(v<0.0||u+v>1.0) return false;
-    t=f*dot(e2,q); return t>0.001;
+    vec3 e1 = v1 - v0, e2 = v2 - v0, h = cross(rd, e2);
+    float a = dot(e1, h), f = 1.0 / a;
+    vec3 s = ro - v0, q = cross(s, e1);
+    float u = f * dot(s, h), v = f * dot(rd, q);
+    t = f * dot(e2, q);
+    return abs(a) >= 1e-8 && u >= 0.0 && u <= 1.0 && v >= 0.0 && u + v <= 1.0 && t > 0.001;
 }
 
 // ============================================================================
-// BLAS TRAVERSAL
+// SMOOTH MODELS
 // ============================================================================
-bool traverse_blas(vec3 ro, vec3 rd, int blas_root, float max_t, out float best_t, out vec3 best_n) {
-    vec3 inv_dir = safe_inv_dir(rd); best_t = max_t; bool hit = false;
-    int stack[64]; int top=0; stack[top++]=blas_root;
-    while (top > 0) {
-        GPUNode node = blas_nodes[stack[--top]];
-        if (intersect_aabb(ro, inv_dir, node.bounds_min, node.bounds_max, best_t) >= 1e37) continue;
-        COUNT_NODE();
-        // Descend along the nearer child, pushing the farther one, until a
-        // leaf (or a node whose children both miss).
-        bool at_leaf = true;
-        while (node.count == 0u) {
+// A model's triangles stand for a smooth surface, and each vertex brings the normal
+// that surface has there (raytracing_math.cpp has the same functions). A unit vector in
+// 32 bits, less than a hundredth of a degree off: folded onto an octahedron, whose
+// faces unfold into a square, and 16 bits for each of its two sides (Cigolle et al.
+// 2014).
+vec3 unpack_normal(uint bits) {
+    vec2 s = unpackSnorm2x16(bits);
+    vec3 n = vec3(s, 1.0 - abs(s.x) - abs(s.y));
+    float fold = max(-n.z, 0.0);
+    n.x += n.x >= 0.0 ? -fold : fold;
+    n.y += n.y >= 0.0 ? -fold : fold;
+    return normalize(n);
+}
+
+// Which way a triangle faces where a ray meets it, at p, all in the model's space: its
+// own normal and the one its vertices' give there, both on the ray's side, and how far
+// over the triangle the smooth surface passes. True when the ray comes from the side
+// its own normal points to.
+bool triangle_facing(GPUTriangle tri, vec3 p, vec3 dir, out vec3 own, out vec3 mixed, out float height) {
+    vec3 e1 = tri.v1 - tri.v0, e2 = tri.v2 - tri.v0, q = p - tri.v0;
+    vec3 n = cross(e1, e2); // as long as twice the triangle's area
+    // Each vertex's weight: the area of the triangle that p makes with the other two,
+    // over the whole one's. The three add up to 1.
+    float w1 = dot(cross(q, e2), n) / dot(n, n);
+    float w2 = dot(cross(e1, q), n) / dot(n, n);
+    float w0 = 1.0 - w1 - w2;
+
+    bool  front = dot(n, dir) < 0.0;
+    float side = front ? 1.0 : -1.0;
+    vec3  n0 = side * unpack_normal(tri.n0);
+    vec3  n1 = side * unpack_normal(tri.n1);
+    vec3  n2 = side * unpack_normal(tri.n2);
+    own   = side * normalize(n);
+    mixed = normalize(w0 * n0 + w1 * n1 + w2 * n2);
+    // Where the smooth surface is convex it bulges over the triangle: half as high as
+    // the planes that touch it at the vertices, which their normals stand on. The rays
+    // that leave p start up there (Hanika 2021): from the triangle itself, those of a
+    // light the mixed normal does see but the triangle doesn't would end on the
+    // triangle, and the shadow's edge would show every one of them.
+    height = 0.5 * (w0 * max(0.0, dot(tri.v0 - p, n0))
+                  + w1 * max(0.0, dot(tri.v1 - p, n1))
+                  + w2 * max(0.0, dot(tri.v2 - p, n2)));
+    return front;
+}
+
+// `normal` as a ray along `dir` can see it. Along a model's edge, the mixed one can face
+// away from the ray that hit it: it's turned back until it's just in sight.
+vec3 in_sight(vec3 normal, vec3 dir) {
+    return normalize(normal - dir * max(dot(normal, dir) + 1e-3, 0.0));
+}
+
+// ============================================================================
+// THE WALK'S STACK
+// ============================================================================
+// The nodes a BVH walk leaves for later: the scene's and, on top of them, those
+// of the model being tested. One array for both, and global on purpose. An array
+// indexed at run time lives in each thread's local memory, and an NVIDIA GPU runs
+// a kernel that asks for more than 256 bytes of it per thread on fewer of its
+// cores (SMs), in proportion. Nothing says so: the GPU still reads 100% busy.
+// (Measured on an RTX 4070 Laptop, counting the cores a kernel ran on with
+// GL_NV_shader_thread_group; NVIDIA doesn't document it.) A stack in each walk,
+// written out again at each of the four calls the kernel had, took 2 KB: 4 of its
+// 36 cores, and samples about 8 times slower than with this one, which has them
+// all.
+// These 64 ints are those 256 bytes to the last: two more lose 4 cores, and a
+// table of nine colours indexed at run time, anywhere in the kernel, 30 of them
+// (the entries of both then take 16 bytes each). And they are enough for any
+// scene: a walk leaves at most one node per level it goes down, and the two trees
+// are at most 64 levels deep together (bvh.hpp).
+const int WALK_STACK_SIZE = 64;
+int walk_stack[WALK_STACK_SIZE];
+
+// ============================================================================
+// THE WALK
+// ============================================================================
+// A scene's BVH holds its shapes, and a model's its triangles. Both are walked
+// alike: from a node off the stack, down along the nearer child, the farther one
+// left on the stack, to a leaf or to a node whose children the ray misses. The
+// nearest hit so far bounds what is left to see.
+//
+// The path's rays want the nearest surface. A shadow ray only asks whether its
+// light arrives, and an opaque surface on the way answers whatever else is there:
+// the walk ends at the first one it finds nearer than stop_t, be it the nearest
+// or not (1.2 times faster than looking for the nearest; measured on the RTX 4070
+// Laptop). stop_t is 0 for the path's rays, which never end so.
+
+// Whether a surface hides a light from a shadow ray: an opaque one does, and glass
+// lets some through. `target` is -1 toward a light no ray can hit; toward an
+// emitter, its material index: the surface the ray has to reach, and any other
+// emitter in front of it hides it, as it would stop a bounce ray.
+bool blocks(int material, int target) {
+    return material != target
+        && (materials[material].transmission <= 0.0 || (target >= 0 && materials[material].emission > 0.0));
+}
+
+// A model's walk, in its own space. best_t comes in as the nearest hit so far and
+// goes out, with which triangle it is, as the model's if it has a nearer one.
+// `base`: where its part of the stack starts, over what the scene's walk left.
+bool traverse_blas(vec3 ro, vec3 rd, int blas_root, float stop_t, int base, inout float best_t, inout int best_tri) {
+    vec3 inv_dir = safe_inv_dir(rd);
+    float max_t = best_t;
+    int top = base;
+    walk_stack[top++] = blas_root;
+    while (top > base) {
+        GPUNode node = blas_nodes[walk_stack[--top]];
+        bool inside = intersect_aabb(ro, inv_dir, node.bounds_min, node.bounds_max, best_t) < 1e37;
+        if (inside) COUNT_NODE();
+        while (inside && node.count == 0u) {
             int l = int(node.left_child), r = l + 1;
             float tl = intersect_aabb(ro, inv_dir, blas_nodes[l].bounds_min, blas_nodes[l].bounds_max, best_t);
             float tr = intersect_aabb(ro, inv_dir, blas_nodes[r].bounds_min, blas_nodes[r].bounds_max, best_t);
-            int next;
-            if (tl < 1e37 && tr < 1e37) {
-                if (tl <= tr) { stack[top++] = r; next = l; }
-                else          { stack[top++] = l; next = r; }
-            } else if (tl < 1e37) next = l;
-            else if (tr < 1e37) next = r;
-            else { at_leaf = false; break; }
-            node = blas_nodes[next];
-            COUNT_NODE();
+            if (tl < 1e37 && tr < 1e37) walk_stack[top++] = tl <= tr ? r : l;
+            inside = min(tl, tr) < 1e37;
+            if (inside) { node = blas_nodes[tl <= tr ? l : r]; COUNT_NODE(); }
         }
-        if (!at_leaf) continue;
-        {
-            for (uint i=node.left_child; i<node.left_child+node.count; i++) {
+        if (inside) {
+            for (uint i = node.left_child; i < node.left_child + node.count; i++) {
                 COUNT_PRIMITIVE();
                 float t;
                 if (intersect_triangle_mt(ro, rd, triangles[i].v0, triangles[i].v1, triangles[i].v2, t) && t < best_t) {
-                    best_t=t; hit=true;
-                    best_n=normalize(cross(triangles[i].v1-triangles[i].v0, triangles[i].v2-triangles[i].v0));
+                    best_t = t;
+                    best_tri = int(i);
+                    if (t < stop_t) { top = base; break; }
                 }
             }
         }
     }
-    return hit;
+    return best_t < max_t;
 }
 
-// ============================================================================
-// SCENE TRAVERSAL — full hit info
-// ============================================================================
-bool traverse_scene(Ray ray, float max_t, out HitInfo hit) {
+// The scene's walk: the kernel's only one (see the top of this file). Finds
+// nothing beyond max_t.
+bool traverse_scene(Ray ray, float max_t, float stop_t, int target, out HitInfo hit) {
     vec3 ro = ray.origin;
     vec3 inv_dir = safe_inv_dir(ray.direction);
-    float best_t = max_t; bool found = false;
-    int stack[64]; int top=0; stack[top++]=0;
+    hit = HitInfo(max_t, vec3(0.0), vec3(0.0), RAY_LIFT, -1, false);
+    int tri = -1; // which of a model's triangles, if it was one
+    int top = 0;
+    walk_stack[top++] = 0;
 
     while (top > 0) {
 #ifdef NO_BVH
@@ -498,119 +620,83 @@ bool traverse_scene(Ray ray, float max_t, out HitInfo hit) {
         GPUNode node;
         node.left_child = 0u;
         node.count = uint(num_primitives);
-        bool at_leaf = true;
+        bool inside = true;
 #else
-        GPUNode node = tlas_nodes[stack[--top]];
-        if (intersect_aabb(ro, inv_dir, node.bounds_min, node.bounds_max, best_t) >= 1e37) continue;
-        COUNT_NODE();
-        // Descend along the nearer child, pushing the farther one, until a
-        // leaf (or a node whose children both miss).
-        bool at_leaf = true;
-        while (node.count == 0u) {
+        GPUNode node = tlas_nodes[walk_stack[--top]];
+        bool inside = intersect_aabb(ro, inv_dir, node.bounds_min, node.bounds_max, hit.t) < 1e37;
+        if (inside) COUNT_NODE();
+        while (inside && node.count == 0u) {
             int l = int(node.left_child), r = l + 1;
-            float tl = intersect_aabb(ro, inv_dir, tlas_nodes[l].bounds_min, tlas_nodes[l].bounds_max, best_t);
-            float tr = intersect_aabb(ro, inv_dir, tlas_nodes[r].bounds_min, tlas_nodes[r].bounds_max, best_t);
-            int next;
-            if (tl < 1e37 && tr < 1e37) {
-                if (tl <= tr) { stack[top++] = r; next = l; }
-                else          { stack[top++] = l; next = r; }
-            } else if (tl < 1e37) next = l;
-            else if (tr < 1e37) next = r;
-            else { at_leaf = false; break; }
-            node = tlas_nodes[next];
-            COUNT_NODE();
+            float tl = intersect_aabb(ro, inv_dir, tlas_nodes[l].bounds_min, tlas_nodes[l].bounds_max, hit.t);
+            float tr = intersect_aabb(ro, inv_dir, tlas_nodes[r].bounds_min, tlas_nodes[r].bounds_max, hit.t);
+            if (tl < 1e37 && tr < 1e37) walk_stack[top++] = tl <= tr ? r : l;
+            inside = min(tl, tr) < 1e37;
+            if (inside) { node = tlas_nodes[tl <= tr ? l : r]; COUNT_NODE(); }
         }
 #endif
-        if (!at_leaf) continue;
-        {
-            for (uint pi=node.left_child; pi<node.left_child+node.count; pi++) {
-                GPUPrimitive prim = primitives[pi];
-                float t; vec3 n; bool prim_hit = false;
+        if (inside) {
+            for (uint pi = node.left_child; pi < node.left_child + node.count; pi++) {
+                // The ray in the shape's own space, where a world distance d spans
+                // d*scale: a hit converts back without the model matrix (no inverse
+                // per hit), and the best distance so far bounds a model's walk.
+                vec3 lo = rl_transform_point(primitives[pi].inverse_model, ray.origin);
+                vec3 ld = rl_transform_dir(primitives[pi].inverse_model, ray.direction);
+                float scale = length(ld);
+                ld /= scale;
 
                 // A shape is one test; a model counts through its own BVH.
-                if (prim.type == 0) {
+                int type = primitives[pi].type;
+                float t = hit.t * scale;
+                int  model_tri = -1;
+                bool prim_hit = false;
+                if (type == 3) {
+                    bool opaque = stop_t > 0.0 && blocks(primitives[pi].material_index, target);
+                    if (primitives[pi].blas_root_index >= 0)
+                        prim_hit = traverse_blas(lo, ld, primitives[pi].blas_root_index, opaque ? stop_t * scale : 0.0, top, t, model_tri);
+                } else {
+                    vec3 n;
                     COUNT_PRIMITIVE();
-                    prim_hit = intersect_sphere(ray, prim.inverse_model, prim.normal_matrix, t, n);
-                } else if (prim.type == 1) {
-                    COUNT_PRIMITIVE();
-                    prim_hit = intersect_plane(ray, prim.inverse_model, prim.normal_matrix, t, n);
-                    if (prim_hit && dot(n, ray.direction) > 0.0) n = -n;
-                } else if (prim.type == 2) {
-                    COUNT_PRIMITIVE();
-                    prim_hit = intersect_cube(ray, prim.inverse_model, prim.normal_matrix, t, n);
-                } else if (prim.type == 3 && prim.blas_root_index >= 0) {
-                    vec3 lo = rl_transform_point(prim.inverse_model, ray.origin);
-                    vec3 ld = rl_transform_dir(prim.inverse_model, ray.direction);
-                    // A world distance d spans d*|ld| in model space, so the hit
-                    // converts back without the model matrix (no inverse per hit)
-                    // and the best distance so far bounds the model's traversal.
-                    float scale = length(ld);
-                    ld /= scale;
-                    float local_t; vec3 local_n;
-                    if (traverse_blas(lo, ld, prim.blas_root_index, best_t * scale, local_t, local_n)) {
-                        t = local_t / scale;
-                        n = normalize(rl_transform_dir(prim.normal_matrix, local_n)); prim_hit = true;
-                    }
+                    prim_hit = intersect_shape(type, lo, ld, t, n);
                 }
+                t /= scale;
 
-                if (prim_hit && t > 0.001 && t < best_t) {
-                    best_t = t; found = true;
-                    hit.t = t; hit.mat_index = prim.material_index;
-                    hit.front_face = dot(n, ray.direction) < 0.0;
-                    hit.normal = hit.front_face ? n : -n;
+                if (prim_hit && t > 0.001 && t < hit.t) {
+                    hit.t = t;
+                    hit.mat_index = primitives[pi].material_index;
+                    tri = model_tri;
+                    if (t < stop_t && blocks(hit.mat_index, target)) { top = 0; break; }
                 }
             }
         }
     }
-    return found;
-}
 
-// ============================================================================
-// SHADOW TRAVERSAL — colored transmittance toward the light.
-// Walks the ray surface-by-surface: an opaque hit blocks fully (returns 0);
-// each glass interface loses light to Fresnel reflection (grazing rays reflect
-// away → the rim of a glass shadow darkens, even for clear glass); each interior
-// segment absorbs by Beer–Lambert, exp(-σ·d) == pow(base_color, d), so tinted
-// glass shadows scale with thickness.
-// `target` is -1 toward a light, reached at max_t; toward an emitter, its
-// material index: the ray must reach the emitter itself before max_t. An opaque
-// surface in front hides it (another emitter too, as it would stop a bounce
-// ray), and a ray that passes it by brings no light: shadow rays aim inside
-// its bounding sphere, which a cube or a model doesn't fill. One walk for
-// both: a second traversal in the kernel would cost far more (another one, for
-// any-hit shadows, made it 2.8x slower; measured).
-// ============================================================================
-vec3 shadow_transmittance(vec3 origin, vec3 dir, float max_t, int target) {
-    vec3 trans = vec3(1.0);
-    vec3 o = origin;
-    float remaining = max_t;
-
-    for (int k = 0; k < 8; k++) {
-        Ray r; r.origin = o; r.direction = dir;
-        HitInfo h;
-        if (!traverse_scene(r, remaining, h)) break;   // nothing else before the light
-        if (h.t >= remaining) break;        // next surface is beyond the light
-        if (h.mat_index == target) return trans; // the emitter, reached
-
-        GPUMaterial om = materials[h.mat_index];
-        if (om.transmission <= 0.0 || (target >= 0 && om.emission > 0.0)) return vec3(0.0); // opaque: fully blocked
-
-        // Fresnel loss at the interface (Schlick r0 is symmetric in ior vs 1/ior).
-        float cos_i = abs(dot(dir, h.normal));
-        trans *= 1.0 - schlick(cos_i, om.ior);
-
-        // A back-face hit means the segment just crossed was inside the glass.
-        // tint_strength scales the absorption density (0 = always clear).
-        if (!h.front_face)
-            trans *= pow(max(om.base_color, vec3(0.001)), vec3(h.t * om.tint_strength));
-
-        if (max(trans.r, max(trans.g, trans.b)) < 0.01) return vec3(0.0);
-
-        o += dir * (h.t + 0.001);
-        remaining -= (h.t + 0.001);
-        if (remaining <= 0.001) break;
+    // Which way the surface faces, once the walk is over: for the hit that won, and only
+    // where it matters (not to a shadow ray that ends there). Kept along the walk, it
+    // made the whole kernel 4% slower (measured).
+    bool found = hit.mat_index >= 0;
+    if (found && !(stop_t > 0.0 && blocks(hit.mat_index, target))) {
+        int  s  = hit.mat_index; // each shape has a material of its own, in its own place
+        vec3 lo = rl_transform_point(primitives[s].inverse_model, ray.origin);
+        vec3 ld = rl_transform_dir(primitives[s].inverse_model, ray.direction);
+        vec3 own = vec3(0.0), mixed = vec3(0.0);
+        float height = 0.0;
+        if (tri >= 0) {
+            hit.front_face = triangle_facing(triangles[tri], lo + ld * hit.t, ld, own, mixed, height);
+        } else {
+            float t;
+            intersect_shape(primitives[s].type, lo, ld / length(ld), t, own);
+            hit.front_face = dot(own, ld) < 0.0;
+            if (!hit.front_face) own = -own;
+        }
+        // To the world: a normal, and a height over the triangle.
+        own = rl_transform_dir(primitives[s].normal_matrix, own);
+        float scale = inversesqrt(dot(own, own));
+        hit.own_normal = own * scale;
+        hit.normal = tri < 0 ? hit.own_normal
+            : in_sight(normalize(rl_transform_dir(primitives[s].normal_matrix, mixed)), ray.direction);
+        hit.lift += height * scale;
     }
-    return target < 0 ? trans : vec3(0.0); // an emitter not reached: passed by
+    return found;
 }
 
 // ============================================================================
@@ -625,9 +711,9 @@ vec3 shadow_transmittance(vec3 origin, vec3 dir, float max_t, int target) {
 //
 // Unlike the CPU code, these functions take the raw material and derive what
 // each one needs on the spot instead of sharing a precomputed shading record:
-// holding that record across the shadow rays' BVH walks and the bounce made
-// the kernel 1.4x slower on the RTX 4070 Laptop (register pressure; measured),
-// and recomputing a Fresnel term costs next to nothing.
+// holding that record while the shadow rays are traced made the kernel 1.4x
+// slower on the RTX 4070 Laptop (registers; measured), and recomputing a Fresnel
+// term costs next to nothing.
 
 // Roughness below which the specular lobe counts as sharp. Point and
 // directional lights, which no ray can hit, are reflected through a lobe at
@@ -716,7 +802,7 @@ vec3 specular_f0(vec3 base_color, float metallic) {
 // Splitting the light with it rather than with F(n.v), which tends to 1
 // edge-on at any roughness, keeps rough surfaces from turning black when seen
 // edge-on. (Held in the shader as a constant array, the table made the kernel
-// 2.7x slower: every thread indexed it differently.)
+// 24x slower: 8 KB of local memory for each thread. See walk_stack.)
 const float SPECULAR_LUT_SIZE = 32.0;
 vec2 specular_albedo_terms(float n_v, float roughness) {
     vec2 uv = vec2(n_v, (clamp(roughness, 0.0, 1.0) * (SPECULAR_LUT_SIZE - 1.0) + 0.5) / SPECULAR_LUT_SIZE);
@@ -749,56 +835,41 @@ vec3 diffuse_albedo(vec3 base_color, float metallic, vec3 f0, float n_v, float r
     return base_color * (vec3(1.0) - specular_albedo(f0, n_v, roughness)) * (1.0 - clamp(metallic, 0.0, 1.0));
 }
 
-// The BRDF for the light of a point or directional light arriving from l
-// (unit; the cosine is not included), with v the unit direction to the viewer.
-// No ray can hit such a light, so it is reflected through a specular lobe at
-// least SHARP_ALPHA wide. (Emitters: brdf_eval_emitter.)
-vec3 brdf_eval(vec3 n, vec3 v, vec3 base_color, float roughness, float metallic, vec3 l) {
+// The BRDF for the light arriving from l (unit, above the surface; the cosine is
+// not included), with v the unit direction to the viewer. p_light is the density
+// the shadow ray was drawn toward l with, or 0 for a light no ray can hit, a point
+// or a directional one: that one is reflected through a specular lobe at least
+// SHARP_ALPHA wide. For the others the bounce could draw l as well. With multiple
+// importance sampling, each lobe is weighed by the share the power heuristic gives
+// the shadow ray over that bounce (as brdf_sample draws: the lobe's density times
+// the chance of taking it; the bounce counts the rest when it hits the light).
+// Without, a sharp lobe is left out, its reflection of the light coming from the
+// bounce.
+vec3 brdf_eval(vec3 n, vec3 v, GPUMaterial mat, vec3 l, float p_light, bool mis) {
     float n_l = dot(n, l);
-    if (n_l <= 0.0) return vec3(0.0);
+    float m = clamp(mat.metallic, 0.0, 1.0);
     float n_v = max(dot(n, v), 1e-4);
-    vec3 f0 = specular_f0(base_color, metallic);
-    vec2 ab = specular_albedo_terms(n_v, roughness);
-    vec3 ms = multiple_scattering(f0, ab);
-    vec3 f = base_color * (vec3(1.0) - compensated_albedo(f0, ab, ms)) * ((1.0 - clamp(metallic, 0.0, 1.0)) * INV_PI);
-    float alpha = ggx_alpha(roughness);
-    float spec_alpha = max(alpha, SHARP_ALPHA);
-    vec3  h   = normalize(v + l);
-    float n_h = max(dot(n, h), 0.0);
-    float v_h = max(dot(v, h), 0.0);
-    float spec = ggx_D(n_h, spec_alpha) * smith_G1(n_v, spec_alpha) * smith_G1(n_l, spec_alpha) / (4.0 * n_v * n_l);
-    return f + fresnel_schlick(v_h, f0) * ms * spec;
-}
-
-// The BRDF for an emitter's light arriving from l, for the shadow ray aimed at
-// it with density p_light. With multiple importance sampling, each lobe weighed
-// by the share the power heuristic gives that ray over the bounce drawing l (as
-// brdf_sample draws: the lobe's density times the chance of taking it; the
-// bounce counts the rest when it hits the emitter). Without, a sharp lobe left
-// out, its reflection of the emitter coming from the bounce: as brdf_eval.
-vec3 brdf_eval_emitter(vec3 n, vec3 v, vec3 base_color, float roughness, float metallic, vec3 l, float p_light,
-                       bool mis, bool reflections, bool cosine) {
-    float n_l = dot(n, l);
-    if (n_l <= 0.0) return vec3(0.0);
-    float m = clamp(metallic, 0.0, 1.0);
-    float n_v = max(dot(n, v), 1e-4);
-    vec3 f0 = specular_f0(base_color, m);
-    vec2 ab = specular_albedo_terms(n_v, roughness);
+    vec3 f0 = specular_f0(mat.base_color, m);
+    vec2 ab = specular_albedo_terms(n_v, mat.roughness);
     vec3 ms = multiple_scattering(f0, ab);
     vec3 E = compensated_albedo(f0, ab, ms);
-    vec3 diffuse = base_color * (vec3(1.0) - E) * (1.0 - m);
-    float alpha = ggx_alpha(roughness);
+    vec3 diffuse = mat.base_color * (vec3(1.0) - E) * (1.0 - m);
+    float alpha = ggx_alpha(mat.roughness);
+    if (p_light <= 0.0) alpha = max(alpha, SHARP_ALPHA);
     vec3  h   = normalize(v + l);
     float D   = ggx_D(max(dot(n, h), 0.0), alpha);
     float g1v = smith_G1(n_v, alpha);
     vec3 f_spec = fresnel_schlick(max(dot(v, h), 0.0), f0) * ms * (D * g1v * smith_G1(n_l, alpha) / (4.0 * n_v * n_l));
     vec3 f_diffuse = diffuse * INV_PI;
-    if (!mis) return roughness < SHARP_ROUGHNESS ? f_diffuse : f_diffuse + f_spec;
-    float ws = luminance(E), wd = luminance(diffuse);
-    float p_spec = reflections ? ((ws + wd > 0.0) ? ws / (ws + wd) : 1.0) : 0.0;
-    float pdf_spec = p_spec * g1v * D / (4.0 * n_v);
-    float pdf_diffuse = (1.0 - p_spec) * (cosine ? n_l * INV_PI : 0.5 * INV_PI);
-    return f_diffuse * mis_weight(p_light, pdf_diffuse) + f_spec * mis_weight(p_light, pdf_spec);
+    if (p_light > 0.0 && mis) {
+        float ws = luminance(E), wd = luminance(diffuse);
+        float p_spec = enable_reflections == 1 ? ((ws + wd > 0.0) ? ws / (ws + wd) : 1.0) : 0.0;
+        float pdf_spec = p_spec * g1v * D / (4.0 * n_v);
+        float pdf_diffuse = (1.0 - p_spec) * ((techniques & TECH_COSINE) != 0 ? n_l * INV_PI : 0.5 * INV_PI);
+        f_diffuse *= mis_weight(p_light, pdf_diffuse);
+        f_spec *= mis_weight(p_light, pdf_spec);
+    } else if (p_light > 0.0 && mat.roughness < SHARP_ROUGHNESS) f_spec = vec3(0.0);
+    return f_diffuse + f_spec;
 }
 
 // Draws a bounce direction: the specular lobe, through GGX's visible normals,
@@ -808,23 +879,21 @@ vec3 brdf_eval_emitter(vec3 n, vec3 v, vec3 base_color, float roughness, float m
 // taken, divided by the chance of taking it, and pdf that lobe's density for l
 // times that chance (multiple importance sampling weighs with it). False when
 // the direction falls below the surface: the path ends there.
-bool brdf_sample(vec3 n, vec3 v, vec3 base_color, float roughness, float metallic, bool reflections, bool cosine,
+bool brdf_sample(vec3 n, vec3 v, GPUMaterial mat, bool reflections, bool cosine,
                  inout uint seed, out vec3 l, out vec3 weight, out bool specular, out float pdf) {
-    l = n;
-    weight = vec3(0.0);
-    pdf = 0.0;
-    float m = clamp(metallic, 0.0, 1.0);
+    float m = clamp(mat.metallic, 0.0, 1.0);
     float n_v = max(dot(n, v), 1e-4);
-    vec3 f0 = specular_f0(base_color, m);
-    vec2 ab = specular_albedo_terms(n_v, roughness);
+    vec3 f0 = specular_f0(mat.base_color, m);
+    vec2 ab = specular_albedo_terms(n_v, mat.roughness);
     vec3 ms = multiple_scattering(f0, ab);
     vec3 E = compensated_albedo(f0, ab, ms);
     float ws = luminance(E);
-    float wd = luminance(base_color * (vec3(1.0) - E)) * (1.0 - m);
+    float wd = luminance(mat.base_color * (vec3(1.0) - E)) * (1.0 - m);
     float p_spec = reflections ? ((ws + wd > 0.0) ? ws / (ws + wd) : 1.0) : 0.0;
-    if (random_float(seed) < p_spec) {
-        specular = true;
-        float alpha = ggx_alpha(roughness);
+    specular = random_float(seed) < p_spec;
+    bool above;
+    if (specular) {
+        float alpha = ggx_alpha(mat.roughness);
         vec3 t, b;
         orthonormal_basis(n, t, b);
         float u1 = random_float(seed);
@@ -834,52 +903,77 @@ bool brdf_sample(vec3 n, vec3 v, vec3 base_color, float roughness, float metalli
         float v_h = dot(v, h);
         l = normalize(h * (2.0 * v_h) - v); // v mirrored about h
         float n_l = dot(n, l);
-        if (n_l <= 0.0) return false;
+        above = n_l > 0.0;
         // With visible-normal sampling, f * cos / pdf reduces to F * G1(l).
         weight = fresnel_schlick(v_h, f0) * ms * (smith_G1(n_l, alpha) / p_spec);
         // That density: D_v(h) / (4 v.h) = G1(v) D(h) / (4 n.v), h being hl in local space.
         pdf = p_spec * smith_G1(n_v, alpha) * ggx_D(hl.z, alpha) / (4.0 * n_v);
     } else {
-        specular = false;
         float p_diffuse = 1.0 - p_spec;
-        if (p_diffuse <= 0.0) return false;
+        above = p_diffuse > 0.0;
         // Cosine-weighted: f * cos / pdf is the albedo itself. Uniform over the
-        // hemisphere (pdf 1/2pi): the albedo times 2 cos. Selected, not
-        // branched: a branch here made the kernel 1.4x slower (measured), and
-        // the cosine's weight times 1 is the same number.
+        // hemisphere (pdf 1/2pi): the albedo times 2 cos.
         vec3 r = random_unit_vector(seed);
         l = cosine ? normalize(n + r) : (dot(r, n) < 0.0 ? -r : r);
-        weight = base_color * (vec3(1.0) - E) * ((1.0 - m) * (cosine ? 1.0 : 2.0 * dot(n, l)) / p_diffuse);
+        weight = mat.base_color * (vec3(1.0) - E) * ((1.0 - m) * (cosine ? 1.0 : 2.0 * dot(n, l)) / p_diffuse);
         pdf = p_diffuse * (cosine ? max(dot(n, l), 0.0) * INV_PI : 0.5 * INV_PI);
     }
-    return true;
+    return above;
 }
 
 // ============================================================================
 // DIRECT LIGHTING (Next Event Estimation with soft shadows; mirrors the CPU pass)
 // ============================================================================
-// Light from the point, directional and emissive lights that the shading
-// point reflects toward the viewer, through its BRDF. Point and directional
-// lights, which no bounce ray can hit, are reflected through a specular lobe at
-// least SHARP_ALPHA wide; emitters skip a sharp lobe, whose reflection of them
-// comes from the bounce ray instead. A sample the BRDF doesn't reflect costs no
-// shadow ray.
-vec3 compute_direct(vec3 shadow_origin, vec3 normal, vec3 view, vec3 base_color, float roughness, float metallic,
-                    inout uint seed) {
-    vec3 direct = vec3(0.0);
+// The light that an opaque surface reflects toward the viewer straight from the
+// lights: one sample of each, through the BRDF, and a shadow ray to see whether it
+// arrives. They are numbered one after another, for main's loop to trace their
+// shadow rays one a turn: the point lights, the directional ones, the emitters
+// and (the map's build) the sky's map. None without next event estimation.
+int light_count() {
+    int count = num_point_lights + num_dir_lights + num_emitters;
+#ifdef ENV_MAP
+    count += env_sampled;
+#endif
+    return (techniques & TECH_NEE) != 0 ? count : 0;
+}
 
-    // Point lights: sample a disk of `radius` → soft shadows; inverse-square falloff.
-    for (int i = 0; i < num_point_lights; i++) {
+// A material as the renderer sees it: with refraction off, glass is a solid matte
+// object (transmission cleared, roughness forced so it still receives direct
+// lighting).
+GPUMaterial load_material(int index) {
+    GPUMaterial mat = materials[index];
+    if (mat.transmission > 0.0 && enable_refraction == 0) {
+        mat.transmission = 0.0;
+        mat.roughness = 1.0;
+    }
+    return mat;
+}
+
+// One sample of light i for the surface at `from`: where its shadow ray goes
+// (ldir), how far (max_t), how near an opaque surface hides the light for sure
+// (stop_t) and which emitter it must reach (target; -1: none), as traverse_scene
+// takes them, and the light it brings if nothing is on the way. False when the
+// surface reflects none of it toward the viewer: that costs no shadow ray.
+bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout uint seed,
+                  out vec3 ldir, out float max_t, out float stop_t, out int target, out vec3 light) {
+    max_t = 1e38;
+    stop_t = 1e38;
+    target = -1;
+    // What `light` is times, but for the BRDF; and the density ldir was drawn with,
+    // 0 for a light no ray can hit.
+    float scale = 0.0, p_light = 0.0;
+    bool ok = true;
+    int directional = i - num_point_lights, emitter = directional - num_dir_lights;
+    if (directional < 0) {
+        // A point light: a point of its disk (soft shadows) or its centre
+        // (deterministic → noise-free, crisp shadow edge); inverse-square falloff.
         GPUPointLight l = point_lights[i];
-        vec3  to_l = l.position - shadow_origin;
+        vec3  to_l = l.position - from;
         float center_dist = length(to_l);
-        if (center_dist < 1e-4) continue;
-        vec3  ldir_c = to_l / center_dist;
-
-        // Soft: jitter the sample over the light's disk. Hard: aim at the center
-        // (deterministic → noise-free, crisp shadow edge).
+        ok = center_dist >= 1e-4;
         vec3 sample_pos = l.position;
-        if (soft_shadows == 1) {
+        if (ok && soft_shadows == 1) {
+            vec3 ldir_c = to_l / center_dist;
             vec3 a = abs(ldir_c.x) > 0.9 ? vec3(0,1,0) : vec3(1,0,0);
             vec3 u = normalize(cross(ldir_c, a));
             vec3 v = cross(ldir_c, u);
@@ -887,104 +981,125 @@ vec3 compute_direct(vec3 shadow_origin, vec3 normal, vec3 view, vec3 base_color,
             float phi = 2.0 * PI * random_float(seed);
             sample_pos = l.position + (u * cos(phi) + v * sin(phi)) * rr;
         }
-
-        vec3  lvec  = sample_pos - shadow_origin;
-        float ldist = length(lvec);
-        vec3  ldir  = lvec / ldist;
-        float ndotl = max(0.0, dot(normal, ldir));
-        if (ndotl <= 0.0) continue;
-        vec3 f = brdf_eval(normal, view, base_color, roughness, metallic, ldir);
-        if (f.r + f.g + f.b <= 0.0) continue;
-
-        vec3  vis = shadow_transmittance(shadow_origin, ldir, ldist, -1);
-        float falloff = 1.0 / max(ldist * ldist, 1e-4);
+        vec3 lvec = sample_pos - from;
+        max_t = length(lvec);
+        stop_t = max_t;
+        ldir = lvec / max_t;
+        light = l.color;
         // The intensity is the irradiance at unit distance times pi: a white
         // Lambert surface facing the light at that distance shows it as is.
-        direct += vis * f * l.color * (ndotl * l.intensity * falloff * PI);
+        scale = max(0.0, dot(normal, ldir)) * l.intensity * (1.0 / max(max_t * max_t, 1e-4)) * PI;
+    } else if (emitter < 0) {
+        // A directional light: a direction within its angular radius, or its own.
+        GPUDirLight l = dir_lights[directional];
+        ldir = (soft_shadows == 1) ? sample_cone(l.direction, l.cos_angular, seed) : l.direction;
+        light = l.color;
+        scale = max(0.0, dot(normal, ldir)) * l.intensity * PI;
     }
-
-    // Directional lights: cone-sample within the angular radius → soft shadows.
-    for (int i = 0; i < num_dir_lights; i++) {
-        GPUDirLight dl = dir_lights[i];
-        vec3 ldir = (soft_shadows == 1) ? sample_cone(dl.direction, dl.cos_angular, seed) : dl.direction;
-        float ndotl = max(0.0, dot(normal, ldir));
-        if (ndotl <= 0.0) continue;
-        vec3 f = brdf_eval(normal, view, base_color, roughness, metallic, ldir);
-        if (f.r + f.g + f.b <= 0.0) continue;
-        vec3 vis = shadow_transmittance(shadow_origin, ldir, 1e38, -1);
-        direct += vis * f * dl.color * (ndotl * dl.intensity * PI);
-    }
-
-    // Emitters: a shadow ray inside the cone each one's bounding sphere fills
-    // (its density: one over the cone's solid angle; with hard shadows, at the
-    // centre), counting the emitter's radiance if it reaches the emitter itself.
-    // Multiple importance sampling (see brdf_eval_emitter) needs both ways to
-    // sample at random: soft shadows, and GI's bounce drawn from the BRDF.
-    // And (the map's build) the sky's map last, as one more emitter: a shadow
-    // ray toward a direction drawn by its light (sample_env), where a sun is far
-    // more often than not, its light shared with the bounce the same way.
-    // The compiler is touchy here (measured on the map's build): it inlines the
-    // BRDF and a shadow ray's walk at every call, and calls of the map's own
-    // made the kernel 2 to 4 times slower, though they never ran; so one loop
-    // has both. And each branch says whether its sample counts (ok), skipped
-    // in one place: continues inside the branches made it 1.4x slower, even
-    // where the sky's branch never ran.
-    bool mis = (techniques & TECH_MIS) != 0 && soft_shadows == 1 && enable_indirect == 1;
 #ifdef ENV_MAP
-    int lights = num_emitters + env_sampled;
-#else
-    int lights = num_emitters;
-#endif
-    for (int i = 0; i < lights; i++) {
-        vec3 ldir, light;
-        float p_light, scale, max_t;
-        int target;
-        bool ok;
-#ifdef ENV_MAP
-        if (i == num_emitters) {
-            // Far away, as a directional light: anything opaque on the way hides it.
-            ok = sample_env(seed, ldir, p_light);
-            float ndotl = dot(normal, ldir);
-            ok = ok && ndotl > 0.0;
-            light = sample_sky(ldir);
-            scale = ndotl / p_light;
-            max_t = 1e38;
-            target = -1;
-        } else
-#endif
-        {
-            GPUEmitter em = emitters[i];
-            vec3  lvec = em.position - shadow_origin;
-            float dist = length(lvec);
-            ok = dist >= 1e-4;
-            vec3  ldir_c = lvec / dist;
-
-            // 1 - cos_max as sin2 / (1 + cos_max): the same, but a small distant
-            // emitter keeps its solid angle instead of rounding to none.
-            float sin2    = min((em.radius * em.radius) / (dist * dist), 0.9999);
-            float cos_max = sqrt(1.0 - sin2);
-            float omega   = 2.0 * PI * sin2 / (1.0 + cos_max);
-
-            ldir = (ok && soft_shadows == 1) ? sample_cone(ldir_c, cos_max, seed) : ldir_c;
-            float ndotl = max(0.0, dot(normal, ldir));
-            ok = ok && ndotl > 0.0;
-            p_light = 1.0 / omega;
-            light = em.emission;
-            // Radiance times the cone's solid angle: the cone sample's 1 / pdf.
-            scale = ndotl * omega;
-            // The emitter lies inside its bounding sphere: reached before the far side, if at all.
-            max_t = dist + em.radius;
-            target = int(em.material);
-        }
-        if (!ok) continue;
-        vec3 f = brdf_eval_emitter(normal, view, base_color, roughness, metallic, ldir, p_light,
-                                   mis, enable_reflections == 1, (techniques & TECH_COSINE) != 0);
-        if (f.r + f.g + f.b <= 0.0) continue;
-        vec3 vis = shadow_transmittance(shadow_origin, ldir, max_t, target);
-        direct += vis * f * light * scale;
+    else if (emitter == num_emitters) {
+        // The sky's map, as one more emitter: a direction drawn by its light
+        // (sample_env), toward its sun more often than not. It is far away, as a
+        // directional light: anything opaque on the way hides it.
+        ok = sample_env(seed, ldir, p_light);
+        light = sample_sky(ldir);
+        scale = dot(normal, ldir) / p_light;
     }
+#endif
+    else {
+        // An emitter: a direction inside the cone its bounding sphere fills (its
+        // density: one over the cone's solid angle; with hard shadows, the
+        // centre's), for the emitter's radiance if the ray reaches the emitter
+        // itself. 1 - cos_max as sin2 / (1 + cos_max): the same, but a small
+        // distant emitter keeps its solid angle instead of rounding to none.
+        GPUEmitter em = emitters[emitter];
+        vec3  lvec = em.position - from;
+        float dist = length(lvec);
+        ok = dist >= 1e-4;
+        vec3  ldir_c = lvec / dist;
+        float sin2    = min((em.radius * em.radius) / (dist * dist), 0.9999);
+        float cos_max = sqrt(1.0 - sin2);
+        float omega   = 2.0 * PI * sin2 / (1.0 + cos_max);
+        ldir = (ok && soft_shadows == 1) ? sample_cone(ldir_c, cos_max, seed) : ldir_c;
+        p_light = 1.0 / omega;
+        light = em.emission;
+        // Radiance times the cone's solid angle: the cone sample's 1 / pdf.
+        scale = max(0.0, dot(normal, ldir)) * omega;
+        // It lies inside its bounding sphere: reached before the sphere's far side,
+        // if at all, and hidden for sure by what is nearer than the sphere.
+        max_t = dist + em.radius;
+        stop_t = dist - em.radius;
+        target = int(em.material);
+    }
+    ok = ok && dot(normal, ldir) > 0.0;
+    if (ok) {
+        // Multiple importance sampling needs both ways to sample at random: soft
+        // shadows, and GI's bounce drawn from the BRDF.
+        bool mis = (techniques & TECH_MIS) != 0 && soft_shadows == 1 && enable_indirect == 1;
+        vec3 f = brdf_eval(normal, view, load_material(material), ldir, p_light, mis);
+        ok = f.r + f.g + f.b > 0.0;
+        light = f * light * scale;
+    }
+    return ok;
+}
 
-    return direct;
+// ============================================================================
+// THE PATH'S STEPS
+// ============================================================================
+// How much of the light of an emitter it hits the path's ray counts. After a
+// bounce drawn from the BRDF, the light sampling at the previous surface aimed a
+// shadow ray at this emitter too: it took all of its light or, with multiple
+// importance sampling, a share, and this ray counts the rest (the power
+// heuristic's share for its density, bounce_pdf, against the shadow ray's: one
+// over the solid angle of the emitter's cone, if the ray is inside it, seen from
+// the ray's origin).
+float emitter_share(Ray ray, GPUMaterial mat, float bounce_pdf) {
+    float share = bounce_pdf < 0.0 ? 0.0 : 1.0;
+    if (bounce_pdf > 0.0 && mat.emitter > 0.0) {
+        GPUEmitter em = emitters[int(mat.emitter) - 1];
+        vec3  lvec = em.position - ray.origin;
+        float dist = length(lvec);
+        float sin2 = min((em.radius * em.radius) / max(dist * dist, 1e-8), 0.9999);
+        float cos_max = sqrt(1.0 - sin2);
+        float p_light = (dist >= 1e-4 && dot(ray.direction, lvec) >= cos_max * dist)
+            ? (1.0 + cos_max) / (2.0 * PI * sin2) : 0.0;
+        share = mis_weight(bounce_pdf, p_light);
+    }
+    return share;
+}
+
+// The same for the sky, whose map the light sampling draws shadow rays from as
+// from an emitter. The gradient's isn't sampled: it counts in full.
+float sky_share(vec3 dir, float bounce_pdf) {
+    float share = 1.0;
+#ifdef ENV_MAP
+    if (env_sampled == 1 && (techniques & TECH_NEE) != 0)
+        share = bounce_pdf < 0.0 ? 0.0 : (bounce_pdf > 0.0 ? mis_weight(bounce_pdf, env_pdf(dir)) : 1.0);
+#endif
+    return share;
+}
+
+// Beer–Lambert: what is left of the light after `dist` inside a tinted glass,
+// exp(-σ·dist) == pow(base_color, dist), so thick tinted glass looks denser, and
+// casts a darker shadow, than thin. tint_strength scales the density (0 = always
+// clear).
+vec3 absorption(GPUMaterial glass, float dist) {
+    return pow(max(glass.base_color, vec3(0.001)), vec3(dist * glass.tint_strength));
+}
+
+// The path's ray at a glass surface: reflected, or refracted through it.
+void scatter_glass(inout Ray ray, HitInfo hit, GPUMaterial glass, inout uint seed) {
+    float eta   = hit.front_face ? (1.0/glass.ior) : glass.ior;
+    vec3  udir  = normalize(ray.direction);
+    float cos_t = min(dot(-udir, hit.normal), 1.0);
+    vec3 new_dir = refract(udir, hit.normal, eta); // 0 when the light can't get out: it all reflects
+    if (new_dir == vec3(0.0) || schlick(cos_t, eta) > random_float(seed)) new_dir = reflect(udir, hit.normal);
+    if (glass.roughness > 0.0)
+        new_dir = normalize(new_dir + random_unit_vector(seed)*glass.roughness);
+    // On the side it goes on by: the surface's own, whatever a model's mixed normal says.
+    float side = dot(new_dir, hit.own_normal) < 0.0 ? -RAY_LIFT : RAY_LIFT;
+    ray.origin    = ray.origin + ray.direction * hit.t + hit.own_normal * side;
+    ray.direction = normalize(new_dir);
 }
 
 // ============================================================================
@@ -995,8 +1110,8 @@ vec3 compute_direct(vec3 shadow_origin, vec3 normal, vec3 view, vec3 base_color,
 // matplotlib's inferno at nine points (as heat_color in
 // raytracing_math.cpp), interpolated by a chain of mixes, each moving the
 // colour on to the next point once t passes it. A table indexed by each
-// thread's own t goes to local memory: it made the Bounces build twice as
-// slow, though it is read once per pixel (measured).
+// thread's own t goes to local memory (see walk_stack): it made the Bounces build
+// 5 times slower, though it is read once per pixel (measured).
 vec3 heat_color(float t) {
     float x = clamp(t, 0.0, 1.0) * 8.0;
     vec3 c = mix(vec3(0.001462, 0.000466, 0.013866), vec3(0.129285, 0.047293, 0.290788), clamp(x, 0.0, 1.0));
@@ -1072,7 +1187,7 @@ void main() {
     // Normals, albedo and BVH cost: what the camera ray finds (black where it
     // finds nothing) or what finding it cost. This build leaves out the path.
     HitInfo first;
-    bool found = traverse_scene(ray, 1e38, first);
+    bool found = traverse_scene(ray, 1e38, 0.0, -1, first);
     vec3 value = vec3(0.0);
     if (debug_view == DEBUG_BVH_COST) value = vec3(float(dbg_nodes + dbg_primitives));
     else if (found && debug_view == DEBUG_NORMALS) value = first.normal * 0.5 + 0.5;
@@ -1083,161 +1198,191 @@ void main() {
 
     vec3 final_color = vec3(0.0);
     vec3 throughput  = vec3(1.0);
+    int  bounce = 0;
 
-    // How an emitter the current ray hits counts, for the previous vertex's
-    // light sampling may have taken it (as trace_ray's bounce_pdf on the CPU):
-    // 0 in full (the camera ray, a mirror or glass bounce, no light sampling),
-    // below 0 not at all, above 0 with multiple importance sampling, being the
-    // density the bounce drew the ray with.
+    // How a light the current ray hits counts, for the previous surface's light
+    // sampling may have taken it (as trace_ray's bounce_pdf on the CPU): 0 in full
+    // (the camera ray, a mirror or glass bounce, no light sampling), below 0 not at
+    // all, above 0 with multiple importance sampling, being the density the bounce
+    // drew the ray with.
     float bounce_pdf = 0.0;
 
-    // Declared out of the loop for the Bounces view, which reads it after.
-    int bounce = 0;
-    for (; bounce <= max_bounces; bounce++) {
+    // The opaque surface the path is at, while its shadow rays are traced: where
+    // they leave from, its normal, the direction to the viewer, its material's
+    // index, and the light they have brought so far. No more than that: what the
+    // BRDF works out from the material is worked out again for each light.
+    vec3 shadow_origin = vec3(0.0), normal = vec3(0.0), view = vec3(0.0), direct = vec3(0.0);
+    int  material = 0;
+
+    // The ray being traced: a shadow ray to light `light` (sample_light's number)
+    // or, at -1, the path's own; and what bounds its walk (traverse_scene). A
+    // shadow ray `brings` its light times what the glass it has `crossed` lets
+    // `through`.
+    int   light = -1, target = -1, crossed = 0;
+    float max_t = 1e38, stop_t = 0.0;
+    vec3  brings = vec3(0.0), through = vec3(1.0);
+
+    // One ray a turn, all through the same walk. The CPU's trace_ray nests three
+    // loops, the path's surfaces, the lights of each and the glass on the way to
+    // each light; here they are one, and a turn takes up what the ray before it
+    // was for: a shadow ray's light, or the surface the path is at. Then come the
+    // surface's next light and, after the last one, the bounce.
+    bool alive = true;
+    while (alive) {
         HitInfo hit;
-        if (!traverse_scene(ray, 1e38, hit)) {
-#ifdef ENV_MAP
-            // A sky whose map the previous vertex's light sampling drew a shadow
-            // ray from (bounce_pdf as for an emitter): that ray took all of this
-            // light or, with multiple importance sampling, a share, and this one
-            // counts the rest (trace_ray's on the CPU).
-            float share = 1.0;
-            if (env_sampled == 1 && (techniques & TECH_NEE) != 0)
-                share = bounce_pdf < 0.0 ? 0.0 : (bounce_pdf > 0.0 ? mis_weight(bounce_pdf, env_pdf(ray.direction)) : 1.0);
-            if (bounce >= first_bounce) final_color += throughput * (sample_sky(ray.direction) * (share * bounce_weight(bounce)));
-#else
-            if (bounce >= first_bounce) final_color += throughput * (sample_sky(ray.direction) * bounce_weight(bounce));
-#endif
-            break;
-        }
+        bool found = traverse_scene(ray, max_t, stop_t, target, hit);
+        bool at_surface = false; // on to the next light of the surface the path is at
+        bool bounced    = false; // the path has its next ray
 
-        GPUMaterial mat = materials[hit.mat_index];
-
-        // Refraction disabled: render glass as a solid matte object (transmission
-        // cleared, roughness forced so it still receives direct lighting).
-        if (mat.transmission > 0.0 && enable_refraction == 0) {
-            mat.transmission = 0.0;
-            mat.roughness = 1.0;
-        }
-
-        // Emissive — early out. After a bounce drawn from the BRDF, the light
-        // sampling at the previous vertex aimed a shadow ray at this emitter
-        // too: it took all of its light, or, with multiple importance sampling,
-        // a share, and this ray counts the rest (the power heuristic's share for
-        // its density against the shadow ray's: one over the solid angle of the
-        // emitter's cone, if the ray is inside it, seen from the ray's origin).
-        if (mat.emission > 0.0) {
-            float share = bounce_pdf < 0.0 ? 0.0 : 1.0;
-            if (bounce_pdf > 0.0 && mat.emitter > 0.0) {
-                GPUEmitter em = emitters[int(mat.emitter) - 1];
-                vec3  lvec = em.position - ray.origin;
-                float dist = length(lvec);
-                float sin2 = min((em.radius * em.radius) / max(dist * dist, 1e-8), 0.9999);
-                float cos_max = sqrt(1.0 - sin2);
-                float p_light = (dist >= 1e-4 && dot(ray.direction, lvec) >= cos_max * dist)
-                    ? (1.0 + cos_max) / (2.0 * PI * sin2) : 0.0;
-                share = mis_weight(bounce_pdf, p_light);
+        if (light >= 0) {
+            // A shadow ray. Glass loses light to Fresnel reflection (grazing rays
+            // reflect away: the rim of a glass shadow darkens, even for clear glass)
+            // and to its tint on the way through, and the ray goes on behind it.
+            bool goes_on = false;
+            if (!found) {
+                // At the light. An emitter had to be hit, though: the ray, aimed
+                // inside its bounding sphere, which a cube or a model doesn't
+                // fill, passed it by.
+                if (target >= 0) through = vec3(0.0);
+            } else if (blocks(hit.mat_index, target)) {
+                through = vec3(0.0);
+            } else if (hit.mat_index != target) {
+                GPUMaterial glass = materials[hit.mat_index];
+                // (Schlick's r0 is the same for ior and 1/ior.)
+                through *= 1.0 - schlick(abs(dot(ray.direction, hit.normal)), glass.ior);
+                // A back-face hit: the segment just crossed was inside the glass.
+                if (!hit.front_face) through *= absorption(glass, hit.t);
+                float past = hit.t + 0.001;
+                ray.origin += ray.direction * past;
+                max_t -= past;
+                stop_t -= past;
+                crossed++;
+                bool dark = max(through.r, max(through.g, through.b)) < 0.01;
+                goes_on = !dark && max_t > 0.001 && crossed < 8;
+                if (dark || (!goes_on && target >= 0)) through = vec3(0.0);
             }
-            if (bounce >= first_bounce) final_color += throughput * mat.base_color * (mat.emission * share * bounce_weight(bounce));
-            break;
-        }
-
-        vec3 hit_point     = ray.origin + ray.direction * hit.t;
-        vec3 shadow_origin = hit_point + hit.normal * 0.001;
-
-        if (mat.transmission > 0.0) {
-            // Glass — no direct lighting contribution, scatter only
-            float eta   = hit.front_face ? (1.0/mat.ior) : mat.ior;
-            vec3  udir  = normalize(ray.direction);
-            float cos_t = min(dot(-udir, hit.normal), 1.0);
-            float sin_t = sqrt(1.0 - cos_t*cos_t);
-            vec3 new_dir;
-            if (eta*sin_t > 1.0 || schlick(cos_t, eta) > random_float(seed))
-                new_dir = reflect(udir, hit.normal);
-            else
-                new_dir = refract(udir, hit.normal, eta);
-            if (mat.roughness > 0.0)
-                new_dir = normalize(new_dir + random_unit_vector(seed)*mat.roughness);
-            float bias = dot(new_dir, hit.normal) < 0.0 ? -0.001 : 0.001;
-            ray.origin    = hit_point + hit.normal*bias;
-            ray.direction = normalize(new_dir);
-            // Beer–Lambert: tint accrues only while traveling INSIDE the glass
-            // (a back-face hit means the segment just crossed was interior), so
-            // thick tinted glass looks denser than thin tinted glass.
-            if (!hit.front_face)
-                throughput *= pow(max(mat.base_color, vec3(0.001)), vec3(hit.t * mat.tint_strength));
-            bounce_pdf = 0.0; // glass is specular: the emitters it shows count in full
+            if (!goes_on) {
+                direct += through * brings;
+                light++;
+                at_surface = true;
+            }
+        } else if (!found) {
+            // The sky: the path ends.
+            if (bounce >= first_bounce)
+                final_color += throughput * (sample_sky(ray.direction) * (sky_share(ray.direction, bounce_pdf) * bounce_weight(bounce)));
+            alive = false;
         } else {
-            // Opaque: GGX metallic-roughness BRDF (mirrors the CPU trace_ray).
-            vec3 view = -ray.direction; // rays are unit length
-
-            // Direct light through the BRDF. Nothing more than this call needs is
-            // computed before it: values held across its shadow rays' BVH walks
-            // took the kernel past a register threshold (1.4x slower, measured).
-            vec3 local = (techniques & TECH_NEE) != 0
-                ? compute_direct(shadow_origin, hit.normal, view, mat.base_color, mat.roughness, mat.metallic, seed) : vec3(0.0);
-
-            // The ambient fill (sky-derived, art-directable) on the diffuse part.
-            vec3  f0  = specular_f0(mat.base_color, mat.metallic);
-            float n_v = max(dot(hit.normal, view), 1e-4);
-            local += ambient_sky(hit.normal) * ambient_strength * diffuse_albedo(mat.base_color, mat.metallic, f0, n_v, mat.roughness);
-            if (bounce >= first_bounce) final_color += throughput * (local * bounce_weight(bounce));
-
-            // The bounce, gated by the feature toggles. Both on: a direction drawn
-            // from the BRDF, the specular lobe through GGX's visible normals or the
-            // diffuse one by the cosine. Reflections off: diffuse only. GI off: one
-            // mirror reflection, deterministic, so the Lite preset stays noise-free;
-            // a blurred reflection can't be traced along one direction, so it fades
-            // out with roughness instead. Both off (Flat): no bounce.
-            if (enable_reflections == 0 && enable_indirect == 0) break;
-            vec3 new_dir, weight;
-            bool specular;
-            float pdf = 0.0;
-            if (enable_indirect == 0) {
-                new_dir  = reflect(ray.direction, hit.normal);
-                weight   = specular_albedo(f0, n_v, mat.roughness) * (1.0 - clamp(mat.roughness, 0.0, 1.0));
-                specular = true;
-                if (max(weight.r, max(weight.g, weight.b)) <= 0.0) break;
-            } else if (!brdf_sample(hit.normal, view, mat.base_color, mat.roughness, mat.metallic,
-                                    enable_reflections == 1, (techniques & TECH_COSINE) != 0, seed, new_dir, weight, specular, pdf)) {
-                break; // drawn below the surface: the path ends
+            GPUMaterial mat = load_material(hit.mat_index);
+            if (mat.emission > 0.0) {
+                // An emitter: the path ends.
+                if (bounce >= first_bounce)
+                    final_color += throughput * mat.base_color * (mat.emission * emitter_share(ray, mat, bounce_pdf) * bounce_weight(bounce));
+                alive = false;
+            } else if (mat.transmission > 0.0) {
+                // Glass: no direct lighting contribution, scatter only. The tint
+                // accrues only while traveling INSIDE it (a back-face hit means the
+                // segment just crossed was interior).
+                if (!hit.front_face) throughput *= absorption(mat, hit.t);
+                scatter_glass(ray, hit, mat, seed);
+                bounce_pdf = 0.0; // glass is specular: the lights it shows count in full
+                bounced = true;
+            } else {
+                // Opaque: its lights first, from number 0.
+                normal = hit.normal;
+                view = -ray.direction; // rays are unit length
+                shadow_origin = ray.origin + ray.direction * hit.t + hit.own_normal * hit.lift;
+                material = hit.mat_index;
+                direct = vec3(0.0);
+                light = 0;
+                at_surface = true;
             }
-
-            ray.origin    = shadow_origin;
-            ray.direction = new_dir;
-            throughput   *= weight;
-            // How an emitter the bounce ray meets counts there (see bounce_pdf):
-            // with multiple importance sampling, by the density its lobe drew it
-            // with; without, in full after a sharp specular bounce and not at all
-            // after another lobe, whose light sampling already took it. Without
-            // light sampling, every emitter a bounce ray meets counts.
-            bool mis = (techniques & (TECH_NEE | TECH_MIS)) == (TECH_NEE | TECH_MIS) && soft_shadows == 1 && enable_indirect == 1;
-            bounce_pdf = mis ? max(pdf, 1e-30)
-                : ((techniques & TECH_NEE) == 0 || (specular && mat.roughness < SHARP_ROUGHNESS) ? 0.0 : -1.0);
         }
 
-        // Russian roulette (Arvo & Kirk 1990, as in PBRT and Mitsuba): the path
-        // continues with probability equal to the largest channel of its
-        // throughput and the survivors are divided by it, which keeps the estimate
-        // unbiased. Paths that can no longer add much light are cut, and the
-        // survivors keep a weight of about 1. It starts after the third bounce:
-        // cutting earlier saves time but adds more noise than it saves (measured
-        // on a Cornell box and the demo scene). It runs after this vertex's direct
-        // light, which counts either way. Not with GI off: the paths left are short
-        // mirror and glass chains, and the Lite preset is meant to be noise-free.
-        if (bounce >= 3 && enable_indirect == 1 && (techniques & TECH_ROULETTE) != 0) {
-            float p_continue = min(max(throughput.r, max(throughput.g, throughput.b)), 1.0);
-            if (p_continue < 1.0) {
-                if (random_float(seed) >= p_continue) break;
-                throughput /= p_continue;
+        if (at_surface) {
+            // The next light the surface reflects toward the viewer, and its shadow ray.
+            int  lights = light_count();
+            bool aimed = false;
+            while (light < lights && !aimed) {
+                aimed = sample_light(light, shadow_origin, normal, view, material, seed, ray.direction, max_t, stop_t, target, brings);
+                if (!aimed) light++;
             }
+            if (aimed) {
+                ray.origin = shadow_origin;
+                through = vec3(1.0);
+                crossed = 0;
+            } else {
+                // No more lights: GGX metallic-roughness (mirrors the CPU trace_ray).
+                // The ambient fill (sky-derived, art-directable) goes on the
+                // diffuse part.
+                GPUMaterial mat = load_material(material);
+                vec3  f0  = specular_f0(mat.base_color, mat.metallic);
+                float n_v = max(dot(normal, view), 1e-4);
+                vec3  local = direct + ambient_sky(normal) * ambient_strength * diffuse_albedo(mat.base_color, mat.metallic, f0, n_v, mat.roughness);
+                if (bounce >= first_bounce) final_color += throughput * (local * bounce_weight(bounce));
+
+                // The bounce, gated by the feature toggles. Both on: a direction drawn
+                // from the BRDF, the specular lobe through GGX's visible normals or the
+                // diffuse one by the cosine. Reflections off: diffuse only. GI off: one
+                // mirror reflection, deterministic, so the Lite preset stays noise-free;
+                // a blurred reflection can't be traced along one direction, so it fades
+                // out with roughness instead. Both off (Flat): no bounce.
+                vec3  new_dir = vec3(0.0), weight = vec3(0.0);
+                bool  specular = false;
+                float pdf = 0.0;
+                if (enable_indirect == 1) {
+                    bounced = brdf_sample(normal, view, mat, enable_reflections == 1, (techniques & TECH_COSINE) != 0,
+                                          seed, new_dir, weight, specular, pdf);
+                } else if (enable_reflections == 1) {
+                    new_dir  = reflect(-view, normal);
+                    weight   = specular_albedo(f0, n_v, mat.roughness) * (1.0 - clamp(mat.roughness, 0.0, 1.0));
+                    specular = true;
+                    bounced  = max(weight.r, max(weight.g, weight.b)) > 0.0;
+                }
+                alive = bounced;
+                ray.origin    = shadow_origin;
+                ray.direction = new_dir;
+                throughput   *= weight;
+                // How a light the bounce ray meets counts there (see bounce_pdf):
+                // with multiple importance sampling, by the density its lobe drew it
+                // with; without, in full after a sharp specular bounce and not at all
+                // after another lobe, whose light sampling already took it. Without
+                // light sampling, every emitter a bounce ray meets counts.
+                bool mis = (techniques & (TECH_NEE | TECH_MIS)) == (TECH_NEE | TECH_MIS) && soft_shadows == 1 && enable_indirect == 1;
+                bounce_pdf = mis ? max(pdf, 1e-30)
+                    : ((techniques & TECH_NEE) == 0 || (specular && mat.roughness < SHARP_ROUGHNESS) ? 0.0 : -1.0);
+                // The next ray is the path's again: the nearest surface, however far.
+                light = -1;
+                target = -1;
+                max_t = 1e38;
+                stop_t = 0.0;
+            }
+        }
+
+        if (bounced) {
+            // Russian roulette (Arvo & Kirk 1990, as in PBRT and Mitsuba): the path
+            // continues with probability equal to the largest channel of its
+            // throughput and the survivors are divided by it, which keeps the estimate
+            // unbiased. Paths that can no longer add much light are cut, and the
+            // survivors keep a weight of about 1. It starts after the third bounce:
+            // cutting earlier saves time but adds more noise than it saves (measured
+            // on a Cornell box and the demo scene). It runs after this surface's direct
+            // light, which counts either way. Not with GI off: the paths left are short
+            // mirror and glass chains, and the Lite preset is meant to be noise-free.
+            if (bounce >= 3 && enable_indirect == 1 && (techniques & TECH_ROULETTE) != 0) {
+                float p_continue = min(max(throughput.r, max(throughput.g, throughput.b)), 1.0);
+                if (p_continue < 1.0) {
+                    alive = random_float(seed) < p_continue;
+                    throughput /= p_continue;
+                }
+            }
+            if (alive) alive = ++bounce <= max_bounces;
         }
     }
 
 #ifdef DEBUG_VIEWS
     // Bounces: the rays the path traced after the camera ray. The loop leaves
-    // with `bounce` at the iteration whose ray was the last one, or one past
-    // max_bounces when it ran out.
+    // with `bounce` at the number of the last one, or one past max_bounces when it
+    // ran out.
     store_debug(pixel_coords, vec3(float(min(bounce, max_bounces))));
 #else
     // Firefly clamp: cap a single sample's brightness so rare ultra-bright paths

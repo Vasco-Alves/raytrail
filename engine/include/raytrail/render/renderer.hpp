@@ -47,6 +47,11 @@ namespace raytrail::render {
 	void render_shadows(Vector3 focus);
 
 	// --- Render ---
+	// What render_world shows of each surface: its colour, lit; or, to see how it's
+	// drawn, each of its triangles in a colour of its own, or how far each pixel is, as
+	// the depth buffer keeps it: white at the eye, mid-grey at 10 units, black at infinity.
+	enum class Shown { Lit, Triangles, Distances };
+
 	// If passed overrides, it renders from that perspective. If null, it automatically searches the ECS.
 	// The light is worked out as the path tracer works it out (its linear
 	// colours, light units, BRDF and tone curve; lighting.fs), so give it the
@@ -59,7 +64,11 @@ namespace raytrail::render {
 	// whatever the exposure. It shows where it outshines the scene's light, and
 	// leaves the rest as it is; 0 is none.
 	void render_world(const raytrail::components::TransformComponent* override_transform, const raytrail::components::CameraComponent* override_cam,
-		float exposure, float view_light = 0.0f);
+		float exposure, float view_light = 0.0f, Shown shown = Shown::Lit);
+
+	// How many triangles the last render_world sent to the GPU: those of the objects it
+	// may see, their backs included.
+	int triangles_drawn();
 
 	// Makes the bound target opaque over `width` x `height`: what is blended into it
 	// (glass, see-through lines) leaves its alpha below 1, which would show through

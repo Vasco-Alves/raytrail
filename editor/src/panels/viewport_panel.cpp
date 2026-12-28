@@ -14,11 +14,13 @@
 #include <raytrail/core/engine.hpp>
 #include <raytrail/render/bvh.hpp>
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -222,25 +224,107 @@ namespace editor {
 			}
 		}
 
-		// The split screen (Raytracer Settings > Techniques > Compare): the line
-		// at `x` where the compared side begins, lit while the mouse has it, and
-		// at its top a tag on each side saying how that side renders.
-		void draw_compare_split(ImDrawList* dl, ImVec2 origin, ImVec2 size, float x, bool hot,
-			const raytrail::systems::RaytracerSystem& rt) {
-			const float s = ui::ui_scale();
+		// A time, with as many decimals as say something.
+		std::string milliseconds(float ms) {
+			char text[32];
+			std::snprintf(text, sizeof(text), ms < 1.0f ? "%.2f ms" : ms < 10.0f ? "%.1f ms" : "%.0f ms", ms);
+			return text;
+		}
+
+		// The split screen (Raytracer Settings > Techniques > Compare): a line where the
+		// compared side begins, and at its top a tag on each side, saying how that side
+		// renders. With triangles past the line, a second row says what each side takes,
+		// and a click on theirs opens a menu.
+		struct SplitTag {
+			std::string title, note;
+			bool menu = false;
+			ImVec2 min{}, max{};
+		};
+		SplitTag split_tag(std::string title, std::string note, bool menu, float x, float top, bool left) {
+			const float s = ui::ui_scale(), pad = 6.0f * s, gap = 8.0f * s;
+			SplitTag tag{ std::move(title), std::move(note), menu };
+			if (menu) tag.title += "  " ICON_FA_ANGLE_DOWN;
+			ImVec2 size = ImGui::CalcTextSize(tag.title.c_str());
+			if (!tag.note.empty()) {
+				ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+				const ImVec2 below = ImGui::CalcTextSize(tag.note.c_str());
+				ImGui::PopFont();
+				size = ImVec2(std::max(size.x, below.x), size.y + below.y);
+			}
+			const float w = std::floor(size.x + 2.0f * pad);
+			tag.min = ImVec2(std::floor(left ? x - gap - w : x + gap), top);
+			tag.max = ImVec2(tag.min.x + w, std::floor(top + size.y + 1.2f * pad));
+			return tag;
+		}
+		std::array<SplitTag, 2> split_tags(ImVec2 origin, float x, raytrail::systems::RaytracerSystem& rt, const ViewportPanel::TrianglesSide& triangles) {
+			using raytrail::render::Shown;
+			const float top = origin.y + 10.0f * ui::ui_scale();
+			if (rt.compare != raytrail::systems::RaytracerSystem::Compare::Triangles)
+				return { split_tag(technique_tag(rt.compare, rt.techniques), "", false, x, top, true),
+					split_tag(technique_tag(rt.compare, rt.compared_techniques()), "", false, x, top, false) };
+			const float ms = rt.sample_ms();
+			const int samples = rt.get_sample_count();
+			std::string rays, drawn;
+			if (ms > 0.0f) rays = samples == 1 ? fmt(tr("1 sample, %s"), milliseconds(ms).c_str())
+				: fmt(tr("%d samples, %s each"), samples, milliseconds(ms).c_str());
+			if (triangles.shown == Shown::Triangles) drawn = fmt(tr("%s, each in a colour"), thousands(triangles.count).c_str());
+			else if (triangles.shown == Shown::Distances) drawn = tr("The nearer, the lighter");
+			else if (triangles.ms > 0.0f) drawn = fmt(tr("1 image, %s"), milliseconds(triangles.ms).c_str());
+			return { split_tag(tr("Rays"), rays, false, x, top, true), split_tag(tr("Triangles"), drawn, true, x, top, false) };
+		}
+
+		// The line at `x`, lit while the mouse has it, and the tags.
+		void draw_compare_split(ImDrawList* dl, ImVec2 origin, ImVec2 size, float x, bool hot, const std::array<SplitTag, 2>& tags, bool menu_hot) {
+			const float s = ui::ui_scale(), pad = 6.0f * s;
 			dl->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
 			dl->AddLine(ImVec2(x, origin.y), ImVec2(x, origin.y + size.y), IM_COL32(0, 0, 0, 110), 4.0f * s);
 			dl->AddLine(ImVec2(x, origin.y), ImVec2(x, origin.y + size.y), ImGui::GetColorU32(hot ? ui::col::accent : ui::col::text), 2.0f * s);
-			const float pad = 6.0f * s, gap = 8.0f * s, top = origin.y + 10.0f * s;
-			const auto tag = [&](const char* text, bool left) {
-				const ImVec2 ts = ImGui::CalcTextSize(text);
-				const float w = ts.x + 2.0f * pad, x0 = left ? x - gap - w : x + gap;
-				dl->AddRectFilled(ImVec2(x0, top), ImVec2(x0 + w, top + ts.y + 1.2f * pad),
-					ImGui::GetColorU32(ui::col::alpha(ui::col::chrome, 0.85f)), 4.0f * s);
-				dl->AddText(ImVec2(x0 + pad, top + 0.6f * pad), ImGui::GetColorU32(ui::col::text), text);
-			};
-			tag(technique_tag(rt.compare, rt.techniques), true);
-			tag(technique_tag(rt.compare, rt.compared_techniques()), false);
+			for (const SplitTag& tag : tags) {
+				dl->AddRectFilled(tag.min, tag.max, ImGui::GetColorU32(ui::col::alpha(tag.menu && menu_hot ? ui::col::raised : ui::col::chrome, 0.85f)), 4.0f * s);
+				ImVec2 at(tag.min.x + pad, tag.min.y + 0.6f * pad);
+				dl->AddText(at, ImGui::GetColorU32(ui::col::text), tag.title.c_str());
+				if (tag.note.empty()) continue;
+				at.y += ImGui::GetTextLineHeight();
+				ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+				dl->AddText(at, ImGui::GetColorU32(ui::col::text_dim), tag.note.c_str());
+				ImGui::PopFont();
+			}
+			dl->PopClipRect();
+		}
+
+		// While the driver compiles the path tracer's shader (RaytracerSystem::
+		// compiling), over the rasterized scene that stands in: what the view waits
+		// for, and for how long it has.
+		void draw_compiling_notice(ImDrawList* dl, ImVec2 origin, ImVec2 size, double seconds) {
+			const float s = ui::ui_scale();
+			const float pad = 12.0f * s, gap = 10.0f * s, ring = ImGui::GetTextLineHeight() * 0.45f;
+			const float wrap = std::min(460.0f * s, size.x - 2.0f * (pad + gap) - 2.0f * ring - gap);
+			if (wrap < 110.0f * s) return; // (the toolbar says it too)
+			const char* title = tr("Compiling the path tracer for this GPU");
+			const char* about = tr("Only the first time: the driver keeps it. Until then, this is the rasterizer's view.");
+			// (Not from the start: a driver that stops the window while it compiles takes less.)
+			const std::string count = seconds < 3.0 ? std::string() : fmt("%d s", static_cast<int>(seconds));
+			const float count_w = ImGui::CalcTextSize("000 s").x, title_wrap = wrap - gap - count_w;
+			const ImVec2 title_sz = ImGui::CalcTextSize(title, nullptr, false, title_wrap);
+			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+			const ImVec2 about_sz = ImGui::CalcTextSize(about, nullptr, false, wrap);
+			ImGui::PopFont();
+
+			const float text_w = std::max(title_sz.x + gap + count_w, about_sz.x);
+			const float w = 2.0f * pad + 2.0f * ring + gap + text_w, h = 2.0f * pad + title_sz.y + 3.0f * s + about_sz.y;
+			const ImVec2 a(std::floor(origin.x + (size.x - w) * 0.5f), std::floor(origin.y + size.y - h - 18.0f * s));
+			dl->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
+			dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), ImGui::GetColorU32(ui::col::alpha(ui::col::chrome, 0.92f)), 6.0f * s);
+			dl->AddRect(a, ImVec2(a.x + w, a.y + h), ImGui::GetColorU32(ui::col::border), 6.0f * s);
+			const float turn = static_cast<float>(std::fmod(ImGui::GetTime(), 1.0)) * 2.0f * PI;
+			dl->PathArcTo(ImVec2(a.x + pad + ring, a.y + pad + 0.5f * ImGui::GetTextLineHeight()), ring, turn, turn + 1.5f * PI, 24);
+			dl->PathStroke(ImGui::GetColorU32(ui::col::accent_text), 0, 2.0f * s);
+			const float x = a.x + pad + 2.0f * ring + gap;
+			dl->AddText(nullptr, 0.0f, ImVec2(x, a.y + pad), ImGui::GetColorU32(ui::col::text), title, nullptr, title_wrap);
+			dl->AddText(ImVec2(a.x + w - pad - ImGui::CalcTextSize(count.c_str()).x, a.y + pad), ImGui::GetColorU32(ui::col::text_dim), count.c_str());
+			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+			dl->AddText(nullptr, 0.0f, ImVec2(x, a.y + pad + title_sz.y + 3.0f * s), ImGui::GetColorU32(ui::col::text_dim), about, nullptr, wrap);
+			ImGui::PopFont();
 			dl->PopClipRect();
 		}
 
@@ -335,12 +419,14 @@ namespace editor {
 		UnloadRenderTexture(m_Texture);
 	}
 
-	void ViewportPanel::begin_render() {
-		if (m_Texture.texture.width != (int)m_Bounds.x || m_Texture.texture.height != (int)m_Bounds.y) {
-			if (m_Bounds.x > 0 && m_Bounds.y > 0) {
-				UnloadRenderTexture(m_Texture);
-				m_Texture = LoadRenderTexture((int)m_Bounds.x, (int)m_Bounds.y);
-			}
+	const char* const ViewportPanel::kTrianglesShown[3] = { N_("The image"), N_("Each triangle"), N_("The distances") };
+
+	void ViewportPanel::begin_render() { begin_render((int)m_Bounds.x, (int)m_Bounds.y); }
+
+	void ViewportPanel::begin_render(int width, int height) {
+		if ((m_Texture.texture.width != width || m_Texture.texture.height != height) && width > 0 && height > 0) {
+			UnloadRenderTexture(m_Texture);
+			m_Texture = LoadRenderTexture(width, height);
 		}
 		BeginTextureMode(m_Texture);
 	}
@@ -451,29 +537,50 @@ namespace editor {
 		// The split screen's line, where the compared side begins (Raytracer
 		// Settings > Techniques > Compare), at the column the image splits at.
 		// While the mouse is on it, or drags it, clicks are the line's.
-		const bool comparing = is_render_mode && raytracer && raytracer->compare != raytrail::systems::RaytracerSystem::Compare::None;
+		const bool compiling = raytracer && raytracer->compiling(); // (its image isn't there yet: nor what's drawn over it)
+		const bool comparing = is_render_mode && raytracer && !compiling &&
+			raytracer->compare != raytrail::systems::RaytracerSystem::Compare::None;
+		const bool by_triangles = comparing && raytracer->compare == raytrail::systems::RaytracerSystem::Compare::Triangles;
 		float split_x = 0.0f;
-		bool split_hot = false;
+		bool split_hot = false, menu_hot = false;
+		std::array<SplitTag, 2> tags;
 		if (comparing) {
 			const int w = std::max(1, raytracer->get_width());
-			split_x = viewportPos.x + m_Bounds.x * static_cast<float>(raytracer->compare_column(w)) / static_cast<float>(w);
+			const float split = static_cast<float>(raytracer->split_column(w)) / static_cast<float>(w);
+			const ImVec2 image(std::floor(m_Bounds.x), std::floor(m_Bounds.y));
+			split_x = viewportPos.x + image.x * split;
 			const ImVec2 mouse = ImGui::GetMousePos();
 			split_hot = m_SplitDragging || (ImGui::IsWindowHovered() && std::abs(mouse.x - split_x) <= 6.0f * ui::ui_scale()
 				&& mouse.y >= viewportPos.y && mouse.y <= viewportPos.y + m_Bounds.y);
+			tags = split_tags(viewportPos, split_x, *raytracer, triangles);
+			menu_hot = tags[1].menu && !split_hot && ImGui::IsWindowHovered()
+				&& mouse.x >= tags[1].min.x && mouse.x < tags[1].max.x && mouse.y >= tags[1].min.y && mouse.y < tags[1].max.y;
+			// The triangles' image, over the traced one (a render texture is stored bottom-up).
+			if (by_triangles && split < 1.0f)
+				ImGui::GetWindowDrawList()->AddImage(ImTextureID(m_Texture.texture.id), ImVec2(split_x, viewportPos.y),
+					ImVec2(viewportPos.x + image.x, viewportPos.y + image.y), ImVec2(split, 1.0f), ImVec2(1.0f, 0.0f));
 		}
+		const bool split_has_mouse = split_hot || menu_hot; // what's under it isn't the image, for a click or a readout
 
 		// The path inspector's path, over the path-traced image, and the key to a debug view.
 		if (is_render_mode && path_inspector)
 			path_inspector->draw_overlay(ImGui::GetWindowDrawList(), viewportPos, ImVec2(m_Bounds.x, m_Bounds.y), camera, cam_transform);
-		if (comparing) draw_compare_split(ImGui::GetWindowDrawList(), viewportPos, ImVec2(m_Bounds.x, m_Bounds.y), split_x, split_hot, *raytracer);
+		if (comparing) draw_compare_split(ImGui::GetWindowDrawList(), viewportPos, ImVec2(m_Bounds.x, m_Bounds.y), split_x, split_hot, tags, menu_hot);
 		// Its rays under the mouse light up (a click, below, selects one), unless a click picks.
-		if (is_render_mode && path_inspector && !path_inspector->picking() && !split_hot && ImGui::IsWindowHovered()) {
+		if (is_render_mode && path_inspector && !path_inspector->picking() && !split_has_mouse && ImGui::IsWindowHovered()) {
 			const ImVec2 mouse = ImGui::GetMousePos();
 			path_inspector->hover_ray(PathProjector(camera, cam_transform, { viewportPos.x, viewportPos.y }, { m_Bounds.x, m_Bounds.y }),
 				{ mouse.x, mouse.y });
 		}
-		if (is_render_mode && raytracer)
+		if (is_render_mode && raytracer && !compiling)
 			draw_view_legend(ImGui::GetWindowDrawList(), viewportPos, ImVec2(m_Bounds.x, m_Bounds.y), *raytracer);
+
+		if (compiling) {
+			if (m_CompilingSince < 0.0) m_CompilingSince = ImGui::GetTime();
+			draw_compiling_notice(ImGui::GetWindowDrawList(), viewportPos, ImVec2(m_Bounds.x, m_Bounds.y), ImGui::GetTime() - m_CompilingSince);
+		} else {
+			m_CompilingSince = -1.0;
+		}
 
 		// Mode identity: frame the viewport in the mode's color so the editor state reads at a glance (green = playing, purple = rendering).
 		if (is_render_mode || is_play_mode) {
@@ -482,8 +589,10 @@ namespace editor {
 				ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), frame_col, 0.0f, 0, 3.0f);
 		}
 
-		// A debug view's numbers under the mouse (not while flying the camera).
-		if (is_render_mode && raytracer && ImGui::IsItemHovered() && !split_hot && !ImGui::IsMouseDown(ImGuiMouseButton_Right))
+		// A debug view's numbers under the mouse (not while flying the camera, nor over the
+		// triangles' side: it shows no such view).
+		if (is_render_mode && raytracer && ImGui::IsItemHovered() && !split_has_mouse && !ImGui::IsMouseDown(ImGuiMouseButton_Right)
+			&& !(by_triangles && ImGui::GetMousePos().x >= split_x))
 			draw_view_readout(*raytracer, camera, cam_transform, viewportPos, ImVec2(m_Bounds.x, m_Bounds.y));
 
 		// ==========================================
@@ -610,16 +719,32 @@ namespace editor {
 				m_SplitDragging = false;
 			} else if (m_SplitDragging && ImGui::GetIO().MouseDelta.x != 0.0f && m_Bounds.x > 0.0f) {
 				raytracer->compare_split = std::clamp((ImGui::GetMousePos().x - viewportPos.x) / m_Bounds.x, 0.02f, 0.98f);
-				raytracer->reset_accumulation();
+				if (!by_triangles) raytracer->reset_accumulation(); // (with triangles, the traced image is whole)
 			}
 		} else {
 			m_SplitDragging = false;
+		}
+		// What the triangles' side shows, from its tag's menu.
+		if (menu_hot) {
+			ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) ImGui::OpenPopup("##TrianglesShown");
+		}
+		if (by_triangles) {
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * ui::ui_scale(), 8.0f * ui::ui_scale()));
+			ImGui::SetNextWindowPos(ImVec2(tags[1].min.x, tags[1].max.y + 4.0f * ui::ui_scale()));
+			if (ImGui::BeginPopup("##TrianglesShown")) {
+				for (int i = 0; i < IM_ARRAYSIZE(kTrianglesShown); ++i)
+					if (ImGui::MenuItem(tr(kTrianglesShown[i]), nullptr, static_cast<int>(triangles.shown) == i))
+						triangles.shown = static_cast<raytrail::render::Shown>(i);
+				ImGui::EndPopup();
+			}
+			ImGui::PopStyleVar();
 		}
 
 		// ==========================================
 		// CLICK-TO-FOCUS (Render mode → set the DoF focal plane from the clicked point)
 		// ==========================================
-		if (is_render_mode && raytracer && !split_hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered()) {
+		if (is_render_mode && raytracer && !split_has_mouse && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered()) {
 			ImVec2 mouse_pos = ImGui::GetMousePos();
 			Vector2 rel_mouse = { mouse_pos.x - viewportPos.x, mouse_pos.y - viewportPos.y };
 

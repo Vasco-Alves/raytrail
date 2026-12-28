@@ -41,6 +41,8 @@
 // A lesson with a "scene" (in assets/lessons/scenes) is taken in the lab: its page
 // beside the scene, and each step's "setup" sets the lab up for what it says. One
 // without is a page of its own, all words and figures, and its steps have no setup.
+// A step of a lesson with a scene can be such a page too, with "page": true, for a big
+// figure or a code exercise: the lab is out of sight until the next step that isn't.
 // Its "references" are for reading or watching more (a video: "watch": true), shown
 // at its end; web addresses only.
 //
@@ -48,6 +50,28 @@
 // (ui/rich_text.hpp): **bold**, *italic*, `code`, [links](https://...) and formulas
 // in a little LaTeX, $inline$ or $$on a line of their own$$. An image (a PNG, in
 // assets/lessons) shows under the step's figure, with its caption.
+//
+// Among a step's paragraphs there can be code to read, a few lines of GLSL in a box of
+// their own (up to 62 letters each: longer ones are drawn smaller):
+//
+//         "text": [
+//           "The sky's colour, as Raytrail has it:",
+//           { "glsl": [ "sky = mix(sky_horizon, sky_zenith, 0.5 * (dir.y + 1.0));" ],
+//             "from": "engine/assets/shaders/sky.fs" }
+//         ]
+//
+// "from", when they're Raytrail's own, is their file in its repository: the lessons test
+// checks that they're there as they're quoted, but for the comments and the blanks. A
+// comment that is only "// ..." says that some are left out.
+//
+// In a figure's place a step can have a code exercise, which the reader writes in Lua:
+//
+//         "task": "Make `half` give half of what it's given.",
+//         "code": "code/half.lua"
+//
+// Its file (in assets/lessons/code) has the code it starts with, a solution, the picture
+// it draws and the checks it's to pass: learn/code_exercise.hpp says how one is written.
+// One with nothing to solve, code to play with, has no task.
 //
 // A step's figure is drawn above its words (learn/figures.hpp). "show" names the
 // parts it shows besides what it always shows; they ease in and out as the steps go
@@ -205,6 +229,48 @@
 //   "copies":      the world, with three copies of a model and a ray to drag among them,
 //                  and the model's own space, with its one tree and the ray as each copy
 //                  whose box it crosses sees it.
+//   "coverage":    a triangle over an image of coarse pixels, its corners dragged, and the
+//                  pixels whose centre it covers. "sides": a point P, dragged from pixel to
+//                  pixel, and the three numbers that say which side of each edge it is on;
+//                  "box": the pixels in the box round it, the ones that get tested, and how
+//                  many are for nothing; "shared": two triangles that share an edge, and
+//                  the pixels right on it painted twice, not at all, and once by the rule.
+//   "barycentric": a triangle and a point P in it, all dragged, the three parts P cuts it
+//                  into, and their shares of it, the corners' weights. "mix": a colour at
+//                  each corner, mixed by the weights.
+//   "perspective_mix": a wall of even planks from above, its ends dragged, and its image; a
+//                  place along that, on a slider, and where on the wall it is, mixing the
+//                  ends in equal parts and counting their distances.
+//   "depth_buffer": three triangles that cover each other in a circle, painted one after
+//                  another beside what should be seen; a click paints one last.
+//                  "distance": the distance each pixel keeps, and so what goes over what.
+//   "depth_steps": a depth buffer of 16 steps, from the near plane, on a slider, to the far
+//                  one: where each step starts. "surfaces": a ball nearby and two surfaces
+//                  far away, told apart when they fall in different steps.
+//   "journey":     a corner Q of a house on the house's own axes, in the world, on the
+//                  camera's axes and on the screen, by M, V and P; the house and the camera
+//                  dragged in the world. "programs": in their place, the stages a triangle
+//                  goes through in the graphics card, and the two the reader writes.
+//   "clip":        a triangle from the side, its corners dragged, cut by the camera's near
+//                  plane, and where dividing would draw a corner behind the eye. "boxes": in
+//                  its place, a camera from above that turns, and the objects whose box is
+//                  in what it sees, some of them for nothing.
+//   "faces":       3D, a pyramid turned by dragging it, and its six triangles as they are on
+//                  the screen, their corners counted: the ones that go anticlockwise are
+//                  drawn.
+//   "facets":      the same ball of triangles three times, of as many slices as a slider
+//                  says, under a light to drag: its colour worked out for each triangle, for
+//                  each corner and for each pixel, and how many times that is.
+//   "highlight":   a surface from the side, a light and an eye to drag, and P as that eye
+//                  sees it. "curve": how bright P is from every side; "halfway": the
+//                  direction halfway between the light and the eye, against the normal;
+//                  "shininess": a slider for it.
+//   "shadow_map":  a scene from the side under a sun to drag, and the map of what it sees:
+//                  a ray from each texel, and how far it goes. "point": P, dragged along the
+//                  surfaces, how far it is from the map and what its texel keeps; "margin":
+//                  the shadows as the map tells them, with a margin on a slider: stripes when
+//                  it's short, and light at the foot of a wall when it's long; "soft": their
+//                  edges, reading as many texels as a slider says.
 //
 // A figure can set an exercise, its "goal", that it checks as the reader drags; the
 // step's "task" says what to do, in words. A goal's target is given, or "random":
@@ -274,6 +340,18 @@
 //                  cut's cost is told as it is let go
 //   "copies":      { "take": k }: one copy, placed by a turn, a scale and a move, and a ray,
 //                  the k-th of nine such: drag the ray to where the model sees it
+//   "coverage":    { "cover": k }: move the corners so that it covers k pixels ({k}; random:
+//                  15 to 70)
+//   "barycentric": { "weigh": [a, b, c] }: put P where its weights are those ({x}, {y}, {z};
+//                  random: in tenths)
+//   "depth_steps": { "apart": k }: in the k-th of seven scenes, move the near plane so that
+//                  the two surfaces are told apart and the ball isn't cut off
+//   "faces":       { "front": k }: in the k-th of sixteen views, click the triangles that
+//                  get drawn
+//   "highlight":   { "shine": [surface, light] }: the surface tilted and the light set, in
+//                  degrees from straight up: put the eye where the shine is brightest
+//   "shadow_map":  { "margin": sun }: the sun so many degrees from straight up: the smallest
+//                  margin with no stripes
 //
 // A step's setup holds only what it changes. Entering a step sets the lab up as
 // the lesson starts it (lesson_defaults) and then applies the setup of every step
@@ -291,8 +369,11 @@
 //   "max_bounces":    bounces per path (1-16)
 //   "features":       { "gi", "soft_shadows", "reflections", "refraction": true or false }
 //   "techniques":     { "nee", "cosine", "roulette", "mis", "bvh": true or false }
-//   "compare":        "off", "nee", "cosine", "roulette", "mis" or "bvh": splits the view
+//   "compare":        "off", "nee", "cosine", "roulette", "mis" or "bvh": splits the view;
+//                     "triangles": past the split, the real-time view
 //   "compare_split":  where the split is, across the image (0-1)
+//   "triangles":      what the real-time view shows there: the "image", "each" triangle in a
+//                     colour of its own, or the "distances"
 //   "aperture":       the lens's radius, for depth of field (0-0.5; 0: a pinhole, all sharp)
 //   "focus_distance": how far from the camera things are sharp (0.1-100)
 //   "sky":            the sky's intensity (0-2; 0: black, and no light from it); a step
@@ -330,12 +411,20 @@
 //
 //   course.json:  { "parts": [ { "title": "...", "summary": "..." } ] }
 //
+// The code among a step's paragraphs is in its translation too, the same with its comments
+// in the language. A code exercise is translated in a file of its own, of the same name:
+// the same code with its comments, its checks' names and their hints in the language
+// (es/code/half.lua).
+//
 // What a translation leaves out stays in English; the lessons test checks that each
 // language the editor has (assets/lang) translates all of it, keeping the formulas,
 // the links and a task's {targets}.
 
+#include "editor/learn/code_exercise.hpp"
+
 #include <raylib.h>
 #include <nlohmann/json_fwd.hpp>
+#include <raytrail/render/renderer.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
 
 #include <filesystem>
@@ -376,6 +465,7 @@ namespace editor::lessons {
 		std::optional<bool> nee, cosine, roulette, mis, bvh;
 		std::optional<Compare> compare;
 		std::optional<float> compare_split;
+		std::optional<raytrail::render::Shown> triangles;
 		std::optional<float> aperture, focus_distance;
 		std::optional<float> sky;
 		std::optional<float> ambient;
@@ -395,7 +485,9 @@ namespace editor::lessons {
 			Normal, Closest, PixelSamples, Scatter, Gamma, Reflect, Refract, Camera, Lens,
 			Shadow, Lambert, Falloff, SkyMap, Bounce, Tint, Series, Hemisphere,
 			MonteCarlo, Estimator, InverseCdf, MisWeights, Roulette,
-			Slabs, Box3d, Bvh, Growth, BoxChance, Cut, Copies };
+			Slabs, Box3d, Bvh, Growth, BoxChance, Cut, Copies,
+			Coverage, Barycentric, PerspectiveMix, DepthBuffer, DepthSteps, Journey, Clip, Faces,
+			Facets, Highlight, ShadowMap };
 		Kind kind = Kind::Point;
 		std::vector<std::string> show;
 		std::string goal;          // the exercise ("place", "perpendicular", ...); "" for none
@@ -419,15 +511,25 @@ namespace editor::lessons {
 		bool watch = false; // a video
 	};
 
+	// Words, rich text; or a few lines of GLSL to read.
+	struct Paragraph {
+		std::string text;
+		bool code = false; // it's GLSL
+		std::string from;  // Raytrail's file it's quoted from ("": of no file)
+		bool operator==(const Paragraph&) const = default;
+	};
+
 	struct Step {
 		std::string title;
-		std::vector<std::string> text;     // paragraphs
+		std::vector<Paragraph> text;
 		std::vector<std::string> try_this; // things to try, one each
-		std::string task;                  // the figure's exercise, in words ("" without one)
+		std::string task;                  // the figure's exercise, or the code's, in words ("" without one)
 		std::optional<Figure> figure;
+		std::optional<CodeExercise> code;  // in a figure's place (read from its file with the course)
 		std::optional<Image> image;
 		Setup setup;
 		bool has_setup = false;            // the step has a "setup" (only a lesson with a scene can)
+		bool page = false;                 // it takes the whole page, in a lesson with a scene
 	};
 
 	struct Lesson {
@@ -440,6 +542,10 @@ namespace editor::lessons {
 		std::vector<Step> steps;
 		std::vector<Reference> references;
 		bool has_scene() const { return !scene.empty(); }
+		// That step is taken in the lab, beside the scene.
+		bool in_lab(int step) const {
+			return has_scene() && step >= 0 && step < static_cast<int>(steps.size()) && !steps[step].page;
+		}
 	};
 
 	// A part of the course: a few lessons, in order.
@@ -459,9 +565,10 @@ namespace editor::lessons {
 	std::optional<Lesson> parse(const nlohmann::json& json, std::string& error);
 
 	// The course in `dir`: course.json and the lessons it lists, their scenes resolved
-	// from there. A lesson that doesn't load is left out, with an error naming it, and
-	// so is a lesson file the course doesn't list. In a `language` other than English,
-	// its words are the ones in `dir`/<language> (see above), where it has them.
+	// from there and their code exercises read. A lesson that doesn't load is left out,
+	// with an error naming it, and so is a lesson file the course doesn't list, or an
+	// exercise no lesson has. In a `language` other than English, its words are the ones
+	// in `dir`/<language> (see above), where it has them.
 	Course load_course(const std::filesystem::path& dir, std::vector<std::string>& errors, const std::string& language = "en");
 
 	// A lesson's words, or the course's (its parts' titles and summaries), in another
@@ -472,7 +579,8 @@ namespace editor::lessons {
 
 	// The words of `from`, the same course loaded in another language, put in
 	// `course`, the rest kept as it is: the parts' and the lessons' titles and
-	// summaries, each step's words and its image's caption. (The language changed
+	// summaries, each step's words, its image's caption and its code exercise, the
+	// same code with other comments. (The language changed
 	// while a lesson is being taken: it stays where it is, its figure as it was.) A
 	// lesson `from` doesn't have, or has with other steps, keeps its words, and so do
 	// the parts if `from` has other parts.

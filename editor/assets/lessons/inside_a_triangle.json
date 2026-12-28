@@ -1,0 +1,85 @@
+{
+    "title": "Inside a triangle",
+    "summary": "Three weights that add up to 1 say where in a triangle a point is, and mix whatever its corners bring: a colour, a normal or a distance.",
+    "steps": [
+        {
+            "title": "Three weights",
+            "text": [
+                "You know whether a pixel is inside a triangle. But where in it? Join $\\mathbf{P}$ to the three corners, and the triangle is cut into three parts. Each one goes with the corner across from it, the one it doesn't touch. As P goes towards a corner, that corner's part grows, until it's the whole triangle.",
+                "A part's area over the whole triangle's is its corner's **weight**. The three parts fill the triangle, so the three weights add up to 1. And with them you can put P back where it was: $$\\mathbf{P} = a\\,\\mathbf{A} + b\\,\\mathbf{B} + c\\,\\mathbf{C}$$ They're the **barycentric coordinates** of P.",
+                "They cost next to nothing. The `side(B, C, P)` you wrote in *From triangles to pixels* is twice the area of the part across from A. So the three numbers that told whether a point is inside also tell where."
+            ],
+            "try": [
+                "Take P to a corner: its weight goes up to 1, and the other two go down to 0.",
+                "Slide P along an edge: the weight of the corner across from it stays at 0.",
+                "Take P out of the triangle: a weight goes below 0, and the three still add up to 1."
+            ],
+            "figure": { "kind": "barycentric" }
+        },
+        {
+            "title": "Your turn: place it by its weights",
+            "text": [
+                "A corner's weight is 0 all along the edge across from it, 1 at the corner, and in between it goes up evenly. So one weight alone leaves P somewhere on a line parallel to that edge.",
+                "Get one of them right, and slide P along its line until the second one is right too. The third needs no looking for: the three add up to 1."
+            ],
+            "task": "Put $\\mathbf{P}$ where its weights are {x} for $\\mathbf{A}$, {y} for $\\mathbf{B}$ and {z} for $\\mathbf{C}$.",
+            "figure": { "kind": "barycentric", "goal": { "weigh": "random" } }
+        },
+        {
+            "title": "Mixing what the corners bring",
+            "text": [
+                "The formula that puts P in its place works for anything that can be multiplied and added. If each corner brings a colour, the same three weights mix them: near a corner its own wins, and in the middle the three count the same. It works for a distance too, and for a normal.",
+                "A normal is the most useful thing a corner can bring. A ball made of triangles has a normal in each of them, and the light gives its faces away. But if each corner brings the normal that a round ball has there, and each point mixes its triangle's three, the light falls as it would on a round ball. Both balls are under the figure, made of the same triangles: look at their outlines.",
+                "Raytrail's path tracer does this where a ray meets a triangle. `e1` and `e2` are the edges that leave its first corner, and `q` goes from there to the point:",
+                {
+                    "glsl": [
+                        "vec3 n = cross(e1, e2); // its length: twice the area",
+                        "float w1 = dot(cross(q, e2), n) / dot(n, n);",
+                        "float w2 = dot(cross(e1, q), n) / dot(n, n);",
+                        "float w0 = 1.0 - w1 - w2;",
+                        "// ...",
+                        "mixed = normalize(w0 * n0 + w1 * n1 + w2 * n2);"
+                    ],
+                    "from": "engine/assets/shaders/raytracer.comp"
+                },
+                "In space each area is a vector, at right angles to the triangle, and `dot` with the whole one's, `n`, turns it back into a number. The mixed normal comes out a little short, so `normalize` makes it 1 long again."
+            ],
+            "try": [
+                "Drag P: the colour inside its circle is the mix, and the bar says how much each corner puts in."
+            ],
+            "figure": { "kind": "barycentric", "show": [ "mix" ] },
+            "image": { "file": "images/mixed_normals.png", "caption": "The same 168 triangles twice, under the same light: with one normal for each triangle, and with the normals of its corners mixed." }
+        },
+        {
+            "title": "Your turn: the triangle of colours",
+            "text": [
+                "The first thing most people draw with a graphics card is a triangle with a red corner, a green one and a blue one. Nobody chooses the colours in between: they come from this mix.",
+                "`side` is already written, and it gives twice an area. Twice a part over twice the whole is the same as the part over the whole, so there's nothing to halve. Go round each part in the same order as round the whole triangle, or its area will come out with a minus sign.",
+                "`blend` doesn't know what it's mixing. For a colour, a normal or a distance, the line is the same."
+            ],
+            "try": [
+                "Put the mouse over the picture: you'll see that point's three weights, and what they add up to. Try outside the triangle too.",
+                "Once it's solved, write `a, b, c = floor(a * 8) / 8, floor(b * 8) / 8, floor(c * 8) / 8` in `blend`, before the `return`. The weights go up in eighths, and the points that have the same ones make little triangles."
+            ],
+            "task": "Make `weights` give the three weights of $\\mathbf{P}$, and `blend` mix what the three corners bring.",
+            "code": "code/colour_triangle.lua"
+        },
+        {
+            "title": "In perspective, not in equal parts",
+            "text": [
+                "There's a catch. The weights are measured on the image, and the triangle is in space. All the planks of this wall are as wide as each other, but the image gives most of its room to the nearest ones. So halfway across the image isn't halfway along the wall.",
+                "To mix what the corners bring, the distance has to count too. Say $\\mathbf{A}$ is $z_A$ away and $\\mathbf{B}$ is $z_B$ away, and on the image you've gone a part $s$ of the way from one to the other. On the wall you've gone $$t = \\frac{s / z_B}{(1 - s) / z_A + s / z_B}$$ Each end's weight is divided by how far away that end is, and then the two are made to add up to 1 again. With a triangle it's the same, with three.",
+                "The graphics card does it by itself, with everything the corners bring. A ray tracer doesn't need it: the place where the ray meets the triangle is a point in space, and its weights are measured there."
+            ],
+            "try": [
+                "The slider starts in the middle. Count the planks on each side of the mark, in one picture and in the other.",
+                "Drag A or B until both ends are as far away as each other: the two marks come together."
+            ],
+            "figure": { "kind": "perspective_mix" }
+        }
+    ],
+    "references": [
+        { "title": "Barycentric coordinates (tinyrenderer)", "by": "Dmitry V. Sokolov", "url": "https://haqr.eu/tinyrenderer/barycentric/" },
+        { "title": "Perspective Correct Interpolation and Vertex Attributes", "by": "Scratchapixel", "url": "https://www.scratchapixel.com/lessons/3d-basic-rendering/rasterization-practical-implementation/perspective-correct-interpolation-vertex-attributes.html" }
+    ]
+}

@@ -1,0 +1,76 @@
+{
+	"title": "Dentro de un triángulo",
+	"summary": "Tres pesos que suman 1 dicen en qué sitio de un triángulo está un punto, y mezclan lo que traen sus vértices: un color, una normal o una distancia.",
+	"steps": [
+		{
+			"title": "Tres pesos",
+			"text": [
+				"Ya sabes si un píxel está dentro de un triángulo. Pero ¿en qué sitio? Une $\\mathbf{P}$ con los tres vértices, y el triángulo queda cortado en tres partes. Cada una va con el vértice que tiene enfrente, el que no toca. Cuando P va hacia un vértice, la parte de ese vértice crece, hasta ser el triángulo entero.",
+				"El área de una parte, entre la del triángulo entero, es el **peso** de su vértice. Las tres partes llenan el triángulo, así que los tres pesos suman 1. Y con ellos puedes volver a poner P en su sitio: $$\\mathbf{P} = a\\,\\mathbf{A} + b\\,\\mathbf{B} + c\\,\\mathbf{C}$$ Son las **coordenadas baricéntricas** de P.",
+				"Salen casi gratis. El `side(B, C, P)` que escribiste en *De los triángulos a los píxeles* es el doble del área de la parte que A tiene enfrente. Así que los tres números que decían si un punto está dentro dicen también dónde."
+			],
+			"try": [
+				"Lleva P a un vértice: su peso sube hasta 1, y los otros dos bajan a 0.",
+				"Desliza P por una arista: el peso del vértice de enfrente se queda en 0.",
+				"Saca P del triángulo: un peso baja de 0, y los tres siguen sumando 1."
+			]
+		},
+		{
+			"title": "Te toca: colócalo por sus pesos",
+			"text": [
+				"El peso de un vértice es 0 a lo largo de toda la arista de enfrente, 1 en el vértice, y entre medias sube por igual. Así que un peso solo deja a P en algún punto de una recta paralela a esa arista.",
+				"Acierta uno, y desliza P por su recta hasta que el segundo también esté bien. El tercero no hay que buscarlo: los tres suman 1."
+			],
+			"task": "Pon $\\mathbf{P}$ donde sus pesos sean {x} para $\\mathbf{A}$, {y} para $\\mathbf{B}$ y {z} para $\\mathbf{C}$."
+		},
+		{
+			"title": "Mezclar lo que traen los vértices",
+			"text": [
+				"La fórmula que pone P en su sitio sirve para todo lo que se pueda multiplicar y sumar. Si cada vértice trae un color, los mismos tres pesos los mezclan: cerca de un vértice gana el suyo, y en el centro cuentan los tres por igual. También sirve para una distancia, y para una normal.",
+				"Una normal es lo más útil que puede traer un vértice. Una bola hecha de triángulos tiene una normal en cada uno, y la luz delata sus caras. Pero si cada vértice trae la normal que una bola redonda tiene ahí, y cada punto mezcla las tres de su triángulo, la luz cae como en una bola redonda. Debajo de la figura están las dos bolas, hechas de los mismos triángulos: fíjate en su contorno.",
+				"El path tracer de Raytrail lo hace donde un rayo toca un triángulo. `e1` y `e2` son las aristas que salen de su primer vértice, y `q` va de ahí al punto:",
+				{
+					"glsl": [
+						"vec3 n = cross(e1, e2); // mide el doble del área",
+						"float w1 = dot(cross(q, e2), n) / dot(n, n);",
+						"float w2 = dot(cross(e1, q), n) / dot(n, n);",
+						"float w0 = 1.0 - w1 - w2;",
+						"// ...",
+						"mixed = normalize(w0 * n0 + w1 * n1 + w2 * n2);"
+					],
+					"from": "engine/assets/shaders/raytracer.comp"
+				},
+				"En el espacio cada área es un vector, perpendicular al triángulo, y el `dot` con la del triángulo entero, `n`, la convierte otra vez en un número. La normal mezclada sale un poco corta, así que `normalize` hace que vuelva a medir 1."
+			],
+			"try": [
+				"Arrastra P: el color de dentro de su círculo es la mezcla, y la barra dice cuánto pone cada vértice."
+			],
+			"image": { "caption": "Los mismos 168 triángulos dos veces, con la misma luz: con una normal por triángulo, y con las normales de sus vértices mezcladas." }
+		},
+		{
+			"title": "Te toca: el triángulo de colores",
+			"text": [
+				"Lo primero que casi todo el mundo dibuja con una tarjeta gráfica es un triángulo con un vértice rojo, otro verde y otro azul. Los colores de en medio no los elige nadie: salen de esta mezcla.",
+				"`side` ya está escrita, y da el doble de un área. El doble de una parte entre el doble del total es lo mismo que la parte entre el total, así que no hay que dividir nada por 2. Recorre cada parte en el mismo orden que el triángulo entero, o su área saldrá con un signo menos.",
+				"`blend` no sabe qué está mezclando. Para un color, una normal o una distancia, la línea es la misma."
+			],
+			"try": [
+				"Pon el ratón sobre la imagen: verás los tres pesos de ese punto, y cuánto suman. Prueba también fuera del triángulo.",
+				"Cuando lo resuelvas, escribe `a, b, c = floor(a * 8) / 8, floor(b * 8) / 8, floor(c * 8) / 8` en `blend`, antes del `return`. Los pesos van de octavo en octavo, y los puntos que tienen los mismos forman triángulos pequeños."
+			],
+			"task": "Haz que `weights` dé los tres pesos de $\\mathbf{P}$, y que `blend` mezcle lo que traen los tres vértices."
+		},
+		{
+			"title": "En perspectiva no va a partes iguales",
+			"text": [
+				"Hay una trampa. Los pesos se miden en la imagen, y el triángulo está en el espacio. Todas las tablas de esta pared son igual de anchas, pero la imagen les da casi todo el sitio a las más cercanas. Así que la mitad de la imagen no es la mitad de la pared.",
+				"Para mezclar lo que traen los vértices hay que contar también con la distancia. Pongamos que $\\mathbf{A}$ está a $z_A$ y $\\mathbf{B}$ a $z_B$, y que en la imagen llevas una parte $s$ del camino de uno a otro. En la pared llevas $$t = \\frac{s / z_B}{(1 - s) / z_A + s / z_B}$$ El peso de cada extremo se divide por lo lejos que está, y luego se hace que los dos vuelvan a sumar 1. Con un triángulo es igual, con tres.",
+				"La tarjeta gráfica lo hace sola, con todo lo que traen los vértices. Un trazador de rayos no lo necesita: el sitio donde el rayo toca el triángulo es un punto del espacio, y sus pesos se miden ahí."
+			],
+			"try": [
+				"El deslizador empieza en la mitad. Cuenta las tablas que hay a cada lado de la marca, en un dibujo y en el otro.",
+				"Arrastra A o B hasta que los dos extremos estén igual de lejos: las dos marcas se juntan."
+			]
+		}
+	]
+}

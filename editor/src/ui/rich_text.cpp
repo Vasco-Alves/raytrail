@@ -591,7 +591,8 @@ namespace editor::ui {
 			Kind kind = Kind::Word;
 			std::string text; // a word, or a formula's LaTeX
 			Face face;
-			bool code = false;
+			bool code = false;         // of a code span, its spaces too
+			bool opens = false, closes = false; // the span's first word, its last
 			int link = -1;    // the link it is part of (an index into the paragraph's addresses), or -1
 			NodePtr formula;  // Formula, Display: laid out
 			float width = 0.0f, ascent = 0.0f, descent = 0.0f;
@@ -662,9 +663,10 @@ namespace editor::ui {
 					flush();
 					const char* close = std::strchr(p + 1, '`');
 					if (!close) close = p + std::strlen(p);
-					// A code span breaks at its spaces like the rest, each word boxed.
+					// A code span breaks at its spaces like the rest, what's on a line in one box.
 					std::string code(p + 1, close);
 					size_t i = 0;
+					const size_t first = pieces.size();
 					while (i < code.size()) {
 						const size_t sp = code.find(' ', i);
 						const std::string w = code.substr(i, sp == std::string::npos ? std::string::npos : sp - i);
@@ -676,13 +678,26 @@ namespace editor::ui {
 						}
 						if (sp == std::string::npos) break;
 						pieces.push_back({ Piece::Kind::Space });
+						pieces.back().code = true;
 						i = sp + 1;
 					}
+					for (size_t k = first; k < pieces.size(); ++k)
+						if (pieces[k].kind == Piece::Kind::Word) {
+							pieces[k].opens = true;
+							break;
+						}
+					for (size_t k = pieces.size(); k > first; --k)
+						if (pieces[k - 1].kind == Piece::Kind::Word) {
+							pieces[k - 1].closes = true;
+							break;
+						}
 					p = *close ? close + 1 : close;
 				} else if (p[0] == '*' && p[1] == '*') {
 					flush();
 					face.bold = !face.bold;
 					p += 2;
+				} else if (p[0] == '*' && p[1] == ' ' && word.empty() && !pieces.empty() && pieces.back().kind == Piece::Kind::Space) {
+					word += *p++; // on its own, it multiplies: 2 * a
 				} else if (p[0] == '*') {
 					flush();
 					face.italic = !face.italic;
@@ -745,7 +760,7 @@ namespace editor::ui {
 		for (Piece& p : pieces) {
 			switch (p.kind) {
 			case Piece::Kind::Word:
-				p.width = text_width(p.text.data(), p.text.data() + p.text.size(), size, p.face) + (p.code ? 2.0f * code_pad : 0.0f);
+				p.width = text_width(p.text.data(), p.text.data() + p.text.size(), size, p.face) + (p.opens ? code_pad : 0.0f) + (p.closes ? code_pad : 0.0f);
 				p.ascent = cap_ascent(size);
 				p.descent = text_descent(size);
 				break;
@@ -805,8 +820,11 @@ namespace editor::ui {
 			const bool glued = i > 0 && pieces[i - 1].kind != Piece::Kind::Space;
 			if (p.kind != Piece::Kind::Space && has_content && !glued) {
 				float word = 0.0f;
-				for (size_t k = i; k < pieces.size() && pieces[k].kind != Piece::Kind::Space && pieces[k].kind != Piece::Kind::Display; ++k)
+				size_t k = i;
+				for (; k < pieces.size() && pieces[k].kind != Piece::Kind::Space && pieces[k].kind != Piece::Kind::Display; ++k)
 					word += pieces[k].width;
+				// The box of a code span the line may break goes on a little past its last word.
+				if (pieces[k - 1].code && !pieces[k - 1].closes) word += code_pad;
 				if (line.width + word > width) close_line(i);
 			}
 			line.width += p.width;
@@ -870,9 +888,21 @@ namespace editor::ui {
 			switch (p.kind) {
 			case Piece::Kind::Word:
 				if (p.code) {
-					dl->AddRectFilled(ImVec2(x, baseline - cap_ascent(size) - size * 0.12f),
-						ImVec2(x + p.width, baseline + text_descent(size) + size * 0.06f), code_bg, size * 0.18f);
-					draw_text(dl, x + code_pad, baseline, p.text.data(), p.text.data() + p.text.size(), size, code_col, {});
+					// The box of all the span's words on this line, drawn with the first of them.
+					const auto with = [&](size_t a, size_t b) { return a < b && pieces[b].code && placed[b].baseline == baseline; };
+					size_t before = i, last = i;
+					while (before > 0 && pieces[before - 1].kind == Piece::Kind::Space && pieces[before - 1].code) --before;
+					if (p.opens || before == i || before == 0 || placed[before - 1].baseline != baseline) {
+						for (size_t k = i; !pieces[last].closes && ++k < pieces.size() && pieces[k].code;)
+							if (pieces[k].kind == Piece::Kind::Word) {
+								if (!with(last, k)) break;
+								last = k;
+							}
+						const float left = x - (p.opens ? 0.0f : code_pad), right = placed[last].x + pieces[last].width + (pieces[last].closes ? 0.0f : code_pad);
+						dl->AddRectFilled(ImVec2(left, baseline - cap_ascent(size) - size * 0.12f),
+							ImVec2(right, baseline + text_descent(size) + size * 0.06f), code_bg, size * 0.18f);
+					}
+					draw_text(dl, x + (p.opens ? code_pad : 0.0f), baseline, p.text.data(), p.text.data() + p.text.size(), size, code_col, {});
 				} else {
 					draw_text(dl, x, baseline, p.text.data(), p.text.data() + p.text.size(), size, colour, p.face);
 				}

@@ -1,0 +1,87 @@
+{
+	"title": "Sombras sin rayos",
+	"summary": "Con triángulos, nadie puede preguntar qué hay en medio. Por eso la escena se dibuja antes desde el sol, y un punto está en sombra si el sol vio algo más cerca. Así lo hacen los juegos, con sus rayas, sus huecos y sus escalones.",
+	"steps": [
+		{
+			"title": "Lo que ve el sol",
+			"text": [
+				"Tu trazador lanzaba un rayo desde cada punto hacia la lámpara, para ver si había algo en medio (*Un trazador de rayos pequeño*). Con triángulos no hay a quién preguntar: se dibujan uno a uno, y ninguno sabe nada de los demás.",
+				"Pero hay algo que sí se puede dibujar: lo que ve el sol. Lo que ve el sol está iluminado, y todo lo demás, en sombra. Así que la escena se dibuja dos veces. Primero desde el sol, y de ese dibujo solo se guardan las distancias, como en *Qué queda delante*: en cada dirección, a qué distancia está lo primero que hay. Es el **mapa de sombras**.",
+				"El sol está tan lejos que sus rayos llegan en paralelo, y su dibujo no tiene perspectiva. Aquí está visto de canto, con unos pocos **téxeles**, que es como se llaman los píxeles de un mapa. Cada uno es más claro cuanto más cerca está lo que guarda."
+			],
+			"try": [
+				"Arrastra el sol: cambia lo que ve, y el mapa con ello.",
+				"Busca un trozo de suelo al que no llegue el rayo de ningún téxel: está en sombra."
+			]
+		},
+		{
+			"title": "Dos distancias",
+			"text": [
+				"Ahora, la imagen de verdad. En cada píxel hay un punto $\\mathbf{P}$, que hace otra vez el viaje de un vértice, solo que con el sol en el lugar de la cámara (*El viaje de un vértice*). Eso dice en qué téxel cae, y a qué distancia del mapa está.",
+				"Y entonces hay dos distancias que comparar, la de $\\mathbf{P}$ y la que guarda su téxel. Si son más o menos iguales, $\\mathbf{P}$ es lo que el sol vio ahí, y está iluminado. Si $\\mathbf{P}$ está más lejos, hay algo en medio, más cerca del sol, y está en sombra."
+			],
+			"try": [
+				"Arrastra $\\mathbf{P}$ por el suelo, y por encima del muro y de la caja.",
+				"Deja $\\mathbf{P}$ en la luz y mira las dos distancias: casi nunca son del todo iguales."
+			]
+		},
+		{
+			"title": "Te toca: el mapa de sombras",
+			"text": [
+				"El viaje ya está hecho: `x` e `y` dicen dónde cae el punto en el mapa, de 0 a 1 de lado a lado, y `distance`, a qué distancia del mapa está. Queda encontrar su téxel y comparar.",
+				"`texel(map, i, j)` da lo que guarda el mapa en la columna `i` y la fila `j`, contadas las dos desde 0. En un mapa de 4 téxeles de ancho, la primera columna va de 0 a 0.25, la segunda, de ahí a 0.5, y así: `floor` redondea hacia abajo.",
+				"Un punto puede estar un poco más lejos que lo guardado, hasta `margin`, y seguir iluminado. El paso siguiente dice por qué."
+			],
+			"try": [
+				"Pon el ratón sobre el suelo, en la luz y en la sombra: verás las dos distancias.",
+				"Cuando lo resuelvas, quita `+ margin`: la escena se llena de rayas."
+			],
+			"task": "Haz que `in_shadow` diga si el punto está más lejos del mapa que lo que guarda su téxel, por más que el margen."
+		},
+		{
+			"title": "Te toca: el margen",
+			"text": [
+				"Un téxel guarda una sola distancia para todo el trozo de superficie que abarca. Si ese trozo está inclinado, la mitad queda más lejos que lo guardado, y sale como si estuviera en su propia sombra. Esas son las rayas, el **shadow acne**. Las líneas violetas son lo que guarda el mapa, más el margen: lo que queda más allá de ellas está en sombra.",
+				"Así que el margen tiene que ser tan largo como esa inclinación. Con un téxel de ancho $t$, y una luz que llega a un ángulo $\\theta$ de la normal, hace falta $$\\frac{t}{2}\\,\\tan\\theta$$ Pero si te pasas, lo que está justo detrás del muro también cuenta como iluminado. Entra luz por el pie, y las sombras se despegan de lo que las da."
+			],
+			"task": "Encuentra un margen que no deje rayas, ni deje entrar luz por el pie del muro."
+		},
+		{
+			"title": "El borde",
+			"text": [
+				"Un mapa está hecho de cuadrados, y en el borde de una sombra se ven como escalones. Ayuda preguntar también a los téxeles de alrededor, a cada uno por su sí o su no, y quedarse con la media. Se llama **PCF**, y Raytrail pregunta a nueve:",
+				{
+					"glsl": [
+						"float lit = 0.0;",
+						"for (int x = -1; x <= 1; x++) {",
+						"    for (int y = -1; y <= 1; y++) {",
+						"        float mapDepth = texture(shadowMap,",
+						"            p.xy + vec2(float(x), float(y)) * texel).r;",
+						"        lit += (p.z - bias <= mapDepth) ? 1.0 : 0.0;",
+						"    }",
+						"}",
+						"return lit / 9.0;"
+					],
+					"from": "engine/assets/shaders/lighting.fs"
+				},
+				"`p` es el punto en el mapa, con su distancia en `p.z`, y `bias` es el margen. Ahora el borde pasa de la luz a la sombra por novenos, pero es igual de ancho en todas partes. El de verdad es nítido junto a lo que da la sombra y se ensancha más lejos, porque el sol es un disco (*Sombras y luz directa*). Un trazador lo consigue mandando cada rayo de sombra a un punto distinto del sol."
+			],
+			"try": [
+				"Desliza las lecturas de 1 a 5, y mira los bordes.",
+				"Baja el sol hacia el suelo: los mismos téxeles abarcan cada vez más trozo de él."
+			]
+		},
+		{
+			"title": "En Raytrail",
+			"text": [
+				"A la izquierda de la línea, rayos, y a la derecha, el mapa. Sigue el borde de la sombra de la bola. Con rayos es nítido donde la bola toca el suelo, y se va difuminando hacia fuera. Con el mapa está igual de difuminado en todo el contorno, y desde tan cerca se ven los escalones.",
+				"El mapa de Raytrail tiene 2048 téxeles de ancho y abarca 60 unidades: cada téxel mide 3 centésimas de unidad. Los dos números están en el Inspector del sol (Sun), en Crear.",
+				"Y solo el sol tiene mapa. Arriba a la izquierda, fuera de la vista, hay una bombilla, y con triángulos su luz lo atraviesa todo. Para dar sombras necesitaría seis mapas, uno por cada lado hacia el que puede mirar, y lo mismo cualquier otra bombilla."
+			],
+			"try": [
+				"Arrastra la línea por la sombra, y mira su borde a los dos lados.",
+				"Abre la lección en Crear, elige el sol (Sun) y baja su Resolución de la sombra a 512: los escalones son cuatro veces más grandes."
+			]
+		}
+	]
+}

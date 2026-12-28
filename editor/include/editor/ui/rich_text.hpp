@@ -7,6 +7,7 @@
 //
 // The markup of a paragraph:
 //   **bold**   *italic*   `code`   $formula$ (inline)   $$formula$$ (on its own line, centred)
+//   (a * with a space on each side is no mark: it multiplies, 2 * a)
 //   [words](https://address): a link, opened in the browser (web addresses only;
 //   parentheses in the address go in pairs, as in Wikipedia's Normal_(geometry))
 // A formula: letters in italic, digits and operators upright, spaced as TeX

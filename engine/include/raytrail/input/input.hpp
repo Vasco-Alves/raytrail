@@ -81,4 +81,8 @@ namespace raytrail::input {
 	Vector2	mouse_position();
 	Vector2	mouse_delta();
 	float	mouse_wheel_delta();
+
+	// Someone at the keyboard or the mouse this frame: a key or a button down or let
+	// go, the mouse or its wheel moved. The gate doesn't count: it's for the game.
+	bool	in_use();
 }

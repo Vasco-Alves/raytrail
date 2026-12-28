@@ -51,7 +51,11 @@ namespace editor::ui {
 
 	// Roboto with Font Awesome icons merged in, so any label can carry an
 	// ICON_FA_* glyph. Falls back to ImGui's built-in font if the file is gone.
+	// And the code's font, below.
 	void load_fonts();
+	// For code, every letter as wide as the next: ImGui's own (ProggyForever), with
+	// Roboto's glyphs for those it lacks. PushFont(code_font(), kFontSizeCode).
+	ImFont* code_font();
 	void apply_theme();
 
 	// The user's UI scale (Layout > UI Scale): scales every font size.
@@ -63,6 +67,7 @@ namespace editor::ui {
 	inline constexpr float kFontSizeSmall = 13.0f;
 	inline constexpr float kFontSizeLarge = 20.0f;
 	inline constexpr float kFontSizeTitle = 26.0f;
+	inline constexpr float kFontSizeCode = 17.0f; // the code's font looks smaller than it is
 
 	// =====================================================================
 	// BUTTONS
@@ -90,6 +95,8 @@ namespace editor::ui {
 	// =====================================================================
 	void heading(const char* text, float size = kFontSizeLarge);
 	void dim_text(const char* text);
+	// A small label in capitals over a group ("PART 1").
+	void caps(const char* text, const ImVec4& colour = col::text_faint);
 	// Centered icon, title and hint for a panel with nothing to show yet.
 	void empty_state(const char* icon, const char* title, const char* hint);
 

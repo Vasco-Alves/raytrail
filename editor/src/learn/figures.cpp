@@ -38,6 +38,9 @@ namespace editor {
 		constexpr float kSamplesLogStart = 6.0f, kShapeStart = 0.0f, kLobeStart = 0.12f, kWeightStart = 1.0f;
 		// Speed's cut starts with half its shapes on each side: never the cheapest.
 		constexpr int kCutStart = 5;
+		// Where the figures of drawing with triangles have their sliders.
+		constexpr float kAlongStart = 0.5f, kNearStart = 0.5f;
+		constexpr float kSlicesStart = 12.0f, kShininessStart = 40.0f, kReadingsStart = 3.0f;
 
 	} // namespace
 
@@ -169,6 +172,29 @@ namespace editor {
 			m_Angle = 0.62f;
 			m_Aimed = false;
 			break;
+		case Kind::Coverage: // a triangle, a pixel's centre outside it, and two triangles that share a side
+			m_Handles = { { -3.35f, -1.75f }, { 2.55f, -2.4f }, { 0.65f, 2.3f }, { 3.25f, 0.75f },
+				{ -4.25f, -1.25f }, { 1.75f, -2.25f }, { -2.25f, 1.75f }, { 4.25f, 1.25f } };
+			break;
+		case Kind::Barycentric: m_Handles = { { -4.2f, -2.0f }, { 4.1f, -1.5f }, { -0.5f, 2.6f }, { 0.4f, -0.5f } }; break; // its corners, and P
+		case Kind::PerspectiveMix: m_Handles = { { -2.6f, 2.6f }, { 5.6f, 0.4f } }; m_Along = kAlongStart; break; // the wall's near end and its far one
+		case Kind::DepthBuffer: m_Handles.clear(); m_Order[0] = 0, m_Order[1] = 1, m_Order[2] = 2; break;
+		case Kind::DepthSteps: m_Handles.clear(); m_Near = kNearStart; break;
+		case Kind::Journey: m_Handles = { { 1.5f, -1.0f }, { -2.5f, 4.0f } }; m_Turn = 30.0f; break; // the house and the camera, on the ground
+		case Kind::Clip: // a triangle with a corner behind the eye
+			m_Handles = { { -0.4f, 1.9f }, { 4.4f, -0.4f }, { -6.3f, -1.6f } };
+			m_Angle = 0.5f;
+			m_Aimed = false;
+			break;
+		case Kind::Faces: m_Handles.clear(); m_Aimed = false; m_Yaw = 0.62f; m_Pitch = 0.3f; break;
+		case Kind::Facets: m_Handles = { { -2.35f, 2.6f } }; m_Slices = kSlicesStart; break; // the light, in front of the balls
+		case Kind::Highlight: m_Handles = { { -2.9f, 1.2f }, { 1.35f, 2.05f } }; m_Shininess = kShininessStart; break; // the light, and the eye
+		case Kind::ShadowMap: // P in the wall's shadow
+			m_Handles = { { -0.6f, -2.75f } };
+			m_SunTilt = -0.72f;
+			m_Margin = 0.0f;
+			m_Readings = kReadingsStart;
+			break;
 		}
 		m_Play = 0.0f;
 		m_Marked = 0u;
@@ -206,6 +232,7 @@ namespace editor {
 		case Kind::Estimator: if (!f.shows("shape")) m_Shape = kShapeStart; break;
 		case Kind::MisWeights: if (!f.shows("roughness")) m_Lobe = kLobeStart; break;
 		case Kind::Roulette: if (!f.shows("weight") && f.goal != "fair") m_Weight = kWeightStart; break;
+		case Kind::Highlight: if (!f.shows("shininess")) m_Shininess = kShininessStart; break;
 		default: break;
 		}
 	}
@@ -225,10 +252,14 @@ namespace editor {
 		m_Touched = false;
 		m_Marked = 0u;
 		if (m_Goal == "cheapest") m_Mark = kCutStart;
+		if (m_Goal == "apart") m_Near = kNearStart; // where it's never apart
+		if (m_Goal == "margin") m_Margin = 0.0f;    // all stripes
 		if (m_Random) pick_target();
 	}
 
 	void FigureView::pick_target() {
+		if (pick_raster_target()) return; // first: its "cover" is another figure's too
+		if (pick_shading_target()) return;
 		if (pick_ray_target()) return;
 		if (pick_light_target()) return;
 		if (pick_noise_target()) return;
@@ -349,11 +380,12 @@ namespace editor {
 		return v < 0.005f ? 0.0f : v;
 	}
 
-	void FigureView::drag_handles(FigureCanvas& c, float snap, int count) {
+	void FigureView::drag_handles(FigureCanvas& c, float snap, int count, uint32_t which) {
 		const float grab = 14.0f * c.s;
 		m_Hot = -1;
 		float best = grab;
 		for (int i = 0; i < std::min(count, static_cast<int>(m_Handles.size())); ++i) {
+			if ((which >> i & 1u) == 0) continue;
 			const float d = length(sub(c.mouse, c.screen(m_Handles[i])));
 			if (d < best && c.hovered) {
 				best = d;
@@ -364,7 +396,7 @@ namespace editor {
 			m_Drag = m_Hot;
 			c.taken = true;
 		}
-		if (m_Drag >= count) m_Drag = -1;
+		if (m_Drag >= count || (m_Drag >= 0 && (which >> m_Drag & 1u) == 0)) m_Drag = -1;
 		if (m_Drag >= 0 && c.active) {
 			const ImVec2 lo = c.lo(), hi = c.hi();
 			const float margin = 0.25f;
@@ -442,7 +474,7 @@ namespace editor {
 		set_goal(f);
 		m_Exercise.active = !f.goal.empty();
 		m_Exercise.random = f.random;
-		m_Exercise.clicks = f.goal == "walk";
+		m_Exercise.clicks = f.goal == "walk" || f.goal == "front";
 		m_Exercise.solved = false;
 
 		// How much of the plane the figure shows, each side of its centre.
@@ -473,6 +505,17 @@ namespace editor {
 		if (f.kind == Kind::Growth) half = { 7.0f, 3.5f };
 		if (f.kind == Kind::BoxChance) half = { 7.0f, 3.0f };
 		if (f.kind == Kind::Cut) half = { 7.0f, 3.9f };
+		if (f.kind == Kind::Coverage) half = { 6.0f, 3.75f };
+		if (f.kind == Kind::Barycentric) half = { 5.4f, 3.7f };
+		if (f.kind == Kind::PerspectiveMix) half = { 7.0f, 4.3f };
+		if (f.kind == Kind::DepthBuffer) half = { 7.0f, 3.9f };
+		if (f.kind == Kind::DepthSteps) half = { 6.7f, 4.1f };
+		if (f.kind == Kind::Journey) half = { 7.2f, 4.45f };
+		if (f.kind == Kind::Clip) half = { 7.0f, 3.8f };
+		if (f.kind == Kind::Faces) half = { 7.25f, 4.0f };
+		if (f.kind == Kind::Facets) half = { 7.0f, 3.5f };
+		if (f.kind == Kind::Highlight) half = { 6.6f, 3.75f };
+		if (f.kind == Kind::ShadowMap) half = { 7.2f, 4.45f };
 
 		FigureCanvas c;
 		c.s = ui::ui_scale();
@@ -540,6 +583,17 @@ namespace editor {
 		case Kind::BoxChance: draw_box_chance(c, f); break;
 		case Kind::Cut: draw_cut(c, f); break;
 		case Kind::Copies: draw_copies(c, f); break;
+		case Kind::Coverage: draw_coverage(c, f); break;
+		case Kind::Barycentric: draw_barycentric(c, f); break;
+		case Kind::PerspectiveMix: draw_perspective_mix(c, f); break;
+		case Kind::DepthBuffer: draw_depth_buffer(c, f); break;
+		case Kind::DepthSteps: draw_depth_steps(c, f); break;
+		case Kind::Journey: draw_journey(c, f); break;
+		case Kind::Clip: draw_clip(c, f); break;
+		case Kind::Faces: draw_faces(c, f); break;
+		case Kind::Facets: draw_facets(c, f); break;
+		case Kind::Highlight: draw_highlight(c, f); break;
+		case Kind::ShadowMap: draw_shadow_map(c, f); break;
 		}
 		// The sliders, over the figure.
 		for (const auto& over : m_Overlay) over();

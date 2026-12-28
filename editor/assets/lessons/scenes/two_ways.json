@@ -1,0 +1,81 @@
+{
+    "version": 1,
+    "environment": {
+        "horizon": [1.0, 1.0, 1.0], "zenith": [0.5, 0.7, 1.0],
+        "map": "",
+        "rotation": 0.0, "intensity": 0.45, "ambient": 0.0
+    },
+    "entities": [
+        {
+            "id": 1,
+            "components": {
+                "Transform": {"x": 0.0, "y": 0.0, "z": 0.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 1000.0, "sy": 1.0, "sz": 1000.0, "parent": 0, "children": []},
+                "Tag": {"name": "Ground"},
+                "MeshRenderer": {"type": 2, "color_r": 150, "color_g": 146, "color_b": 138, "wireframe": false},
+                "Material": {"color_r": 150, "color_g": 146, "color_b": 138, "color_a": 255, "roughness": 0.9, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 2,
+            "components": {
+                "Transform": {"x": 0.0, "y": 20.0, "z": 0.0, "rot_x": 42.0, "rot_y": 218.0, "rot_z": 0.0, "sx": 1.0, "sy": 1.0, "sz": 1.0, "parent": 0, "children": []},
+                "Tag": {"name": "Sun"},
+                "DirectionalLight": {"color_r": 255, "color_g": 250, "color_b": 240, "intensity": 1.3, "angular_radius": 2.5, "cast_shadows": true, "shadow_extent": 60.0, "shadow_resolution": 2048}
+            }
+        },
+        {
+            "id": 3,
+            "components": {
+                "Transform": {"x": -3.85, "y": 1.2, "z": 0.0, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.08, "sy": 1.2, "sz": 1.5, "parent": 0, "children": []},
+                "Tag": {"name": "Red Wall"},
+                "MeshRenderer": {"type": 0, "color_r": 205, "color_g": 45, "color_b": 35, "wireframe": false},
+                "Material": {"color_r": 205, "color_g": 45, "color_b": 35, "color_a": 255, "roughness": 0.9, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 4,
+            "components": {
+                "Transform": {"x": -2.75, "y": 0.7, "z": 0.1, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.7, "sy": 0.7, "sz": 0.7, "parent": 0, "children": []},
+                "Tag": {"name": "White Ball"},
+                "MeshRenderer": {"type": 1, "color_r": 235, "color_g": 235, "color_b": 230, "wireframe": false},
+                "Material": {"color_r": 235, "color_g": 235, "color_b": 230, "color_a": 255, "roughness": 0.9, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 5,
+            "components": {
+                "Transform": {"x": -0.75, "y": 1.0, "z": -0.6, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 1.0, "sy": 1.0, "sz": 1.0, "parent": 0, "children": []},
+                "Tag": {"name": "Mirror Ball"},
+                "MeshRenderer": {"type": 1, "color_r": 235, "color_g": 235, "color_b": 235, "wireframe": false},
+                "Material": {"color_r": 235, "color_g": 235, "color_b": 235, "color_a": 255, "roughness": 0.0, "metallic": 1.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 6,
+            "components": {
+                "Transform": {"x": 1.45, "y": 0.0, "z": 0.0, "rot_x": 0.0, "rot_y": 20.0, "rot_z": 0.0, "sx": 0.2, "sy": 0.2, "sz": 0.2, "parent": 0, "children": []},
+                "Tag": {"name": "Dragon"},
+                "Model": {"path": "engine://demo/models/dragon.obj", "color_r": 255, "color_g": 255, "color_b": 255},
+                "Material": {"color_r": 95, "color_g": 165, "color_b": 105, "color_a": 255, "roughness": 0.45, "metallic": 0.0, "emission_power": 0.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 7,
+            "components": {
+                "Transform": {"x": 3.4, "y": 0.8, "z": 0.3, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.8, "sy": 0.8, "sz": 0.8, "parent": 0, "children": []},
+                "Tag": {"name": "Glass Ball"},
+                "MeshRenderer": {"type": 1, "color_r": 255, "color_g": 255, "color_b": 255, "wireframe": false},
+                "Material": {"color_r": 255, "color_g": 255, "color_b": 255, "color_a": 255, "roughness": 0.0, "metallic": 0.0, "emission_power": 0.0, "transmission": 1.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        },
+        {
+            "id": 8,
+            "components": {
+                "Transform": {"x": 2.3, "y": 0.28, "z": 1.7, "rot_x": 0.0, "rot_y": 0.0, "rot_z": 0.0, "sx": 0.28, "sy": 0.28, "sz": 0.28, "parent": 0, "children": []},
+                "Tag": {"name": "Glow Ball"},
+                "MeshRenderer": {"type": 1, "color_r": 255, "color_g": 170, "color_b": 80, "wireframe": false},
+                "Material": {"color_r": 255, "color_g": 170, "color_b": 80, "color_a": 255, "roughness": 1.0, "metallic": 0.0, "emission_power": 6.0, "transmission": 0.0, "ior": 1.5, "tint_strength": 1.0}
+            }
+        }
+    ]
+}

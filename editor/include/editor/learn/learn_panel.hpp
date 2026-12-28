@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor/learn/code_view.hpp"
 #include "editor/learn/figures.hpp"
 #include "editor/learn/lessons.hpp"
 
@@ -46,6 +47,8 @@ namespace editor {
 		};
 		std::map<std::string, Progress> progress;
 		std::string last; // the lesson last taken, by its id: Continue goes on with it
+		// The code the reader wrote in each code exercise, by the exercise's id: kept too.
+		std::map<std::string, CodeView::Written> code;
 
 		// What the page asks of the editor: start a lesson at a step (which may wait
 		// for the unsaved-changes question), go to a step of the lesson being taken,
@@ -63,8 +66,11 @@ namespace editor {
 		bool taking() const { return m_Lesson >= 0; }
 		int lesson() const { return m_Lesson; }
 		int step() const { return m_Step; }
-		// Learn is all page: the course's map, or a lesson without a scene.
-		bool page() const { return !taking() || !m_Course.lessons[m_Lesson].has_scene(); }
+		// Learn is all page: the course's map, a lesson without a scene, or a step of one
+		// with a scene that is a page.
+		bool page() const { return !taking() || !m_Course.lessons[m_Lesson].in_lab(m_Step); }
+		// A code exercise's picture is being painted.
+		bool painting() const { return m_Code.painting(); }
 
 		// The page: filling Learn's place when page(), else Learn's docked "Learn" window.
 		void on_imgui_render();
@@ -99,7 +105,9 @@ namespace editor {
 		// The pieces of both. Those that return false left the lesson: its page is gone.
 		void advance();                     // the step's words, coming and going, a frame on
 		bool draw_header(bool breadcrumb);  // where it is, its title and its steps as dots
-		void draw_visual(const lessons::Step& step, float width, float figure_h);
+		// The step's figure, its exercise and its image, or its code exercise: `code_h`
+		// high, or as high as it needs if that's 0.
+		void draw_visual(const lessons::Step& step, float width, float figure_h, float code_h);
 		void draw_words(float width);
 		bool draw_footer();                 // back, again, on (or the arrow keys)
 		bool draw_index();                  // the part's lessons, this one's steps
@@ -127,6 +135,8 @@ namespace editor {
 		bool m_Reveal = false;     // just begun: bring the page forward
 		bool m_ScrollTop = false;  // a step just shown: its words from the top
 		FigureView m_Figure;
+		CodeView m_Code;
+		double m_CodeChanged = -1.0; // when, if it's still to be kept
 		int m_Counted = 0;         // the figure's solved exercises already in the progress
 		float m_ExerciseH = 0.0f;  // the exercise's box at its tallest: the room kept for it under a big figure
 		std::map<std::string, Texture2D> m_Images; // by file

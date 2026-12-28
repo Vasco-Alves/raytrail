@@ -81,9 +81,9 @@ namespace raytrail::raytracing {
 		BvhCost cost;
 		int shapes = 0;
 		long long tests_without = 0;
-		// The finite part of the scene: the boxes of all its shapes but the
-		// planes (which the BVH bounds by a slab 2000 units wide), for a view to
-		// clip the boxes that hold a plane to.
+		// The scene without its floor, when that runs to the horizon: the box
+		// round all its shapes but a plane far bigger than the rest of them, for
+		// a view to cut that plane, and the boxes that hold it, down to.
 		Vector3 scene_lo{}, scene_hi{};
 
 		bool empty() const { return events.empty(); }
@@ -320,15 +320,19 @@ namespace raytrail::raytracing {
 		walk.direction = direction;
 		walk.max_t = max_t;
 
-		AABB finite;
+		AABB scene;
 		for (const BVH::Prim& p : bvh.m_prims)
-			if (p.kind != BVH::Prim::Kind::Plane) finite.grow(p.aabb);
-		if (!finite.valid()) {
-			finite.grow(Vector3Subtract(origin, { 5.0f, 5.0f, 5.0f }));
-			finite.grow(Vector3Add(origin, { 5.0f, 5.0f, 5.0f }));
+			if (p.kind != BVH::Prim::Kind::Plane) scene.grow(p.aabb);
+		if (!scene.valid()) {
+			scene.grow(Vector3Subtract(origin, { 5.0f, 5.0f, 5.0f }));
+			scene.grow(Vector3Add(origin, { 5.0f, 5.0f, 5.0f }));
 		}
-		walk.scene_lo = finite.min;
-		walk.scene_hi = finite.max;
+		// A table top or a wall is part of it; a plane many times as big isn't.
+		const float rest = Vector3Distance(scene.min, scene.max);
+		for (const BVH::Prim& p : bvh.m_prims)
+			if (p.kind == BVH::Prim::Kind::Plane && Vector3Distance(p.aabb.min, p.aabb.max) <= 4.0f * rest) scene.grow(p.aabb);
+		walk.scene_lo = scene.min;
+		walk.scene_hi = scene.max;
 		walk.shapes = static_cast<int>(bvh.m_prims.size());
 		for (const BVH::Prim& p : bvh.m_prims)
 			walk.tests_without += p.kind == BVH::Prim::Kind::Model && p.blas ? static_cast<long long>(p.blas->m_triangles.size()) : 1;

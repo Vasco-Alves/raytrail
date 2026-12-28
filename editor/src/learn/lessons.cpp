@@ -16,6 +16,7 @@ namespace editor::lessons {
 		using nlohmann::json;
 		using raytrail::systems::DebugView;
 		using Compare = Setup::Compare;
+		using raytrail::render::Shown;
 
 		// What is wrong, and where: each level the parse climbs out of puts its
 		// place in front ("step 2, setup: ...").
@@ -75,6 +76,31 @@ namespace editor::lessons {
 			return out;
 		}
 
+		// A step's text: a paragraph, or a list of them, each of words or of code to read.
+		std::vector<Paragraph> get_text(const json& j, const std::string& key) {
+			std::vector<Paragraph> out;
+			for (const json& p : j.is_array() ? j : json::array({ j })) {
+				if (p.is_string()) {
+					out.push_back({ p.get<std::string>() });
+					continue;
+				}
+				if (!p.is_object() || !p.contains("glsl"))
+					fail(in_quotes(key) + " has an item that is neither words, a string, nor code, { \"glsl\": [ \"a line\", \"another\" ] }");
+				Paragraph& code = out.emplace_back();
+				code.code = true;
+				for (const auto& [k, value] : p.items()) {
+					if (k == "glsl") {
+						for (const std::string& line : get_paragraphs(value, k)) code.text += (code.text.empty() ? "" : "\n") + line;
+					} else if (k == "from") {
+						code.from = get_string(value, k);
+					} else {
+						fail(in_quotes(key) + " has code with an unknown key " + in_quotes(k) + " (it knows \"glsl\" and \"from\")");
+					}
+				}
+			}
+			return out;
+		}
+
 		template <typename E, size_t N>
 		E get_name(const json& j, const std::string& key, const std::pair<const char*, E> (&names)[N]) {
 			const std::string name = get_string(j, key);
@@ -94,6 +120,11 @@ namespace editor::lessons {
 		const std::pair<const char*, Compare> kCompares[] = {
 			{ "off", Compare::None }, { "nee", Compare::Nee }, { "cosine", Compare::Cosine },
 			{ "roulette", Compare::Roulette }, { "mis", Compare::Mis }, { "bvh", Compare::Bvh },
+			{ "triangles", Compare::Triangles },
+		};
+
+		const std::pair<const char*, Shown> kShown[] = {
+			{ "image", Shown::Lit }, { "each", Shown::Triangles }, { "distances", Shown::Distances },
 		};
 
 		const std::pair<const char*, bool> kModes[] = { { "render", true }, { "edit", false } };
@@ -209,6 +240,17 @@ namespace editor::lessons {
 			{ "box_chance", Figure::Kind::BoxChance, {}, { { "chance", 1, "a number" } } },
 			{ "cut", Figure::Kind::Cut, { "cost" }, { { "cheapest", 1, "a number" } } },
 			{ "copies", Figure::Kind::Copies, {}, { { "take", 1, "a number" } } },
+			{ "coverage", Figure::Kind::Coverage, { "sides", "box", "shared" }, { { "cover", 1, "a number" } } },
+			{ "barycentric", Figure::Kind::Barycentric, { "mix" }, { { "weigh", 3, "[a, b, c]" } } },
+			{ "perspective_mix", Figure::Kind::PerspectiveMix, {}, {} },
+			{ "depth_buffer", Figure::Kind::DepthBuffer, { "distance" }, {} },
+			{ "depth_steps", Figure::Kind::DepthSteps, { "surfaces" }, { { "apart", 1, "a number" } } },
+			{ "journey", Figure::Kind::Journey, { "programs" }, {} },
+			{ "clip", Figure::Kind::Clip, { "boxes" }, {} },
+			{ "faces", Figure::Kind::Faces, {}, { { "front", 1, "a number" } } },
+			{ "facets", Figure::Kind::Facets, {}, {} },
+			{ "highlight", Figure::Kind::Highlight, { "curve", "halfway", "shininess" }, { { "shine", 2, "[surface, light]" } } },
+			{ "shadow_map", Figure::Kind::ShadowMap, { "point", "margin", "soft" }, { { "margin", 1, "a number" } } },
 		};
 
 		// "a", "a or b", "a, b or c".
@@ -333,6 +375,13 @@ namespace editor::lessons {
 				if (!web_address(url)) fail("a link goes to " + in_quotes(url) + ", not a web address (http:// or https://)");
 			}
 		}
+		void check_links(const Step& step) {
+			for (const Paragraph& p : step.text)
+				if (!p.code) check_links(p.text);
+			for (const std::string& t : step.try_this) check_links(t);
+			check_links(step.task);
+			if (step.image) check_links(step.image->caption);
+		}
 
 		Setup get_setup(const json& j) {
 			if (!j.is_object()) fail("it is not an object");
@@ -355,6 +404,7 @@ namespace editor::lessons {
 						{ "mis", &s.mis }, { "bvh", &s.bvh } });
 				else if (key == "compare") s.compare = get_name(value, key, kCompares);
 				else if (key == "compare_split") s.compare_split = get_number(value, key, 0.0f, 1.0f);
+				else if (key == "triangles") s.triangles = get_name(value, key, kShown);
 				else if (key == "aperture") s.aperture = get_number(value, key, 0.0f, 0.5f);
 				else if (key == "focus_distance") s.focus_distance = get_number(value, key, 0.1f, 100.0f);
 				else if (key == "sky") s.sky = get_number(value, key, 0.0f, 2.0f);
@@ -379,11 +429,13 @@ namespace editor::lessons {
 			Step step;
 			for (const auto& [key, value] : j.items()) {
 				if (key == "title") step.title = get_string(value, key);
-				else if (key == "text") step.text = get_paragraphs(value, key);
+				else if (key == "text") step.text = get_text(value, key);
 				else if (key == "try") step.try_this = get_paragraphs(value, key);
 				else if (key == "task") step.task = get_string(value, key);
 				else if (key == "figure") step.figure = get_figure(value);
+				else if (key == "code") step.code.emplace().file = get_string(value, key);
 				else if (key == "image") step.image = get_image(value);
+				else if (key == "page") step.page = get_bool(value, key);
 				else if (key == "setup") {
 					try {
 						step.setup = get_setup(value);
@@ -396,15 +448,34 @@ namespace editor::lessons {
 			}
 			if (step.title.empty()) fail("it has no \"title\"");
 			if (step.text.empty()) fail("it has no \"text\"");
-			// An exercise has its words and its goal, or neither.
+			// An exercise has its words and what checks it, or neither (a code exercise's
+			// checks are in its file: see load_lesson).
 			const bool goal = step.figure && !step.figure->goal.empty();
 			if (goal && step.task.empty()) fail("its figure sets a \"goal\" but it has no \"task\" to say it");
-			if (!goal && !step.task.empty()) fail("it has a \"task\" but no figure with a \"goal\" to check it");
-			for (const std::string& p : step.text) check_links(p);
-			for (const std::string& t : step.try_this) check_links(t);
-			check_links(step.task);
-			if (step.image) check_links(step.image->caption);
+			if (step.code) {
+				if (step.code->file.empty()) fail("its \"code\" names no file");
+				if (step.figure || step.image) fail("it has a \"code\" exercise, which takes the place of a \"figure\" and an \"image\"");
+			} else if (!goal && !step.task.empty()) {
+				fail("it has a \"task\" but no figure with a \"goal\", nor \"code\", to check it");
+			}
+			if (step.page && step.has_setup) fail("it's a \"page\", and has a \"setup\" for a lab that isn't there");
+			check_links(step);
 			return step;
+		}
+
+		// The code among a step's words is the same in every language, but for its comments.
+		void check_same_code(const Step& step, const std::vector<Paragraph>& words) {
+			const auto code = [](const std::vector<Paragraph>& text) {
+				std::vector<Paragraph> bare;
+				for (const Paragraph& p : text)
+					if (p.code) bare.push_back({ bare_code(p.text, ui::CodeLanguage::Glsl), true, p.from });
+				return bare;
+			};
+			const std::vector<Paragraph> own = code(step.text), other = code(words);
+			if (own.size() != other.size())
+				fail("its \"text\" has code " + std::to_string(other.size()) + " times, and the step's " + std::to_string(own.size()));
+			for (size_t i = 0; i < own.size(); ++i)
+				if (own[i] != other[i]) fail("its \"text\" has code that isn't the step's: " + other[i].text);
 		}
 
 		// A step's words in another language, over its own: only what has words, and
@@ -413,7 +484,11 @@ namespace editor::lessons {
 			if (!j.is_object()) fail("it is not an object");
 			for (const auto& [key, value] : j.items()) {
 				if (key == "title") step.title = get_string(value, key);
-				else if (key == "text") step.text = get_paragraphs(value, key);
+				else if (key == "text") {
+					std::vector<Paragraph> words = get_text(value, key);
+					check_same_code(step, words);
+					step.text = std::move(words);
+				}
 				else if (key == "try") step.try_this = get_paragraphs(value, key);
 				else if (key == "task") {
 					if (step.task.empty()) fail("it has a \"task\", but the step has none to translate");
@@ -431,10 +506,7 @@ namespace editor::lessons {
 			}
 			if (step.title.empty()) fail("its \"title\" is empty");
 			if (step.text.empty()) fail("its \"text\" is empty");
-			for (const std::string& p : step.text) check_links(p);
-			for (const std::string& t : step.try_this) check_links(t);
-			check_links(step.task);
-			if (step.image) check_links(step.image->caption);
+			check_links(step);
 		}
 
 	} // namespace
@@ -473,11 +545,15 @@ namespace editor::lessons {
 			}
 			if (lesson.title.empty()) fail("it has no \"title\"");
 			if (!has_steps || lesson.steps.empty()) fail("it has no \"steps\"");
-			// A page lesson has no scene to set up.
+			// A page lesson has no scene to set up, and all its steps are pages.
 			if (!lesson.has_scene()) {
-				for (size_t i = 0; i < lesson.steps.size(); ++i)
-					if (lesson.steps[i].has_setup)
-						fail("step " + std::to_string(i + 1) + " has a \"setup\", but the lesson has no \"scene\" to set up");
+				for (size_t i = 0; i < lesson.steps.size(); ++i) {
+					const std::string step = "step " + std::to_string(i + 1);
+					if (lesson.steps[i].has_setup) fail(step + " has a \"setup\", but the lesson has no \"scene\" to set up");
+					if (lesson.steps[i].page) fail(step + " is a \"page\", as every step is in a lesson without a \"scene\"");
+				}
+			} else if (std::all_of(lesson.steps.begin(), lesson.steps.end(), [](const Step& s) { return s.page; })) {
+				fail("every step is a \"page\", so its \"scene\" is never seen");
 			}
 			return lesson;
 		} catch (const ParseError& e) {
@@ -576,6 +652,7 @@ namespace editor::lessons {
 				step.try_this = words.try_this;
 				step.task = words.task;
 				if (step.image && words.image) step.image->caption = words.image->caption;
+				if (step.code && words.code && step.code->file == words.code->file) step.code = words.code;
 			}
 		}
 	}
@@ -613,15 +690,49 @@ namespace editor::lessons {
 				}
 			}
 			for (size_t i = 0; i < lesson->steps.size(); ++i) {
-				auto& image = lesson->steps[i].image;
-				if (!image) continue;
-				image->path = dir / image->file;
-				if (!std::filesystem::is_regular_file(image->path, ec)) {
-					errors.push_back(name + ": step " + std::to_string(i + 1) + ", its image " + in_quotes(image->file) + " isn't there");
-					return std::nullopt;
+				Step& step = lesson->steps[i];
+				const std::string where = name + ": step " + std::to_string(i + 1) + ", ";
+				if (step.code) {
+					std::optional<CodeExercise> code = load_exercise(dir / step.code->file, error);
+					if (!code) {
+						errors.push_back(where + "its code " + in_quotes(step.code->file) + ": " + error);
+						return std::nullopt;
+					}
+					if (code->has_goal() && step.task.empty()) {
+						errors.push_back(where + "its code has checks to pass, but the step has no \"task\" to say what it's for");
+						return std::nullopt;
+					}
+					if (!code->has_goal() && !step.task.empty()) {
+						errors.push_back(where + "it has a \"task\", but its code has no checks for it: it's code to play with");
+						return std::nullopt;
+					}
+					code->file = step.code->file;
+					step.code = std::move(code);
+				}
+				if (step.image) {
+					step.image->path = dir / step.image->file;
+					if (!std::filesystem::is_regular_file(step.image->path, ec)) {
+						errors.push_back(where + "its image " + in_quotes(step.image->file) + " isn't there");
+						return std::nullopt;
+					}
 				}
 			}
 			return lesson;
+		}
+
+		// The code exercises in `dir` (its code/ folder) that no lesson of the course has.
+		std::vector<std::string> spare_exercises(const std::filesystem::path& dir, const Course& course) {
+			std::vector<std::string> spare;
+			std::error_code ec;
+			for (const auto& entry : std::filesystem::directory_iterator(dir / "code", ec)) {
+				const std::string file = "code/" + entry.path().filename().string();
+				const bool used = std::any_of(course.lessons.begin(), course.lessons.end(), [&](const Lesson& l) {
+					return std::any_of(l.steps.begin(), l.steps.end(), [&](const Step& s) { return s.code && s.code->file == file; });
+				});
+				if (!used) spare.push_back(file);
+			}
+			std::sort(spare.begin(), spare.end());
+			return spare;
 		}
 
 		// A part of course.json: its lessons loaded into `course` as they are listed.
@@ -659,6 +770,7 @@ namespace editor::lessons {
 
 	Course load_course(const std::filesystem::path& dir, std::vector<std::string>& errors, const std::string& language) {
 		namespace fs = std::filesystem;
+		const size_t errors_before = errors.size();
 		Course course;
 		std::vector<std::string> listed;
 		json j;
@@ -702,6 +814,9 @@ namespace editor::lessons {
 		}
 		std::sort(unlisted.begin(), unlisted.end());
 		for (const std::string& name : unlisted) errors.push_back(name + ": it isn't in course.json, so it isn't in the course");
+		const bool whole = errors.size() == errors_before; // (a lesson left out may be the one that has it)
+		if (whole)
+			for (const std::string& file : spare_exercises(dir, course)) errors.push_back(file + ": no lesson has this exercise");
 
 		// Its words in another language, from the folder named for it: what has no
 		// translation there stays as it is.
@@ -720,8 +835,23 @@ namespace editor::lessons {
 			json words;
 			std::string error;
 			if (read("course.json", words) && !translate(course, words, error)) errors.push_back(language + "/course.json: " + error);
-			for (Lesson& lesson : course.lessons)
+			for (Lesson& lesson : course.lessons) {
 				if (read(lesson.file, words) && !translate(lesson, words, error)) errors.push_back(language + "/" + lesson.file + ": " + error);
+				for (Step& step : lesson.steps) {
+					if (!step.code || !fs::exists(dir / language / step.code->file, ec)) continue;
+					std::optional<CodeExercise> code = load_exercise(dir / language / step.code->file, error);
+					if (code) error = code_differs(*step.code, *code);
+					if (!code || !error.empty()) {
+						errors.push_back(language + "/" + step.code->file + ": " + error);
+						continue;
+					}
+					code->file = step.code->file;
+					step.code = std::move(code);
+				}
+			}
+			if (whole)
+				for (const std::string& file : spare_exercises(dir / language, course))
+					errors.push_back(language + "/" + file + ": no lesson has this exercise");
 			for (const auto& entry : fs::directory_iterator(dir / language, ec)) {
 				const std::string name = entry.path().filename().string();
 				if (entry.path().extension() != ".json" || name == "course.json") continue;
@@ -746,6 +876,7 @@ namespace editor::lessons {
 		s.nee = s.cosine = s.roulette = s.mis = s.bvh = true;
 		s.compare = Compare::None;
 		s.compare_split = 0.5f;
+		s.triangles = Shown::Lit;
 		s.aperture = 0.0f;
 		s.focus_distance = 10.0f;
 		// (Not the sky nor the ambient fill: the lesson's scene has them, and
@@ -782,6 +913,7 @@ namespace editor::lessons {
 		take(base.bvh, over.bvh);
 		take(base.compare, over.compare);
 		take(base.compare_split, over.compare_split);
+		take(base.triangles, over.triangles);
 		take(base.aperture, over.aperture);
 		take(base.focus_distance, over.focus_distance);
 		take(base.sky, over.sky);

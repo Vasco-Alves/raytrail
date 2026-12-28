@@ -71,6 +71,16 @@ target_link_libraries(bvh_walk_test PRIVATE engine raylib Jolt)
 
 add_test(NAME bvh_walk COMMAND bvh_walk_test)
 
+# Headless tests for a model's smooth normals in the path tracer (raytracing_math.hpp):
+# how they are packed, which ones a triangle keeps, and what a ray that meets a coarse
+# ball finds there: the round ball's normal, and where the rays that leave it start.
+# And which models are closed, which is what lets the real-time views draw them from
+# outside alone.
+add_executable(smooth_normals_test smooth_normals.cpp)
+target_link_libraries(smooth_normals_test PRIVATE engine raylib Jolt)
+
+add_test(NAME smooth_normals COMMAND smooth_normals_test)
+
 # Headless tests for the sky's light in the rasterized views (render/sky_light.hpp):
 # the gradient's and a map's irradiance in spherical harmonics against the
 # integrals they stand for, a map's sun found and its light counted once, the
@@ -81,11 +91,28 @@ target_link_libraries(sky_light_test PRIVATE engine raylib Jolt)
 
 add_test(NAME sky_light COMMAND sky_light_test)
 
+# Headless tests for the lessons' code exercises (editor/learn/code_exercise.hpp): the
+# file's parser and its errors, what the reader's Lua can reach, how it's stopped, what
+# it's told about its mistakes, its checks and its picture; and Lua code as text
+# (editor/ui/code_text.hpp), for the box it's written in.
+set(CODE_EXERCISE_SOURCES
+    "${CMAKE_SOURCE_DIR}/editor/src/learn/code_exercise.cpp"
+    "${CMAKE_SOURCE_DIR}/editor/src/learn/code_painter.cpp"
+    "${CMAKE_SOURCE_DIR}/editor/src/ui/code_text.cpp"
+    "${CMAKE_SOURCE_DIR}/editor/src/ui/i18n.cpp"
+)
+add_executable(code_exercise_test code_exercise.cpp ${CODE_EXERCISE_SOURCES})
+target_include_directories(code_exercise_test PRIVATE "${CMAKE_SOURCE_DIR}/editor/include")
+target_link_libraries(code_exercise_test PRIVATE engine raylib Jolt)
+
+add_test(NAME code_exercise COMMAND code_exercise_test)
+
 # Headless tests for the lessons (editor/learn/lessons.hpp): the format's parser and
 # its errors, steps adding up, and every lesson shipped in editor/assets/lessons:
-# it reads, its scene opens, and the pixels its steps inspect are on the image; and
-# its translations (editor/assets/lessons/<language>), one per language the editor has.
-add_executable(lessons_test lessons.cpp "${CMAKE_SOURCE_DIR}/editor/src/learn/lessons.cpp")
+# it reads, its scene opens, the pixels its steps inspect are on the image, and its
+# code exercises can be solved; and its translations
+# (editor/assets/lessons/<language>), one per language the editor has.
+add_executable(lessons_test lessons.cpp "${CMAKE_SOURCE_DIR}/editor/src/learn/lessons.cpp" ${CODE_EXERCISE_SOURCES})
 target_include_directories(lessons_test PRIVATE "${CMAKE_SOURCE_DIR}/editor/include")
 target_compile_definitions(lessons_test PRIVATE RAYTRAIL_LESSONS_DIR="${CMAKE_SOURCE_DIR}/editor/assets/lessons")
 target_link_libraries(lessons_test PRIVATE engine raylib Jolt)
@@ -110,15 +137,18 @@ add_test(NAME i18n COMMAND i18n_test)
 add_executable(specular_albedo_lut specular_albedo_lut.cpp)
 target_link_libraries(specular_albedo_lut PRIVATE engine raylib Jolt)
 
-# Dev tool: compiles the raytracer compute shader to validate GLSL edits. Opens a
-# brief GL window (compute needs a 4.3 context), so it's not registered with CTest.
+# Dev tool: compiles the engine's shaders to validate GLSL edits. Opens a hidden GL
+# window (compute needs a 4.3 context), so it's not registered with CTest.
 add_executable(shader_check shader_check.cpp)
-target_link_libraries(shader_check PRIVATE raylib)
+target_link_libraries(shader_check PRIVATE engine raylib Jolt)
 
-# Dev tool: checks that the real-time views light a few small scenes as the path
-# tracer does (lighting.fs has its own copy of the tracer's formulas); run it after
-# changing either side's shading. The views need a GL context, so it opens a hidden
-# window and stays out of CTest too.
+# Dev tool: checks that the real-time views light a few small scenes, of spheres and
+# of coarse models, as the path tracer does on the CPU and on the GPU (lighting.fs and
+# raytracer.comp have their own copies of its formulas), and that they show the models
+# a rasterizer easily gets wrong, and their shadows, as it does: without normals, open,
+# mirrored, or seen from inside. Run it after changing any side's shading, or how
+# models are loaded or drawn. The views need a GL context, so it opens a hidden window
+# and stays out of CTest too.
 add_executable(raster_check raster_check.cpp)
 target_compile_definitions(raster_check PRIVATE RAYTRAIL_ENGINE_ASSETS="${CMAKE_SOURCE_DIR}/engine/assets"
 	RAYTRAIL_DEMO_SKY="${CMAKE_SOURCE_DIR}/editor/assets/demo/environments/kloofendal_48d_partly_cloudy_puresky_1k.hdr")

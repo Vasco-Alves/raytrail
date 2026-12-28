@@ -161,7 +161,7 @@ namespace editor {
 			for (const PathOverlay::Label& l : o.labels) {
 				if (proj.depth(l.p) < PathProjector::kNear) continue;
 				const Vector2 at = proj.screen(l.p);
-				DrawTextEx(font, l.text, { at.x + 4.0f * s, at.y - 8.0f * s }, text, 0.0f, l.colour);
+				DrawTextEx(font, tr(l.text), { at.x + 8.0f * s, at.y + 3.0f * s }, text, 0.0f, l.colour); // clear of a number at the same point
 			}
 			for (const PathOverlay::Marker& m : o.markers) {
 				if (proj.depth(m.p) < PathProjector::kNear) continue;

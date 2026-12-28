@@ -56,6 +56,16 @@
             "title": "Speed",
             "summary": "How a ray finds the one thing it hits without testing everything in the scene: a box round each shape, boxes in boxes, where to cut them, and one tree for all the copies of a model.",
             "lessons": [ "rays_and_boxes.json", "the_bvh.json", "building_the_tree.json", "trees_in_trees.json" ]
+        },
+        {
+            "title": "Graphics programming",
+            "summary": "Writing it yourself, a few lines at a time: your code draws the picture beside it as you type, and is told what it gets wrong.",
+            "lessons": [
+                "an_image_is_a_function.json", "ray_sphere_code.json", "a_small_ray_tracer.json",
+                "from_triangles_to_pixels.json", "inside_a_triangle.json", "what_is_in_front.json",
+                "a_vertexs_journey.json", "a_pixels_colour.json", "shadows_without_rays.json",
+                "two_ways_to_draw.json"
+            ]
         }
     ]
 }

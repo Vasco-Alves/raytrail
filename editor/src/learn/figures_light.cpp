@@ -31,9 +31,6 @@ namespace editor {
 
 	namespace {
 
-		// The direction `a` radians from straight up, turned toward +x: these figures
-		// measure a direction from a surface's normal, which points up.
-		ImVec2 from_up(float a) { return { std::sin(a), std::cos(a) }; }
 		float luminance(const Vector3& v) { return 0.2126f * v.x + 0.7152f * v.y + 0.0722f * v.z; }
 		// Light as worked out, as the screen is given it: squeezed into 0 to 1, then
 		// square-rooted, as the path tracer's image is (gamma).
@@ -80,16 +77,6 @@ namespace editor {
 			if (disc < 0.0f) return FLT_MAX;
 			const float t = -b - std::sqrt(disc);
 			return t > 1e-4f ? t : FLT_MAX;
-		}
-
-		// The surface a figure stands on: a line across, its inside hatched below it.
-		void ground_line(const FigureCanvas& c, float y, float alpha = 1.0f) {
-			const float s = c.s;
-			const float ys = c.screen({ 0.0f, y }).y;
-			c.dl->AddRectFilled(ImVec2(c.p0.x, ys), c.p1, rgba(col::text_faint, 0.14f * alpha));
-			for (float x = c.p0.x - 20.0f * s; x < c.p1.x; x += 14.0f * s)
-				c.dl->AddLine(ImVec2(x + 10.0f * s, ys + 1.0f * s), ImVec2(x, ys + 11.0f * s), rgba(col::text_faint, 0.6f * alpha), 1.0f * s);
-			c.dl->AddLine(ImVec2(c.p0.x, ys), ImVec2(c.p1.x, ys), rgba(col::text_dim, alpha), 2.5f * s);
 		}
 
 		// A light that is a point: a bright dot, and its glow.
@@ -645,19 +632,9 @@ namespace editor {
 		label_at(c, add(C, { 0.0f, 1.15f }), 8.0f, 2.0f, "\\mathbf{n}", rgba(col::text, 0.9f));
 		arrow(c, C, add(C, mul(l, 1.15f)), rgba(kLight, 1.0f), 3.0f);
 
-		// The sun.
-		{
-			const ImVec2 sun_at = add(C, mul(l, kSunReach));
-			const ImVec2 p = c.screen(sun_at);
-			for (int k = 0; k < 8; ++k) {
-				const ImVec2 u = rotate({ 1.0f, 0.0f }, static_cast<float>(k) * kPi / 4.0f);
-				c.dl->AddLine(ImVec2(p.x + u.x * 15.0f * s, p.y + u.y * 15.0f * s), ImVec2(p.x + u.x * 21.0f * s, p.y + u.y * 21.0f * s), rgba(kLight, 1.0f), 2.0f * s);
-			}
-			c.dl->AddCircleFilled(p, 11.0f * s, rgba(kLight, 1.0f), 24);
-			if (m_Drag == 0 || (c.hovered && length(sub(c.mouse, p)) < 18.0f * s))
-				c.dl->AddCircle(p, 26.0f * s, rgba(col::accent, 0.75f), 32, 1.5f * s);
-			label_at(c, add(add(C, mul(l, 1.15f)), mul(across, 0.25f)), 6.0f, 6.0f, "\\mathbf{l}", rgba(kLight, 1.0f));
-		}
+		const ImVec2 sun_at = add(C, mul(l, kSunReach));
+		sun(c, sun_at, m_Drag == 0 || (c.hovered && length(sub(c.mouse, c.screen(sun_at))) < 18.0f * s));
+		label_at(c, add(add(C, mul(l, 1.15f)), mul(across, 0.25f)), 6.0f, 6.0f, "\\mathbf{l}", rgba(kLight, 1.0f));
 
 		// The angle, the width across and the stretch along.
 		if (spread > 0.0f) {

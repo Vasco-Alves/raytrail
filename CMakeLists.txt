@@ -1,27 +1,16 @@
-cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 
 project(
     "raytrail"
-    VERSION 2.0.0
+    VERSION 2.1.0
     DESCRIPTION "A lab for learning how a path tracer makes an image, built on raylib"
     LANGUAGES CXX
 )
 
 # Force Static Runtime Globally
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-
-# OVERRIDE LEGACY CMAKE FLAGS
-if(MSVC)
-    set(variables
-        CMAKE_C_FLAGS CMAKE_C_FLAGS_DEBUG CMAKE_C_FLAGS_RELEASE
-        CMAKE_CXX_FLAGS CMAKE_CXX_FLAGS_DEBUG CMAKE_CXX_FLAGS_RELEASE
-    )
-    foreach(variable ${variables})
-        string(REGEX REPLACE "/MD" "/MT" ${variable} "${${variable}}")
-    endforeach()
-endif()
 
 # C++ Standard configuration
 set(CMAKE_CXX_STANDARD 23)

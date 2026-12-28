@@ -1,0 +1,81 @@
+{
+	"title": "Una imagen es una función",
+	"summary": "Una imagen hace una pregunta en cada píxel, qué color va aquí, y la contestan unas pocas líneas de código: un degradado, un disco, su borde, y la tarjeta gráfica, que pregunta por todos a la vez.",
+	"steps": [
+		{
+			"title": "Cada píxel pregunta",
+			"text": [
+				"Una pantalla es una cuadrícula de cuadraditos, sus píxeles, y una imagen es un color para cada uno. Podrías apuntar los colores uno a uno, dos millones para una pantalla entera. O podrías escribir una **función** que, dado un sitio, responda con el color que va ahí: la imagen se lo pregunta una vez por cada píxel y muestra lo que le dice.",
+				"La función está aquí, en esta página, y se llama `pixel`. Recibe dónde está el píxel: $(0, 0)$ es el centro de la imagen; $y$ va de −1 abajo a 1 arriba, y $x$, de −1.78 a la izquierda a 1.78 a la derecha, porque la imagen es más ancha que alta. Devuelve cuánto rojo, cuánto verde y cuánto azul, cada uno de 0 a 1.",
+				"Está escrita en **Lua**, un lenguaje pequeño, hecho para ir dentro de otros programas (los scripts de un juego de Raytrail también se escriben en él). No hace falta que lo conozcas: lo que usan estas lecciones cabe en diez líneas, y están a un clic, encima del código. Cambia lo que quieras, y la imagen se dibuja de nuevo."
+			],
+			"try": [
+				"Cambia uno de los números de un color y mira su mitad de la imagen.",
+				"Cambia `x < 0` por `y < 0`. Luego por `x < y`, y por `x * y < 0`: adivina antes qué va a salir.",
+				"Pon el ratón sobre la imagen: te dice el sitio del píxel y lo que responde ahí tu función."
+			]
+		},
+		{
+			"title": "Te toca: un degradado",
+			"text": [
+				"Con un `if`, la imagen tiene dos colores y nada entre ellos. Para pasar del uno al otro poco a poco, el color se tiene que calcular a partir del sitio. De eso se encarga una **mezcla**: $$\\text{mix}(a, b, t) = (1 - t)\\,a + t\\,b$$ Con $t$ a 0 es todo $a$, con $t$ a 1 es todo $b$, y entre medias hay algo de cada uno.",
+				"Un color son tres números, y un vector también: `vec3(1, 1, 1)` es el blanco. Así que los colores se suman y se multiplican por un número, como en *Sumar y escalar vectores*, los tres a la vez. `mix` ya está lista para usarla, y también trabaja con ellos.",
+				"Lo que falta es $t$: 0 abajo del todo y 1 arriba del todo, cuando $y$ va de −1 a 1. La imagen enseña si vas bien; las pruebas, en qué fallas. Se pasan solas mientras escribes. Y lo que sale es un cielo, el de *Un rayo por píxel*."
+			],
+			"try": [
+				"Cuando lo resuelvas, mezcla con `t * t` en vez de con `t`: el blanco llega más arriba antes de ceder."
+			],
+			"task": "Haz que `pixel` pase de `white`, abajo, a `blue`, arriba."
+		},
+		{
+			"title": "Te toca: un disco",
+			"text": [
+				"Nadie dibuja el contorno de este disco. Cada píxel se lo pregunta por su cuenta: ¿estoy dentro? Un disco son todos los puntos que están de su centro $(c_x, c_y)$ a menos distancia que su radio $r$ (*Circunferencias*), y a qué distancia está el centro lo dice Pitágoras (*Longitud y dirección*): $$d = \\sqrt{(x - c_x)^2 + (y - c_y)^2}$$ Si $d < r$, el píxel está dentro.",
+				"En Lua, un número al cuadrado es `x ^ 2`, y una raíz cuadrada, `sqrt(x)`. El cielo ya está puesto: es el degradado que acabas de escribir."
+			],
+			"try": [
+				"Cuando lo resuelvas, multiplica `(x - cx) ^ 2` por 4: el disco se convierte en una elipse, la mitad de ancha."
+			],
+			"task": "Haz que `pixel` devuelva `sun` dentro del disco de centro `(cx, cy)` y radio `r`, y `sky` fuera de él."
+		},
+		{
+			"title": "El borde",
+			"text": [
+				"Aquí cada píxel es grande como una baldosa, para que veas lo que pasa en el borde. La mitad izquierda pregunta lo que acabas de preguntar tú, dentro o fuera, todo o nada, y el borde sale en escalones.",
+				"En la mitad derecha, un píxel del borde se lleva algo de cada color. En *Antialiasing*, para eso hacían falta muchas preguntas en cada píxel, y su media. Aquí hay un camino más corto: $r - d$ dice a qué distancia del borde queda un píxel, por dentro, así que la parte de disco que le toca se calcula de una vez. Con $w$ el ancho de un píxel: $$k = \\text{clamp}(\\frac{r - d}{w} + \\frac{1}{2}, \\, 0, \\, 1)$$",
+				"`clamp` mantiene un número entre otros dos. Medio píxel por dentro del borde, $k$ vale 1, todo disco; justo en él, un medio; y medio píxel por fuera, 0."
+			],
+			"try": [
+				"Haz `w` cuatro veces más grande: el borde se emborrona. Cuatro veces más pequeño: vuelven los escalones."
+			]
+		},
+		{
+			"title": "Todos a la vez",
+			"text": [
+				"Tu función nunca pregunta qué color le ha tocado a otro píxel. Así que da igual en qué orden se calculen, o cuántos a la vez. Una tarjeta gráfica tiene cientos o miles de procesadores pequeños, y ejecuta la misma función en todos ellos **al mismo tiempo**, cada uno con un píxel distinto. Esa función se llama **fragment shader**, y se escribe en un lenguaje propio, GLSL. Tu código en él, línea por línea:",
+				{
+					"glsl": [
+						"vec3 pixel(vec2 p) {",
+						"    vec3 sky = mix(vec3(1.0), vec3(0.5, 0.7, 1.0),",
+						"                   (p.y + 1.0) / 2.0);",
+						"    float d = length(p - vec2(0.6, 0.2));",
+						"    float k = clamp((0.5 - d) / w + 0.5, 0.0, 1.0);",
+						"    return mix(sky, vec3(1.0, 0.75, 0.3), k);",
+						"}"
+					]
+				},
+				"Cambia poco. De todo se dice qué clase de cosa es: `float` es un número, y `vec2` y `vec3` son dos y tres juntos. Cada línea acaba en un `;`, y el 1 se escribe `1.0`. En cuanto a `mix`, `clamp`, `length` y `vec3`, son de GLSL: el Lua de estas lecciones las toma prestadas.",
+				"El cielo de Raytrail, el que hay detrás de sus escenas, es esta misma mezcla en uno de sus shaders. Sus dos colores son los que hay en los Ajustes del trazador:",
+				{
+					"glsl": [ "sky = mix(sky_horizon, sky_zenith, 0.5 * (dir.y + 1.0));" ],
+					"from": "engine/assets/shaders/sky.fs"
+				},
+				"Debajo de tu código pone cuánto ha tardado esta imagen. Una tarjeta gráfica llena una pantalla entera con una función como esta sesenta veces por segundo, más de cien millones de llamadas cada segundo, y le sobra tiempo."
+			],
+			"try": [
+				"Haz una puesta de sol: otros colores para el cielo, y el sol más abajo.",
+				"Haz una luna creciente: un segundo disco, del color del cielo, que tape parte del primero."
+			]
+		}
+	]
+}

@@ -1,6 +1,7 @@
 #include "raytrail/core/engine.hpp"
 #include <algorithm>
 #include <memory>
+#include <utility>
 #include <raylib.h>
 #include "raytrail/input/input.hpp" 
 #include "raytrail/input/input_defaults.hpp"
@@ -17,6 +18,10 @@
 #include "raytrail/ecs/audio_components.hpp"
 #include "raytrail/ecs/component_registry.hpp"
 
+// GLFW's, which raylib is built with and doesn't offer: it handles the window's events
+// as they come, waiting `timeout` seconds at most for the first.
+extern "C" void glfwWaitEventsTimeout(double timeout);
+
 namespace raytrail {
 
 	struct EngineState {
@@ -26,6 +31,7 @@ namespace raytrail {
 		bool is_playing = false;
 		bool is_paused = false;
 		int step_frames = 0;
+		double idle_wait = 0.0;
 	};
 
 	static EngineState s_State;
@@ -140,6 +146,8 @@ namespace raytrail {
 		int last_width = s_State.config.width;
 		int last_height = s_State.config.height;
 
+		double waited = 0.0, waited_before = 0.0; // at rest, before this frame and before the last one
+
 		// The window's close button ends the loop unless the application keeps it open.
 		while (s_State.running && !(WindowShouldClose() && app.on_close_requested())) {
 			if (s_State.config.fps_in_title) {
@@ -156,7 +164,12 @@ namespace raytrail {
 			}
 
 			// -- Update Subsystems & Game --
-			float dt = GetFrameTime();
+			// raylib tells how long the last frame was, the wait before it included. What has
+			// gone by since is the wait before this one instead (set_idle_wait): or the click
+			// that ends it would seem to come up to that much sooner than it did, and the
+			// second click of a double one, too late.
+			float dt = GetFrameTime() + static_cast<float>(waited - waited_before);
+			waited_before = std::exchange(waited, 0.0);
 			raytrail::input::poll();
 
 			// Advance the world (scripts -> physics -> transforms) in one shared order.
@@ -194,6 +207,18 @@ namespace raytrail {
 				raytrail::scene_manager::apply_pending_load();
 				if (s_State.is_playing) raytrail::physics::on_play(*s_State.registry);
 			}
+
+			// ==========================================
+			// 6. AT REST, WAIT FOR SOMETHING TO HAPPEN (set_idle_wait)
+			// ==========================================
+			// Only here, after EndDrawing: raylib reads the events as it ends, and what
+			// comes from then on is new to the next frame, a key just pressed. If it has
+			// read some already, the next frame is for them and there is no wait.
+			if (s_State.idle_wait > 0.0 && !raytrail::input::in_use() && !IsWindowResized() && !WindowShouldClose()) {
+				const double since = GetTime();
+				glfwWaitEventsTimeout(s_State.idle_wait);
+				waited = GetTime() - since;
+			}
 		}
 
 		app.on_shutdown();
@@ -203,6 +228,9 @@ namespace raytrail {
 		raytrail::assets::release_all();
 		raytrail::audio::shutdown();
 
+		// Out of sight first: a driver in the middle of compiling a shader (see
+		// ComputeProgram) holds the closing window until it's done.
+		SetWindowState(FLAG_WINDOW_HIDDEN);
 		CloseWindow();
 	}
 
@@ -211,6 +239,7 @@ namespace raytrail {
 	bool is_playing() { return s_State.is_playing; }
 	void close_application() { s_State.running = false; }
 	void set_target_fps(int fps) { SetTargetFPS(fps); }
+	void set_idle_wait(double seconds) { s_State.idle_wait = seconds; }
 	int get_window_width() { return GetScreenWidth(); }
 	int get_window_height() { return GetScreenHeight(); }
 	void set_paused(bool paused) { s_State.is_paused = paused; }

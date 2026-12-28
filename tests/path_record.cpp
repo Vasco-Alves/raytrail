@@ -1011,8 +1011,11 @@ int main() {
 		const raytrail::raytracing::Ray to_floor = { eye.position, Vector3Subtract({ 0.0f, 0.0f, 2.0f }, eye.position) };
 		check(!lab.inspect_ray(to_floor, 0).vertices[0].shadows.empty() && lab.inspect_ray(to_floor, 0, true).vertices[0].shadows.empty(),
 			"a point's, the side asked for");
+		lab.compare = Compare::Triangles;
+		check(lab.split_column(w) == w / 2 && lab.compare_column(w) == w && lab.techniques_at(w - 1, w) == lab.techniques
+			&& lab.compared_techniques() == lab.techniques, "triangles past the split: the traced image is whole, one way");
 		lab.compare = Compare::None;
-		check(lab.compare_column(w) == w && lab.techniques_at(w - 1, w).nee, "no comparison, no split");
+		check(lab.split_column(w) == w && lab.compare_column(w) == w && lab.techniques_at(w - 1, w).nee, "no comparison, no split");
 
 		// Multiple importance sampling (Techniques::mis): an emitter's light is
 		// found both by the shadow ray aimed at it and by a bounce ray that hits

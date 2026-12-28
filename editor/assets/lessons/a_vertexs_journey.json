@@ -1,0 +1,127 @@
+{
+    "title": "A vertex's journey",
+    "summary": "From the model to the screen: three matrices and a division, what's cut off, what's left out, and the two programs you write for the graphics card.",
+    "steps": [
+        {
+            "title": "From one set of axes to another",
+            "text": [
+                "A **vertex** is a corner of a model, with whatever it brings. It begins as three numbers on the model's own axes, and it ends up in a pixel. Here's the whole journey, for the corner $\\mathbf{Q}$ of a house.",
+                "Each leg of it is a matrix from *Space and transforms*. $M$ takes Q from the house's axes to the world's (*Local and world*), and $V$, from the world's to the camera's (*From space to the screen*). $P$ makes it ready to be divided by its distance, and after the division there are only pixels to count.",
+                "All together, it's written $$P\\,V\\,M\\,\\mathbf{Q}$$ and read from right to left: the first to act is $M$. The three can be multiplied beforehand, so every corner of the house goes through a single matrix."
+            ],
+            "try": [
+                "Drag the house, or turn it by the tip of its red axis: only $M$ changes. On the house, Q hasn't moved.",
+                "Drag the camera: only $V$ changes. In the world, nothing has moved but the camera."
+            ],
+            "figure": { "kind": "journey" }
+        },
+        {
+            "title": "Your turn: the projection",
+            "text": [
+                "These points are already on the camera's axes. The camera looks along $-z$, so what's ahead of it has a $z$ below 0, and is $-z$ away. The division is the one in *From space to the screen*, across and up: $$x' = \\frac{f\\,x}{-z} \\quad y' = \\frac{f\\,y}{-z}$$",
+                "That's counted from the middle of the picture, and upwards. Pixels are counted from its top left corner, and downwards. The middle is column 320, row 180.",
+                "The picture draws the edges of a cube, and the tiles of a floor, between the places your function gives."
+            ],
+            "try": [
+                "Put the mouse near a corner of the cube: you'll see where it is on the camera's axes, and which pixel it goes to.",
+                "Once it's solved, divide by 5 in both lines, instead of by `-P.z`: the perspective is gone, and what's far away is as big as what's near.",
+                "Put the division back, and write `f = 2 * f` before it: that's a zoom."
+            ],
+            "task": "Make `project` give the column and the row where $\\mathbf{P}$ lands.",
+            "code": "code/projection.lua"
+        },
+        {
+            "title": "What gets cut off",
+            "text": [
+                "The division is only good for what's in front of the camera. For a corner behind it, the distance is below 0: it would be drawn turned round, on the wrong side. And for one right beside the eye, it's a division by 0.",
+                "So before it divides, the card cuts the triangle along the near plane, and keeps the part in front. If one corner goes, four are left, and it's drawn as two triangles. If two go, a smaller one is left.",
+                "That's why the matrix $P$ doesn't divide. It leaves the distance in a fourth number, $w$. The card cuts first, and only then divides $x$, $y$ and $z$ by $w$."
+            ],
+            "try": [
+                "Drag the corners across the near plane, one at a time, and count the triangles that are left.",
+                "Take a corner behind the eye: you'll see where the division would draw it."
+            ],
+            "figure": { "kind": "clip" }
+        },
+        {
+            "title": "Your turn: which faces are drawn?",
+            "text": [
+                "On a closed object, about half the triangles face away from the camera, and the others cover them anyway. It's best to leave them out before looking for their pixels.",
+                "The card knows them by the order of their corners. In a model, seen from outside, they go round anticlockwise (*The cross product*). Seen from the other side, the same corners go round clockwise. So on the image, the sign of a triangle's area says which side of it is showing: above 0, it's drawn, and below 0, it's left out.",
+                "Here are a pyramid's six triangles, as they fall on the image, with their corners in order."
+            ],
+            "task": "Click the triangles that are drawn, and only those.",
+            "figure": { "kind": "faces", "goal": { "front": "random" } }
+        },
+        {
+            "title": "What isn't seen isn't sent",
+            "text": [
+                "A model can have a hundred thousand triangles. If the whole of it is out of view, it's best to find out all at once.",
+                "Raytrail puts each object in a box, and tests the box against the six planes that close in what the camera sees: the near one, the far one and the four sides. If the whole box is on the wrong side of one of them, the object isn't sent to the card. For the shadows it does the same, with what the light reaches.",
+                "This can only go wrong one way. Sometimes the box comes into view and the object doesn't, and it's sent for nothing, but the image is the same. What never happens is that something in view gets left out."
+            ],
+            "try": [
+                "Turn the camera by its yellow point, and watch the boxes come in and out of view.",
+                "Look for an object that's sent for nothing."
+            ],
+            "figure": { "kind": "clip", "show": [ "boxes" ] }
+        },
+        {
+            "title": "Two programs",
+            "text": [
+                "Of all this, you write two pieces. The **vertex shader** runs once for each corner, and says where it goes. The **fragment shader** runs once for each pixel a triangle covers, and says what colour it is. What's between them, and the depth test, the card does by itself.",
+                "This is the vertex shader that Raytrail draws its scene with, whole:",
+                {
+                    "glsl": [
+                        "in vec3 vertexPosition;",
+                        "in vec2 vertexTexCoord;",
+                        "in vec3 vertexNormal;",
+                        "in vec4 vertexColor;",
+                        "",
+                        "layout(location = 9)  in mat4 instanceTransform; // M",
+                        "layout(location = 13) in vec4 instanceColor;",
+                        "layout(location = 14) in vec4 instanceAlbedo;",
+                        "layout(location = 15) in vec4 instanceMaterial;",
+                        "",
+                        "uniform mat4 mvp; // P and V, multiplied",
+                        "",
+                        "out vec3 fragPosition;",
+                        "out vec2 fragTexCoord;",
+                        "out vec3 fragNormal;",
+                        "out vec4 fragColor;",
+                        "flat out vec4 fragAlbedo;",
+                        "flat out vec4 fragMaterial;",
+                        "",
+                        "void main()",
+                        "{",
+                        "    vec4 worldPosition =",
+                        "        instanceTransform * vec4(vertexPosition, 1.0);",
+                        "",
+                        "    fragPosition = worldPosition.xyz;",
+                        "    fragTexCoord = vertexTexCoord;",
+                        "    fragColor = vertexColor * instanceColor;",
+                        "    fragAlbedo = instanceAlbedo;",
+                        "    fragMaterial = instanceMaterial;",
+                        "    fragNormal = transpose(inverse(",
+                        "        mat3(instanceTransform))) * vertexNormal;",
+                        "",
+                        "    gl_Position = mvp * worldPosition;",
+                        "}"
+                    ],
+                    "from": "engine/assets/shaders/lighting.vs"
+                },
+                "What's `in` comes with each corner, or, in the second group, with each object: its matrix $M$, its colour and its material. A `uniform` is the same for them all. What's `out` is what the corner brings to its pixels, and the card mixes it there (*Inside a triangle*), except what's `flat`. And `gl_Position` is where the corner goes, not divided yet."
+            ],
+            "try": [
+                "Watch which stages are yours, and how many times each one does its work: for 3 corners, for 1 triangle, for each of its pixels."
+            ],
+            "figure": { "kind": "journey", "show": [ "programs" ] }
+        }
+    ],
+    "references": [
+        { "title": "A trip through the Graphics Pipeline 2011, part 5", "by": "Fabian Giesen", "url": "https://fgiesen.wordpress.com/2011/07/05/a-trip-through-the-graphics-pipeline-2011-part-5/" },
+        { "title": "Naive camera handling (tinyrenderer)", "by": "Dmitry V. Sokolov", "url": "https://haqr.eu/tinyrenderer/camera-naive/" },
+        { "title": "Face culling", "by": "LearnOpenGL", "url": "https://learnopengl.com/Advanced-OpenGL/Face-culling" },
+        { "title": "Hello Triangle", "by": "LearnOpenGL", "url": "https://learnopengl.com/Getting-started/Hello-Triangle" }
+    ]
+}

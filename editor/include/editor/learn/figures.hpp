@@ -94,6 +94,21 @@ namespace editor {
 		void draw_box_chance(FigureCanvas& c, const lessons::Figure& f);
 		void draw_cut(FigureCanvas& c, const lessons::Figure& f);
 		void draw_copies(FigureCanvas& c, const lessons::Figure& f);
+		// Graphics programming: drawing with triangles (learn/figures_raster.cpp).
+		void draw_coverage(FigureCanvas& c, const lessons::Figure& f);
+		void draw_barycentric(FigureCanvas& c, const lessons::Figure& f);
+		void draw_perspective_mix(FigureCanvas& c, const lessons::Figure& f);
+		void draw_depth_buffer(FigureCanvas& c, const lessons::Figure& f);
+		void draw_depth_steps(FigureCanvas& c, const lessons::Figure& f);
+		void draw_journey(FigureCanvas& c, const lessons::Figure& f);
+		void draw_programs(FigureCanvas& c);
+		void draw_clip(FigureCanvas& c, const lessons::Figure& f);
+		void draw_view_boxes(FigureCanvas& c);
+		void draw_faces(FigureCanvas& c, const lessons::Figure& f);
+		// Graphics programming: light on triangles (learn/figures_shading.cpp).
+		void draw_facets(FigureCanvas& c, const lessons::Figure& f);
+		void draw_highlight(FigureCanvas& c, const lessons::Figure& f);
+		void draw_shadow_map(FigureCanvas& c, const lessons::Figure& f);
 		// A 3D figure's view turned by dragging the figure where nothing else is.
 		void orbit(FigureCanvas& c);
 		// The ray of the ray tracing figures, as m_Origin and m_Angle: dragged by its
@@ -112,6 +127,10 @@ namespace editor {
 		bool pick_noise_target();
 		// And for one of Speed.
 		bool pick_speed_target();
+		// And for one of drawing with triangles.
+		bool pick_raster_target();
+		// And for one of light on them.
+		bool pick_shading_target();
 		// What the reader did to the figure since its exercise began, or since Another one.
 		void touched() { m_Touched = true; }
 
@@ -130,8 +149,9 @@ namespace editor {
 		float part(const char* name, bool on);
 		// Drags the first `count` handles (the points that can be dragged): the one
 		// under the mouse when the button goes down follows it, snapped to `snap`
-		// units (0: free). m_Hot is the one under the mouse.
-		void drag_handles(FigureCanvas& c, float snap, int count);
+		// units (0: free). m_Hot is the one under the mouse. Of those, only the ones
+		// whose bit is in `which`.
+		void drag_handles(FigureCanvas& c, float snap, int count, uint32_t which = ~0u);
 		// A slider in the figure's bottom right corner (the `index`th from the bottom),
 		// for a number: `value` from `lo` to `hi` in steps of `step`, `unit` after it.
 		void slider(FigureCanvas& c, int index, const char* name, float& value, float lo, float hi, float step, ImU32 colour,
@@ -189,7 +209,7 @@ namespace editor {
 		float m_BounceWait = 0.0f;
 
 		// Light's figures.
-		float m_SunTilt = 0.6f;                 // lambert: the sun's angle from the normal, in radians
+		float m_SunTilt = 0.6f;                 // lambert, shadow_map: the sun's angle from straight up, in radians
 		float m_Distance = 2.0f;                // falloff: the screen's distance from the bulb
 		float m_SkyU = 0.62f, m_SkyV = 0.36f;   // sky_map: the direction, as its place on the map
 		float m_SkyTurn = 0.0f;                 // sky_map: the sky's turn, in degrees
@@ -226,6 +246,17 @@ namespace editor {
 		uint32_t m_Marked = 0u;    // bvh: the leaves marked, cut: the cuts tried; a bit each
 		float m_Thrown = 0.0f;     // box_chance: the rays thrown so far
 		ImVec2 m_Way{};            // copies: the direction the ray's start carries along
+
+		// The figures of drawing with triangles.
+		float m_Along = 0.5f;      // perspective_mix: how far across the wall's image, from A to B
+		int m_Order[3] = { 0, 1, 2 }; // depth_buffer: the triangles, as they are painted
+		float m_Near = 0.5f;       // depth_steps: the near plane's distance
+
+		// The figures of light on them.
+		float m_Slices = 12.0f;    // facets: the balls' slices, from end to end
+		float m_Shininess = 40.0f; // highlight: how narrow the shine is
+		float m_Margin = 0.0f;     // shadow_map: how much farther than what the map keeps is still lit
+		float m_Readings = 3.0f;   // shadow_map: how many texels are read for a point
 
 		// The exercise.
 		std::string m_Goal;

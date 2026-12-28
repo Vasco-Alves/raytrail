@@ -1,6 +1,11 @@
 #include "raytrail/render/raytracing_math.hpp"
 #include <rlgl.h>
+#include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 namespace raytrail::raytracing {
@@ -202,6 +207,162 @@ namespace raytrail::raytracing {
 
 		// Line intersects the triangle plane, but the hit is behind the ray origin.
 		return false;
+	}
+
+	uint32_t pack_normal(const Vector3& n) {
+		const float size = std::abs(n.x) + std::abs(n.y) + std::abs(n.z);
+		if (!(size > 0.0f)) return 0;
+		float x = n.x / size, y = n.y / size;
+		if (n.z < 0.0f) { // the lower half's faces, folded out to the square's corners
+			const float folded = (1.0f - std::abs(y)) * (x >= 0.0f ? 1.0f : -1.0f);
+			y = (1.0f - std::abs(x)) * (y >= 0.0f ? 1.0f : -1.0f);
+			x = folded;
+		}
+		const auto side = [](float v) {
+			return static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f))));
+		};
+		return side(x) | side(y) << 16;
+	}
+
+	Vector3 unpack_normal(uint32_t bits) {
+		const auto side = [bits](int shift) {
+			return std::max(static_cast<float>(static_cast<int16_t>((bits >> shift) & 0xFFFFu)) / 32767.0f, -1.0f);
+		};
+		Vector3 n = { side(0), side(16), 0.0f };
+		n.z = 1.0f - std::abs(n.x) - std::abs(n.y);
+		const float fold = std::max(-n.z, 0.0f);
+		n.x += n.x >= 0.0f ? -fold : fold;
+		n.y += n.y >= 0.0f ? -fold : fold;
+		return Vector3Normalize(n);
+	}
+
+	void Triangle::set_normals(const Vector3* normals) {
+		const Vector3 own = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(v1, v0), Vector3Subtract(v2, v0)));
+		n0 = n1 = n2 = pack_normal(own);
+		if (!normals) return;
+		Vector3 unit[3];
+		int up = 0;        // those straight up: all that raylib gives a file without normals
+		float side = 0.0f; // below 0, they are on the side the triangle turns its back to
+		for (int i = 0; i < 3; ++i) {
+			const Vector3& n = normals[i];
+			const float length = Vector3Length(n);
+			unit[i] = length > 1e-6f && std::isfinite(length) ? Vector3Scale(n, 1.0f / length) : own;
+			side += Vector3DotProduct(unit[i], own);
+			if (n.x == 0.0f && n.y == 1.0f && n.z == 0.0f) ++up;
+		}
+		if (up == 3) return;
+		uint32_t* const packed[3] = { &n0, &n1, &n2 };
+		for (int i = 0; i < 3; ++i) {
+			const Vector3 n = side < 0.0f ? Vector3Scale(unit[i], -1.0f) : unit[i];
+			// (All on its own side: mixed, they never cancel out.)
+			if (Vector3DotProduct(n, own) > 0.0f) *packed[i] = pack_normal(n);
+		}
+	}
+
+	// Another number for each number, nothing like it (splitmix64's last steps).
+	static uint64_t scrambled(uint64_t x) {
+		x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+		x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+		return x ^ (x >> 31);
+	}
+
+	bool closed_outwards(const std::vector<Triangle>& triangles) {
+		// The corners at one place are one point, whichever triangles they are of. A file
+		// can give it more than once, rounded in different ways (a sphere's pole, by each
+		// of its slices), so a place is a cell of a grid, a hundred-thousandth of the
+		// model wide: a gap that thin doesn't show.
+		float size = 0.0f;
+		for (const Triangle& t : triangles)
+			for (const Vector3& v : { t.v0, t.v1, t.v2 }) size = std::max({ size, std::abs(v.x), std::abs(v.y), std::abs(v.z) });
+		const float cells = 1e5f / size;
+		using Place = std::array<float, 3>;
+		const auto place = [cells](const Vector3& v) {
+			return Place{ std::floor(v.x * cells + 0.5f), std::floor(v.y * cells + 0.5f), std::floor(v.z * cells + 0.5f) };
+		};
+		struct Hash {
+			size_t operator()(const Place& p) const {
+				uint64_t h = 0;
+				for (const float v : p) h = scrambled(h ^ std::bit_cast<uint32_t>(v)) + 1;
+				return static_cast<size_t>(h);
+			}
+		};
+		// The points that triangles join are a piece: from each, a way to the first of its
+		// piece.
+		std::unordered_map<Place, uint32_t, Hash> known;
+		known.reserve(triangles.size());
+		std::vector<Vector3> at;
+		std::vector<uint32_t> way;
+		const auto first_of = [&way](uint32_t p) {
+			while (way[p] != p) p = way[p] = way[way[p]];
+			return p;
+		};
+		std::vector<std::array<uint32_t, 3>> corners;
+		corners.reserve(triangles.size());
+		for (const Triangle& t : triangles) {
+			std::array<uint32_t, 3> c{};
+			const Vector3 v[3] = { t.v0, t.v1, t.v2 };
+			for (int k = 0; k < 3; ++k) {
+				c[k] = known.try_emplace(place(v[k]), static_cast<uint32_t>(at.size())).first->second;
+				if (c[k] < at.size()) continue;
+				at.push_back(v[k]);
+				way.push_back(c[k]);
+			}
+			way[first_of(c[1])] = first_of(c[0]);
+			way[first_of(c[2])] = first_of(c[0]);
+			corners.push_back(c);
+		}
+		// Closed: along each edge, as many triangles go one way as the other. An edge's
+		// number is added for each of the first and taken away for each of the others:
+		// unless all of them cancel out, something is left.
+		// Outwards: each piece's volume, added up from its triangles, isn't below 0.
+		uint64_t left = 0;
+		std::vector<double> volume(at.size()); // at each piece's first point, 6 times it
+		for (const auto& c : corners) {
+			for (int k = 0; k < 3; ++k) {
+				const uint64_t a = c[k], b = c[(k + 1) % 3];
+				if (a < b) left += scrambled(a << 32 | b);
+				if (a > b) left -= scrambled(b << 32 | a);
+			}
+			const uint32_t first = first_of(c[0]);
+			const auto from_it = [&](uint32_t p) { return Vector3Subtract(at[p], at[first]); };
+			volume[first] += Vector3DotProduct(from_it(c[0]), Vector3CrossProduct(from_it(c[1]), from_it(c[2])));
+		}
+		return left == 0 && std::all_of(volume.begin(), volume.end(), [](double v) { return v >= 0.0; });
+	}
+
+	TriangleFacing triangle_facing(const Triangle& tri, const Vector3& point, const Vector3& ray_dir) {
+		const Vector3 e1 = Vector3Subtract(tri.v1, tri.v0), e2 = Vector3Subtract(tri.v2, tri.v0);
+		const Vector3 p = Vector3Subtract(point, tri.v0);
+		const Vector3 n = Vector3CrossProduct(e1, e2); // as long as twice the triangle's area
+		const float   n_n = Vector3DotProduct(n, n);
+		// Each vertex's weight: the area of the triangle that the point makes with the
+		// other two, over the whole one's. The three add up to 1.
+		const float w1 = Vector3DotProduct(Vector3CrossProduct(p, e2), n) / n_n;
+		const float w2 = Vector3DotProduct(Vector3CrossProduct(e1, p), n) / n_n;
+		const float w0 = 1.0f - w1 - w2;
+
+		TriangleFacing f;
+		f.front = Vector3DotProduct(n, ray_dir) < 0.0f;
+		const float   side = f.front ? 1.0f : -1.0f;
+		const Vector3 n0 = Vector3Scale(unpack_normal(tri.n0), side);
+		const Vector3 n1 = Vector3Scale(unpack_normal(tri.n1), side);
+		const Vector3 n2 = Vector3Scale(unpack_normal(tri.n2), side);
+		f.own = Vector3Scale(n, side / std::sqrt(n_n));
+		f.mixed = Vector3Normalize(Vector3Add(Vector3Add(Vector3Scale(n0, w0), Vector3Scale(n1, w1)), Vector3Scale(n2, w2)));
+		// Where the smooth surface is convex it bulges over the triangle: half as high as
+		// the planes that touch it at the vertices, which their normals stand on. The rays
+		// that leave the point start up there (Hanika 2021): from the triangle itself,
+		// those of a light the mixed normal does see but the triangle doesn't would end on
+		// the triangle, and the shadow's edge would show every one of them.
+		f.height = 0.5f * (w0 * std::max(0.0f, Vector3DotProduct(Vector3Subtract(tri.v0, point), n0))
+			+ w1 * std::max(0.0f, Vector3DotProduct(Vector3Subtract(tri.v1, point), n1))
+			+ w2 * std::max(0.0f, Vector3DotProduct(Vector3Subtract(tri.v2, point), n2)));
+		return f;
+	}
+
+	Vector3 in_sight(const Vector3& normal, const Vector3& ray_dir) {
+		const float away = Vector3DotProduct(normal, ray_dir) + 1e-3f; // the ray goes to the surface: 0 or less in sight
+		return away > 0.0f ? Vector3Normalize(Vector3Subtract(normal, Vector3Scale(ray_dir, away))) : normal;
 	}
 
 	Vector3 refract(const Vector3& uv, const Vector3& n, float etai_over_etat) {

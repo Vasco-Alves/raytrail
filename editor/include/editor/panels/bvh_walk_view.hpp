@@ -8,13 +8,16 @@
 // nearest hit so far.
 
 #include "editor/panels/path_view.hpp"
+#include "editor/ui/i18n.hpp"
 
 #include <raytrail/render/bvh_walk.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace editor {
@@ -142,9 +145,42 @@ namespace editor {
 		}
 	}
 
-	// Where a walk's boxes of the scene are drawn: its finite part, with the
-	// ray's start and what it hit, and a margin. A box that holds a plane
-	// (2000 units wide to the BVH, which bounds it by a slab) is cut down to it.
+	// The corners of a plane, in order round it: the square from -1 to 1 lying at
+	// y = 0, through `frame`.
+	inline std::array<Vector3, 4> plane_corners(const Matrix& frame) {
+		return { Vector3Transform({ -1.0f, 0.0f, -1.0f }, frame), Vector3Transform({ 1.0f, 0.0f, -1.0f }, frame),
+			Vector3Transform({ 1.0f, 0.0f, 1.0f }, frame), Vector3Transform({ -1.0f, 0.0f, 1.0f }, frame) };
+	}
+
+	// A plane's outline, cut down to the box from `lo` to `hi`: a floor that runs
+	// to the horizon would have its edges out of sight. With nothing of it in
+	// there, whole.
+	inline void add_plane_lines(PathOverlay& o, const Matrix& frame, const Vector3& lo, const Vector3& hi, ::Color c, float width) {
+		const std::array<Vector3, 4> corners = plane_corners(frame);
+		std::vector<Vector3> outline(corners.begin(), corners.end());
+		// By one face of the box at a time: the corners on its inner side stay, and
+		// a side that crosses it ends there.
+		for (int face = 0; face < 6; ++face) {
+			const auto inside = [&](const Vector3& p) { // how far: negative, outside
+				const int axis = face / 2;
+				return face % 2 ? (&hi.x)[axis] - (&p.x)[axis] : (&p.x)[axis] - (&lo.x)[axis];
+			};
+			std::vector<Vector3> kept;
+			for (size_t i = 0; i < outline.size(); ++i) {
+				const Vector3 a = outline[i], b = outline[(i + 1) % outline.size()];
+				const float in_a = inside(a), in_b = inside(b);
+				if (in_a >= 0.0f) kept.push_back(a);
+				if ((in_a >= 0.0f) != (in_b >= 0.0f)) kept.push_back(Vector3Lerp(a, b, in_a / (in_a - in_b)));
+			}
+			outline = std::move(kept);
+		}
+		if (outline.empty()) outline.assign(corners.begin(), corners.end());
+		for (size_t i = 0; i < outline.size(); ++i) o.lines.push_back({ outline[i], outline[(i + 1) % outline.size()], c, width });
+	}
+
+	// Where a walk is drawn: its scene, with the ray's start and what it hit, and
+	// a margin. A floor that runs to the horizon, and the boxes that hold it, are
+	// cut down to it.
 	inline void walk_region(const raytrail::raytracing::BvhWalk& w, Vector3& lo, Vector3& hi) {
 		lo = Vector3Min(w.scene_lo, w.origin);
 		hi = Vector3Max(w.scene_hi, w.origin);
@@ -211,10 +247,18 @@ namespace editor {
 			switch (e.shape) {
 			case BvhWalk::Shape::Sphere: add_sphere_lines(o, e.frame, c, width); break;
 			case BvhWalk::Shape::Cube: add_box_lines(o, { -1.0f, -1.0f, -1.0f }, { 1.0f, 1.0f, 1.0f }, e.frame, c, width); break;
-			case BvhWalk::Shape::Plane: add_box_lines(o, { -1.0f, 0.0f, -1.0f }, { 1.0f, 0.0f, 1.0f }, e.frame, c, width); break;
+			case BvhWalk::Shape::Plane: add_plane_lines(o, e.frame, region_lo, region_hi, c, width); break;
 			case BvhWalk::Shape::Model: add_box_lines(o, e.lo, e.hi, e.frame, c, width); break;
 			case BvhWalk::Shape::None: break;
 			}
+		};
+		// Whether `shape` draws only a part of it: a plane that reaches out of the region.
+		const auto cut_down = [&](const BvhWalk::Event& e) {
+			if (e.shape != BvhWalk::Shape::Plane) return false;
+			for (const Vector3& p : plane_corners(e.frame))
+				if (p.x < region_lo.x || p.y < region_lo.y || p.z < region_lo.z || p.x > region_hi.x || p.y > region_hi.y || p.z > region_hi.z)
+					return true;
+			return false;
 		};
 		const auto triangle = [&](const BvhWalk::Event& e, ::Color c, float width) {
 			if (c.a == 0) return;
@@ -329,8 +373,9 @@ namespace editor {
 				{
 					const size_t mine = o.lines.size();
 					shape(e, faded(e.shape == BvhWalk::Shape::Model ? walk_colours::model : outcome(e), own), 3.0f);
-					// A plane goes on and on: a camera following it looks where the ray meets it.
-					if (e.shape != BvhWalk::Shape::Plane) {
+					// A floor that runs to the horizon: a camera following the walk
+					// looks where the ray meets it.
+					if (!cut_down(e)) {
 						own_part(mine);
 					} else if (e.t < 1e30f) {
 						o.boxed = true;
@@ -361,7 +406,7 @@ namespace editor {
 		o.lines.push_back({ w.origin, stop, with_alpha(in.ray, 255), 2.5f });
 		if (found) {
 			o.dots.push_back({ stop, walk_colours::hit, 4.0f });
-			o.labels.push_back({ stop, end ? (w.query == BvhWalk::Query::Any ? "blocks the light" : "nearest hit") : "nearest so far",
+			o.labels.push_back({ stop, end ? (w.query == BvhWalk::Query::Any ? N_("blocks the light") : N_("nearest hit")) : N_("nearest so far"),
 				walk_colours::hit });
 		}
 		o.vertices = { w.origin, Vector3Add(w.origin, Vector3Scale(w.direction, found ? reach : std::min(far, 5.0f))) };

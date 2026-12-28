@@ -10,6 +10,7 @@
 // No editor, no ImGui — just the engine loop: scripts -> physics -> transforms,
 // rendered from the scene's active CameraComponent.
 
+#include <raytrail/core/discrete_gpu.hpp>
 #include <raytrail/core/engine.hpp>
 #include <raytrail/core/application.hpp>
 #include <raytrail/core/vfs.hpp>
@@ -151,6 +152,9 @@ namespace {
 				m_Raytracer->enable_reflections = m_Config.rt_reflections;
 				m_Raytracer->enable_refraction = m_Config.rt_refraction;
 				m_Raytracer->enable_indirect = m_Config.rt_indirect;
+				// The first run on a PC waits for the driver to compile its shader, a
+				// second or more: the game starts rasterized rather than frozen.
+				m_Raytracer->compile_in_background = true;
 				m_Raytracer->on_start(internal_w(raytrail::get_window_width()), internal_h(raytrail::get_window_height()));
 				raytrail::logger::info("Renderer: raytraced (" + std::to_string(m_Raytracer->get_width()) + "x"
 					+ std::to_string(m_Raytracer->get_height()) + " internal, "
@@ -179,11 +183,14 @@ namespace {
 
 			// The path-traced frame is rendered here, outside the draw bracket
 			// (same flow the editor uses); on_render just blits the result.
-			if (m_Raytracer) m_Raytracer->render_realtime_frame(raytrail::get_registry(), *c, *t);
+			if (m_Raytracer) {
+				m_Raytracer->render_realtime_frame(raytrail::get_registry(), *c, *t);
+				limit_while_compiling();
+			}
 		}
 
 		void on_render() override {
-			if (m_Raytracer) {
+			if (m_Raytracer && m_Raytracer->has_image()) {
 				ClearBackground(BLACK);
 				Texture2D* tex = m_Raytracer->get_texture();
 				Rectangle src = { 0, 0, (float)tex->width, (float)tex->height };
@@ -215,6 +222,16 @@ namespace {
 		}
 
 	private:
+		// A game without vsync draws hundreds of frames a second, and the driver's
+		// compiler can then take twice as long (measured): no more than the screen
+		// shows until it's done.
+		void limit_while_compiling() {
+			if (m_Config.vsync || m_Raytracer->compiling() == m_Limited) return;
+			m_Limited = !m_Limited;
+			const int refresh = GetMonitorRefreshRate(GetCurrentMonitor());
+			raytrail::set_target_fps(!m_Limited ? 0 : refresh > 0 ? refresh : 60);
+		}
+
 		int internal_w(int window_w) const { return std::max(1, (int)(window_w * m_Config.rt_resolution_scale)); }
 		int internal_h(int window_h) const { return std::max(1, (int)(window_h * m_Config.rt_resolution_scale)); }
 
@@ -241,6 +258,7 @@ namespace {
 
 		GameConfig m_Config;
 		std::unique_ptr<raytrail::systems::RaytracerSystem> m_Raytracer; // null = raster renderer
+		bool m_Limited = false; // the frame rate, by limit_while_compiling()
 	};
 
 } // namespace

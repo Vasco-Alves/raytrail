@@ -8,8 +8,9 @@
 // hit, within the range their light sample recorded. Then the editor's view
 // of a walk (editor/panels/bvh_walk_view.hpp): its steps take every event in
 // order, an inner node with its two children; its tally ends on the walk's
-// count; and every step draws the ray and something to look at. No window,
-// no GPU.
+// count; and every step draws the ray and something to look at. And both
+// trees stay within the depth the GPU's stack allows, whatever they hold. No
+// window, no GPU.
 
 #include "editor/panels/bvh_walk_view.hpp"
 
@@ -180,9 +181,9 @@ namespace {
 int main() {
 	std::printf("[bvh_walk] running...\n");
 
-	// --- The scene: a floor, a glass cube, a grid of balls, and a "model" ---
+	// --- The scene: a floor to the horizon, a glass cube, a grid of balls, and a "model" ---
 	raytrail::Registry reg;
-	const auto floor = add_shape(reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 20.0f, 1.0f, 20.0f }, raytrail::Color{ 200, 60, 40 });
+	const auto floor = add_shape(reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 1000.0f, 1.0f, 1000.0f }, raytrail::Color{ 200, 60, 40 });
 	const auto glass = add_shape(reg, Shape3DComponent::Cube, { 0.0f, 1.0f, 3.0f }, { 0.8f, 0.8f, 0.8f }, raytrail::Color{ 230, 230, 230 }, 1.0f);
 	for (int i = 0; i < 6; ++i)
 		for (int j = 0; j < 6; ++j)
@@ -323,8 +324,97 @@ int main() {
 			if ((next.kind == Kind::Enter || next.kind == Kind::Skip) && next.index != nearer) ordered = false;
 		}
 		check(ordered, "of two children crossed, the nearer is visited first");
-		// The scene's finite part leaves the floor's slab out.
-		check(walk.scene_hi.x - walk.scene_lo.x < 20.0f && walk.scene_lo.y > -5.0f, "the scene's finite part leaves the floor's slab out");
+		check(walk.scene_hi.x - walk.scene_lo.x < 20.0f && walk.scene_lo.y > -5.0f, "the scene's box leaves out a floor that runs to the horizon");
+	}
+
+	// --- A plane is part of the scene when it isn't far bigger than the rest: a view
+	// draws a table top whole, and a floor to the horizon only by the scene ---
+	{
+		raytrail::Registry room;
+		const auto ground = add_shape(room, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 1000.0f, 1.0f, 1000.0f }, raytrail::Color{ 200, 200, 200 });
+		const auto top = add_shape(room, Shape3DComponent::Plane, { 3.0f, 1.0f, 0.0f }, { 1.6f, 1.0f, 1.0f }, raytrail::Color{ 200, 120, 60 });
+		add_shape(room, Shape3DComponent::Sphere, { 0.0f, 1.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, raytrail::Color{ 40, 120, 220 });
+		raytrail::systems::transform_update(room);
+		BVH tree;
+		tree.build(room);
+		// Down through the table top's middle, and past its side to the ground.
+		for (const auto& [x, hit] : { std::pair{ 3.0f, top }, std::pair{ 4.7f, ground } }) {
+			const Vector3 from = { x, 4.0f, 0.1f }, down = { 0.0f, -1.0f, 0.0f };
+			const BvhWalk walk = raytrail::raytracing::record_bvh_walk(tree, from, down, FLT_MAX, BvhWalk::Query::Nearest);
+			check(walk.hit && walk.entity == hit, hit == top ? "a ray down onto the table top ends there" : "one past its side goes on to the ground");
+			check(std::abs(walk.scene_lo.x + 1.0f) < 1e-3f && std::abs(walk.scene_hi.x - 4.6f) < 1e-3f, "the scene's box holds the table top, and not the ground");
+			editor::PathPlayback playback;
+			const std::vector<editor::WalkStep> steps = editor::walk_steps(walk);
+			const int n = static_cast<int>(steps.size());
+			playback.seek(static_cast<float>(n), n);
+			editor::WalkOverlayInput in;
+			in.walk = &walk;
+			in.steps = &steps;
+			in.playback = &playback;
+			// What it found, drawn: the table top by its own four corners, the ground by the scene's.
+			float widest = 0.0f, corners = 0.0f;
+			for (const auto& l : editor::build_walk_overlay(in).lines) {
+				widest = std::max(widest, std::abs(l.a.x - l.b.x));
+				for (const float z : { -1.0f, 1.0f })
+					if (Vector3Distance(l.a, { 4.6f, 1.0f, z }) < 1e-3f) corners += 1.0f;
+			}
+			check(widest < 20.0f && (hit != top || corners == 2.0f), hit == top ? "a table top's outline is its own" : "a floor's outline is cut down to the scene");
+		}
+	}
+
+	// --- Trees only as deep as the GPU's stack allows, whatever they hold ---
+	{
+		// Boxes without area make the deepest trees, the builder splitting them
+		// off one at a time: triangles squashed onto a line, and shapes scaled
+		// down to nothing in a row. What is worth hitting is still found.
+		const auto depth_of = [](const auto& nodes, size_t& held) {
+			int deepest = 0;
+			held = 0;
+			std::vector<std::pair<uint32_t, int>> todo{ { 0u, 0 } };
+			while (!todo.empty()) {
+				const auto [i, depth] = todo.back();
+				todo.pop_back();
+				deepest = std::max(deepest, depth);
+				if (nodes[i].is_leaf()) held += nodes[i].triangle_count;
+				else for (uint32_t child : { nodes[i].left_child, nodes[i].left_child + 1 }) todo.push_back({ child, depth + 1 });
+			}
+			return deepest;
+		};
+		size_t held = 0;
+
+		std::vector<float> flat;
+		for (int i = 0; i < 100; ++i)
+			for (float x : { 0.0f, 0.05f, 0.02f }) flat.insert(flat.end(), { 0.1f * i + x, 0.0f, 0.0f });
+		flat.insert(flat.end(), { -20.0f, -20.0f, -1.0f, 20.0f, -20.0f, -1.0f, 0.0f, 20.0f, -1.0f });
+		::Mesh flat_mesh{};
+		flat_mesh.vertexCount = static_cast<int>(flat.size() / 3);
+		flat_mesh.triangleCount = flat_mesh.vertexCount / 3;
+		flat_mesh.vertices = flat.data();
+		::Model flat_model{};
+		flat_model.transform = MatrixIdentity();
+		flat_model.meshCount = 1;
+		flat_model.meshes = &flat_mesh;
+		TriangleBVH deep;
+		deep.build_from_model(flat_model);
+		check(depth_of(deep.m_nodes, held) == raytrail::raytracing::MODEL_BVH_MAX_DEPTH && held == 101,
+			"a model's tree stops at its depth, every triangle in a leaf");
+		float t = 0.0f;
+		uint32_t which = 0;
+		check(deep.intersect({ 1.0f, 1.0f, 4.0f }, { 0.0f, 0.0f, -1.0f }, t, which) && std::abs(t - 5.0f) < 1e-4f && which == 100,
+			"and a ray finds the triangle behind them");
+
+		raytrail::Registry row;
+		for (int i = 0; i < 100; ++i)
+			add_shape(row, Shape3DComponent::Sphere, { 0.1f * i, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, raytrail::Color{ 200, 200, 200 });
+		const auto ball = add_shape(row, Shape3DComponent::Sphere, { 1.0f, 1.0f, -1.0f }, { 0.5f, 0.5f, 0.5f }, raytrail::Color{ 200, 200, 200 });
+		raytrail::systems::transform_update(row);
+		BVH tree;
+		tree.build(row);
+		check(depth_of(tree.m_nodes, held) == raytrail::raytracing::SCENE_BVH_MAX_DEPTH && held == 101,
+			"the scene's tree stops at its depth, every shape in a leaf");
+		const Vector3 down = { 0.0f, 0.0f, -1.0f };
+		const auto found = tree.traverse({ 1.0f, 1.0f, 4.0f }, down, inverse(down), FLT_MAX);
+		check(found && found->entity == ball && std::abs(found->hit_distance - 4.5f) < 1e-4f, "and a ray finds the ball among them");
 	}
 
 	// --- Any hit: shadow rays stop at the first opaque surface, and go past glass ---
@@ -410,7 +500,7 @@ int main() {
 				++steps_seen;
 				if (o.lines.size() < 2) drawn = false;
 				if (!o.boxed || !(o.box_radius > 0.0f) || !std::isfinite(o.box_centre.x)) framed = false;
-				// The scene's boxes are drawn inside the region around the scene: no slab 2000 units wide.
+				// The scene's boxes are drawn inside the region around the scene, and so is its floor's outline.
 				// (The ray runs on 200 units at most, past its last box.)
 				for (const auto& l : o.lines)
 					for (const Vector3& q : { l.a, l.b })
@@ -427,7 +517,7 @@ int main() {
 		check(children, "an inner node's step shows its two children; no other step brings events along, but a model's leaf");
 		check(tallied, "a walk's tally ends on its count, its stack empty");
 		check(drawn && framed, "every step draws the ray and more, and says where to look");
-		check(inside, "the boxes that hold the floor are cut down to the scene");
+		check(inside, "a floor to the horizon, and the boxes that hold it, are cut down to the scene");
 		check(ended, "the end of a walk that hits marks the hit");
 	}
 
