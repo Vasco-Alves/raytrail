@@ -12,6 +12,7 @@
 #include <rlImGui.h>
 #include <ImGuizmo.h>
 #include <raymath.h>
+#include <rlgl.h>
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <algorithm>
@@ -65,8 +66,9 @@ namespace editor {
 		// bounds (primitive, or the model's mesh bounds), or a small box for
 		// things with no geometry (lights, cameras, empties). The active
 		// entity, which has the gizmo and fills the Inspector, is brighter.
+		// `eye`: where they are seen from.
 		void draw_selection_outlines(raytrail::Registry& reg, const std::vector<raytrail::entity::entity_id>& selection,
-			raytrail::entity::entity_id active) {
+			raytrail::entity::entity_id active, const Vector3& eye) {
 			using namespace raytrail::components;
 			for (auto e : selection) {
 				if (!reg.is_alive(e)) continue;
@@ -90,7 +92,20 @@ namespace editor {
 
 				// ui::col::accent_text (active) and ui::col::accent.
 				const ::Color c = (e == active) ? ::Color{ 187, 163, 255, 255 } : ::Color{ 139, 92, 246, 255 };
+
+				// Seen from inside, a room's walls would hide its own brackets (they're as
+				// far, or farther): over everything, then.
+				const Vector3 p = Vector3Transform(eye, MatrixInvert(m));
+				const bool inside = p.x > lo.x && p.x < hi.x && p.y > lo.y && p.y < hi.y && p.z > lo.z && p.z < hi.z;
+				if (inside) {
+					rlDrawRenderBatchActive(); // what's before, as it is
+					rlDisableDepthTest();
+				}
 				draw_box_corners(lo, hi, m, c);
+				if (inside) {
+					rlDrawRenderBatchActive();
+					rlEnableDepthTest();
+				}
 			}
 		}
 
@@ -846,7 +861,7 @@ namespace editor {
 			}
 
 			// 4. Selection: corner brackets on each selected entity's bounds.
-			draw_selection_outlines(reg, m_HierarchyPanel.get_selection(), m_HierarchyPanel.get_selected_entity().get_id());
+			draw_selection_outlines(reg, m_HierarchyPanel.get_selection(), m_HierarchyPanel.get_selected_entity().get_id(), gridCam.position);
 		}
 
 		// --- Draw Physics Hitboxes ---

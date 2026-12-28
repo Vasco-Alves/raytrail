@@ -68,6 +68,7 @@ namespace raytrail::render {
 	static Matrix s_LightVP = { 0 };
 	static bool s_ShadowsReady = false; // render_shadows produced a map this frame
 	static float s_ModelLift = 0.0f; // how far from its surface a model looks the map up (lighting.fs)
+	static bool s_SunOn = false; // render_world found a sun this frame
 	static int s_ShadowMapLoc;
 	static int s_LightVPLoc;
 	static int s_ShadowsEnabledLoc;
@@ -150,20 +151,27 @@ namespace raytrail::render {
 	constexpr unsigned int kAttrAlbedo = 14;
 	constexpr unsigned int kAttrMaterial = 15;
 
+	// Which sides of its triangles a batch draws. What is open, a plane or some models, shows
+	// both. What is closed shows its front, and drawing the rest would cost time for nothing,
+	// unless the viewer is in it: its inside is then a batch of its own, as the sun doesn't
+	// get in there.
+	enum Sides { kFront, kBoth, kInside };
+
 	// One draw call: `count` instances of `mesh` from `first` in s_Instances.
 	struct Batch {
 		const Mesh* mesh;
 		const Material* material; // its diffuse map and colour (a model's); primitives use the default
 		int first;
 		int count;
-		bool mirrored;   // a negative scale makes mirror images of them
-		bool both_sides; // the triangles' backs are drawn too
-		bool model;      // not a unit primitive
+		bool mirrored; // a negative scale makes mirror images of them
+		Sides sides;
+		bool model;    // not a unit primitive
 	};
 
 	struct ModelInstance {
 		std::uint32_t handle;
-		bool mirrored, both_sides; // its Batch's
+		bool mirrored; // this and the next, its Batch's
+		Sides sides;
 		InstanceData data;
 	};
 
@@ -171,7 +179,7 @@ namespace raytrail::render {
 
 	static std::vector<InstanceData> s_Instances;
 	static std::vector<Batch> s_Batches;
-	static std::vector<InstanceData> s_ShapeInstances[3][2]; // by Shape3DComponent::Type, and mirrored or not
+	static std::vector<InstanceData> s_ShapeInstances[3][2][3]; // by Shape3DComponent::Type, mirrored or not, and Sides
 	static std::vector<ModelInstance> s_ModelInstances;
 	static std::vector<Wire> s_Wires;
 	static unsigned int s_InstanceVbo = 0;
@@ -186,6 +194,8 @@ namespace raytrail::render {
 	constexpr unsigned int kGlStreamDraw = 0x88E0;
 	constexpr unsigned int kGlClockwise = 0x0900;
 	constexpr unsigned int kGlCounterClockwise = 0x0901;
+	constexpr unsigned int kGlLess = 0x0201;
+	constexpr unsigned int kGlLessOrEqual = 0x0203;
 
 	// Uploads s_Instances. glBufferData hands the driver fresh storage each time,
 	// so a pass never waits for the previous one's draws to finish reading the
@@ -214,10 +224,19 @@ namespace raytrail::render {
 		if (front_face) front_face(way);
 	}
 
+	// How a pixel's depth has to be to draw over the one that's there (rlgl has no call
+	// for it): less or equal, but for an inside's.
+	static void set_depth_test(unsigned int how) {
+		using DepthFuncFn = void (RAYTRAIL_GL_APIENTRY*)(unsigned int);
+		static const DepthFuncFn depth_func = reinterpret_cast<DepthFuncFn>(rlGetProcAddress("glDepthFunc"));
+		if (depth_func) depth_func(how);
+	}
+
 	// The six planes of a view-projection's clip volume (Gribb & Hartmann), to
 	// skip objects whose bounding box lies wholly outside it.
 	struct Frustum {
 		Vector4 planes[6];
+		Vector3 near_lo, near_hi; // the box round what the image takes of the near plane
 
 		static Frustum from(const Matrix& vp) {
 			// raylib stores element (row r, column c) in m[c * 4 + r].
@@ -227,7 +246,17 @@ namespace raytrail::render {
 			const Vector4 r3 = { vp.m3, vp.m7, vp.m11, vp.m15 };
 			const auto add = [](Vector4 a, Vector4 b) { return Vector4{ a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w }; };
 			const auto sub = [](Vector4 a, Vector4 b) { return Vector4{ a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w }; };
-			return Frustum{ { add(r3, r0), sub(r3, r0), add(r3, r1), sub(r3, r1), add(r3, r2), sub(r3, r2) } };
+			Frustum f{ { add(r3, r0), sub(r3, r0), add(r3, r1), sub(r3, r1), add(r3, r2), sub(r3, r2) }, {}, {} };
+
+			// The image's corners on the near plane, back in the world.
+			const Matrix back = MatrixInvert(vp);
+			for (int i = 0; i < 4; ++i) {
+				const Quaternion q = QuaternionTransform({ (i & 1) ? 1.0f : -1.0f, (i & 2) ? 1.0f : -1.0f, -1.0f, 1.0f }, back);
+				const Vector3 corner = { q.x / q.w, q.y / q.w, q.z / q.w };
+				f.near_lo = i == 0 ? corner : Vector3Min(f.near_lo, corner);
+				f.near_hi = i == 0 ? corner : Vector3Max(f.near_hi, corner);
+			}
+			return f;
 		}
 
 		// False only when the box (centre, half extents) is wholly behind a plane.
@@ -239,11 +268,12 @@ namespace raytrail::render {
 			return true;
 		}
 
-		// Whether the near plane may cut the box: what's in it can show its inside.
+		// Whether the near plane may cut the box somewhere in the image: the viewer is in it,
+		// or nearly, and what's in the box can show its inside.
 		bool may_cut(const Vector3& c, const Vector3& h) const {
-			const Vector4& p = planes[4];
-			const float r = std::abs(p.x) * h.x + std::abs(p.y) * h.y + std::abs(p.z) * h.z;
-			return p.x * c.x + p.y * c.y + p.z * c.z + p.w < r;
+			return c.x - h.x <= near_hi.x && c.x + h.x >= near_lo.x
+				&& c.y - h.y <= near_hi.y && c.y + h.y >= near_lo.y
+				&& c.z - h.z <= near_hi.z && c.z + h.z >= near_lo.z;
 		}
 	};
 
@@ -277,6 +307,13 @@ namespace raytrail::render {
 		return d;
 	}
 
+	// The path tracer shows what's behind glass, and the views draw it opaque: only its
+	// front, so that from behind it, or from within, they show the same as the tracer.
+	static bool is_glass(raytrail::Registry& reg, raytrail::entity::entity_id e) {
+		const auto* mat = reg.try_get_component<raytrail::components::MaterialComponent>(e);
+		return mat && mat->transmission > 0.0f && mat->emission_power <= 0.0f; // (what glows is no glass)
+	}
+
 	// Gathers the objects `view` may see into s_Instances and s_Batches, and the
 	// wireframes into s_Wires. The shadow pass needs no materials.
 	static void collect(raytrail::Registry& reg, const Frustum& view, bool with_material) {
@@ -284,8 +321,15 @@ namespace raytrail::render {
 		s_Batches.clear();
 		s_Wires.clear();
 		s_ModelInstances.clear();
-		for (auto& type : s_ShapeInstances) for (auto& v : type) v.clear();
+		for (auto& type : s_ShapeInstances) for (auto& way : type) for (auto& v : way) v.clear();
 		const auto mirrored = [](const Matrix& m) { return MatrixDeterminant(m) < 0.0f; };
+		// Calls `add` with the sides that an object shows, as the path tracer sees it. `inside`:
+		// it's closed, but the near plane may cut it.
+		const auto show = [&](raytrail::entity::entity_id e, bool open, bool inside, const auto& add) {
+			const bool back = (open || inside) && !is_glass(reg, e);
+			add(open && back ? kBoth : kFront);
+			if (!open && back) add(kInside);
+		};
 
 		using Shape = raytrail::components::Shape3DComponent;
 		for (auto [e, shape, t] : reg.view<Shape, raytrail::components::TransformComponent>()) {
@@ -307,45 +351,49 @@ namespace raytrail::render {
 				s_Wires.push_back({ m, to_ray(shape.color), shape.type == Shape::Cube });
 				continue;
 			}
-			s_ShapeInstances[shape.type][mirrored(m)].push_back(make_instance(reg, e, m, shape.color, with_material));
+			const InstanceData data = make_instance(reg, e, m, shape.color, with_material);
+			show(e, shape.type == Shape::Plane, view.may_cut(centre, half), [&](Sides sides) {
+				s_ShapeInstances[shape.type][mirrored(m)][sides].push_back(data);
+			});
 		}
 
 		for (auto [e, mc, t] : reg.view<raytrail::components::Model3DComponent, raytrail::components::TransformComponent>()) {
 			const ::Model* model = raytrail::assets::internal_get_model(mc.model);
 			if (!model || model->meshCount == 0) continue;
 			// Culled by the model's bounds, cached with its BVH (model space, after
-			// the model's own transform, as drawn). Drawn from both sides, as the path
-			// tracer sees it, unless its backs can't show: it's closed, and seen from
-			// outside. They would cost time for nothing.
-			bool both_sides = true;
+			// the model's own transform, as drawn).
+			bool open = true, inside = false;
 			if (const auto* blas = raytrail::assets::internal_get_model_bvh(mc.model); blas && blas->local_bounds.valid()) {
 				const auto& b = blas->local_bounds;
 				const Vector3 lc = Vector3Scale(Vector3Add(b.min, b.max), 0.5f);
 				const Vector3 lh = Vector3Scale(Vector3Subtract(b.max, b.min), 0.5f);
 				const Vector3 centre = Vector3Transform(lc, t.model_matrix), half = world_half(t.model_matrix, lh);
 				if (!view.may_see(centre, half)) continue;
-				both_sides = !blas->closed || view.may_cut(centre, half);
+				open = !blas->closed;
+				inside = view.may_cut(centre, half);
 			}
 			// As DrawModel draws it: the model's own transform, then the entity's.
 			const Matrix world = MatrixMultiply(model->transform, t.model_matrix);
-			s_ModelInstances.push_back({ mc.model.handle, mirrored(world), both_sides, make_instance(reg, e, world, mc.tint, with_material) });
+			const InstanceData data = make_instance(reg, e, world, mc.tint, with_material);
+			show(e, open, inside, [&](Sides sides) { s_ModelInstances.push_back({ mc.model.handle, mirrored(world), sides, data }); });
 		}
 
 		const Mesh* unit[3] = { &s_CubeMesh, &s_SphereMesh, &s_PlaneMesh };
 		for (int k = 0; k < 3; ++k) {
 			for (const bool mirror : { false, true }) {
-				const auto& some = s_ShapeInstances[k][mirror];
-				if (some.empty()) continue;
-				// (A mirrored plane may be upside down: from above, that's its back.)
-				s_Batches.push_back({ unit[k], &s_PrimitiveMaterial, static_cast<int>(s_Instances.size()),
-					static_cast<int>(some.size()), mirror, mirror && k == Shape::Plane, false });
-				s_Instances.insert(s_Instances.end(), some.begin(), some.end());
+				for (const Sides sides : { kFront, kBoth, kInside }) {
+					const auto& some = s_ShapeInstances[k][mirror][sides];
+					if (some.empty()) continue;
+					s_Batches.push_back({ unit[k], &s_PrimitiveMaterial, static_cast<int>(s_Instances.size()),
+						static_cast<int>(some.size()), mirror, sides, false });
+					s_Instances.insert(s_Instances.end(), some.begin(), some.end());
+				}
 			}
 		}
 
 		// A model's instances side by side, those drawn alike, and drawn once per mesh of
 		// the model.
-		const auto kind = [](const ModelInstance& i) { return std::tuple(i.handle, i.mirrored, i.both_sides); };
+		const auto kind = [](const ModelInstance& i) { return std::tuple(i.handle, i.mirrored, i.sides); };
 		std::stable_sort(s_ModelInstances.begin(), s_ModelInstances.end(),
 			[&](const auto& a, const auto& b) { return kind(a) < kind(b); });
 		for (std::size_t i = 0; i < s_ModelInstances.size();) {
@@ -358,7 +406,7 @@ namespace raytrail::render {
 			for (int mesh = 0; mesh < model->meshCount; ++mesh) {
 				const int mi = model->meshMaterial ? model->meshMaterial[mesh] : 0;
 				const Material* material = (model->materials && mi < model->materialCount) ? &model->materials[mi] : &s_PrimitiveMaterial;
-				s_Batches.push_back({ &model->meshes[mesh], material, first, static_cast<int>(j - i), one.mirrored, one.both_sides, true });
+				s_Batches.push_back({ &model->meshes[mesh], material, first, static_cast<int>(j - i), one.mirrored, one.sides, true });
 			}
 			i = j;
 		}
@@ -386,10 +434,18 @@ namespace raytrail::render {
 		}
 
 		if (b.mirrored) set_front_face(kGlClockwise);
-		if (b.both_sides) rlDisableBackfaceCulling();
+		if (b.sides == kBoth) rlDisableBackfaceCulling();
+		if (b.sides == kInside) {
+			rlSetCullFace(RL_CULL_FACE_FRONT);
+			set_depth_test(kGlLess); // along its edges it's as deep as its front, which wins
+		}
 		if (b.mesh->indices) rlDrawVertexArrayElementsInstanced(0, b.mesh->triangleCount * 3, 0, b.count);
 		else rlDrawVertexArrayInstanced(0, b.mesh->vertexCount, b.count);
-		if (b.both_sides) rlEnableBackfaceCulling();
+		if (b.sides == kInside) {
+			rlSetCullFace(RL_CULL_FACE_BACK);
+			set_depth_test(kGlLessOrEqual);
+		}
+		if (b.sides == kBoth) rlEnableBackfaceCulling();
 		if (b.mirrored) set_front_face(kGlCounterClockwise);
 
 		for (unsigned int c = 0; c < 4; ++c) rlDisableVertexAttribute(kAttrTransform + c);
@@ -443,6 +499,10 @@ namespace raytrail::render {
 					rlEnableTexture(map.texture.id != 0 ? map.texture.id : rlGetTextureIdDefault());
 					const float lift = b.model ? s_ModelLift : 0.0f;
 					rlSetUniform(s_ModelLiftLoc, &lift, SHADER_UNIFORM_FLOAT, 1);
+					// The sun doesn't get into what is closed. The map alone would let some in
+					// along the edges, where a wall is no thicker than its margin.
+					const int sun = s_SunOn && !(b.sides == kInside && s_ShadowsReady) ? 1 : 0;
+					rlSetUniform(s_HasDirLightLoc, &sun, SHADER_UNIFORM_INT, 1);
 					draw_batch(b, true);
 				}
 				rlDisableTexture();
@@ -857,12 +917,11 @@ namespace raytrail::render {
 			const raytrail::scene::Environment& env = raytrail::scene::environment(reg);
 			sync_sky_map(env);
 			const RasterSun sun = find_sun(reg, env);
-			int has_dir_light = sun.on ? 1 : 0;
+			s_SunOn = sun.on; // draw_geometry tells the shader, for each batch
 			if (sun.on) {
 				SetShaderValue(s_LightingShader, s_DirLightDirLoc, &sun.direction, SHADER_UNIFORM_VEC3);
 				SetShaderValue(s_LightingShader, s_DirLightIrradianceLoc, &sun.irradiance, SHADER_UNIFORM_VEC3);
 			}
-			SetShaderValue(s_LightingShader, s_HasDirLightLoc, &has_dir_light, SHADER_UNIFORM_INT);
 
 			// --- B2. The sky's light, the ambient term (sky_light.hpp): a map's
 			// harmonics, never with its sun (the directional light above, or left out
@@ -891,7 +950,7 @@ namespace raytrail::render {
 			SetShaderValue(s_LightingShader, s_SkyFillUpLoc, &fill_up, SHADER_UNIFORM_VEC3);
 
 			// --- C. Shadow map (rendered earlier this frame by render_shadows) ---
-			int shadows_on = (s_ShadowsReady && has_dir_light == 1) ? 1 : 0;
+			int shadows_on = (s_ShadowsReady && sun.on) ? 1 : 0;
 			SetShaderValue(s_LightingShader, s_ShadowsEnabledLoc, &shadows_on, SHADER_UNIFORM_INT);
 			if (shadows_on) {
 				SetShaderValueMatrix(s_LightingShader, s_LightVPLoc, s_LightVP);
@@ -928,7 +987,8 @@ namespace raytrail::render {
 		draw_geometry(reg, MatrixMultiply(rlGetMatrixModelview(), projection), shown == Shown::Lit ? s_LightingShader : s_ShownShader);
 		EndMode3D();
 		s_TrianglesDrawn = 0;
-		for (const Batch& b : s_Batches) s_TrianglesDrawn += b.mesh->triangleCount * b.count;
+		for (const Batch& b : s_Batches)
+			if (b.sides != kInside) s_TrianglesDrawn += b.mesh->triangleCount * b.count; // (it's counted with its front)
 	}
 
 	int triangles_drawn() { return s_TrianglesDrawn; }

@@ -6,7 +6,7 @@
 // tone curve at its exposure. What takes following rays is missing: only the
 // sun casts shadows, nothing hides the sky, no light bounces between objects
 // or comes from those that glow, metals reflect a blurred sky and nothing
-// else, and glass draws as an opaque surface.
+// else, and glass draws as an opaque surface, from its front alone.
 
 // ── Inputs from vertex shader ──────────────────────────────────────────────
 in vec3 fragPosition;
@@ -289,7 +289,8 @@ void main() {
         return;
     }
 
-    // On the side that's seen: an open model shows its inside too
+    // On the side that's seen, which may be the back: a plane's, or the inside of what
+    // is open or has the viewer in it
     vec3    N = normalize(gl_FrontFacing ? fragNormal : -fragNormal);
     vec3    V = normalize(viewPos - fragPosition);
     Shading s = make_shading(N, V, baseColor, roughness, metallic);
