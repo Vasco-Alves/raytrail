@@ -61,6 +61,9 @@ namespace editor {
 		// The window as it was left (engine_config.json's "window"), for
 		// raytrail::run to open it so; with none saved, `config` is left as it is.
 		void restore_window(raytrail::AppConfig& config);
+		// When raytrail::run gives false, the window not having opened: tells the user why,
+		// in their language, though nothing of the editor's has started.
+		void explain_no_window();
 
 	private:
 		// --- Events ---
@@ -185,6 +188,9 @@ namespace editor {
 		void request_new_project();
 		void load_engine_config();
 		void save_engine_config();
+		// The language the system is in, if the editor has it, until one is picked (then
+		// kept in the engine config).
+		void restore_language();
 		void track_window(); // keeps m_Window up to date, every frame
 		void add_recent_project(const std::string& path);
 

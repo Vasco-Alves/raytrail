@@ -1834,6 +1834,23 @@ namespace editor {
 		m_Window = { config.position, config.width, config.height, config.maximized };
 	}
 
+	void EditorApp::explain_no_window() {
+		raytrail::vfs::mount("root", "."); // where the languages are: on_start() never ran
+		restore_language();
+		raytrail::show_error("Raytrail", raytrail::window_error().text("Raytrail", tr));
+	}
+
+	void EditorApp::restore_language() {
+		i18n::set_language(i18n::system_language());
+		std::ifstream ifs("engine_config.json");
+		if (!ifs.is_open()) return;
+		try {
+			nlohmann::json j;
+			ifs >> j;
+			if (j.contains("language") && j["language"].is_string()) i18n::set_language(j["language"].get<std::string>());
+		} catch (...) {}
+	}
+
 	void EditorApp::track_window() {
 		if (IsWindowMinimized()) return;
 		m_Window.maximized = IsWindowMaximized();
@@ -1871,9 +1888,7 @@ namespace editor {
 			}
 		}
 
-		// The language the system is in, if the editor has it, until one is picked
-		// (then kept in the config, and read below).
-		i18n::set_language(i18n::system_language());
+		restore_language();
 
 		std::ifstream ifs("engine_config.json");
 		if (ifs.is_open()) {
@@ -1889,7 +1904,6 @@ namespace editor {
 						m_LastScenes[project] = scene.get<std::string>();
 				}
 				if (j.contains("ui_scale")) ui::set_ui_scale(j["ui_scale"].get<float>());
-				if (j.contains("language") && j["language"].is_string()) i18n::set_language(j["language"].get<std::string>());
 				if (j.contains("last_project_location")) m_LastProjectLocation = j["last_project_location"].get<std::string>();
 				if (j.contains("auto_mode_layouts")) m_AutoModeLayouts = j["auto_mode_layouts"].get<bool>();
 

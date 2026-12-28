@@ -487,7 +487,7 @@ int main() {
 	config.title = "raster_check";
 	config.width = config.height = 64;
 	config.hidden = true;
-	if (!raytrail::init(config) || !IsWindowReady()) {
+	if (!raytrail::init(config)) {
 		std::printf("RASTER_CHECK_FAIL: no window, so no GL context\n");
 		return 1;
 	}

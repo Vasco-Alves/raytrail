@@ -140,6 +140,20 @@ target_link_libraries(i18n_test PRIVATE engine imgui raylib Jolt)
 
 add_test(NAME i18n COMMAND i18n_test)
 
+# Headless tests for a window that can't open (core/window_error.hpp): init() and run()
+# give false before the application starts, and why is told in English and in the editor's
+# languages. On Linux, the editor and the game run too, with no screen to open one on.
+add_executable(window_error_test window_error.cpp "${CMAKE_SOURCE_DIR}/editor/src/ui/i18n.cpp")
+target_include_directories(window_error_test PRIVATE "${CMAKE_SOURCE_DIR}/editor/include")
+target_compile_definitions(window_error_test PRIVATE RAYTRAIL_EDITOR_DIR="${CMAKE_SOURCE_DIR}/editor")
+target_link_libraries(window_error_test PRIVATE engine raylib Jolt)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_dependencies(window_error_test editor game)
+    add_test(NAME window_error COMMAND window_error_test "$<TARGET_FILE:editor>" "$<TARGET_FILE:game>")
+else()
+    add_test(NAME window_error COMMAND window_error_test)
+endif()
+
 # Dev tool: regenerates the specular albedo table in raytracing_math.cpp from
 # the GGX lobe itself; run it after changing the BRDF or its sampling
 # (specular_albedo_lut <repo root>). Writes files, so not in CTest.

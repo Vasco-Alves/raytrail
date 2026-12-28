@@ -1404,6 +1404,13 @@
 		"courtesy of the Stanford Computer Graphics Laboratory: not for commercial use.": "por cortesía del Stanford Computer Graphics Laboratory: no para uso comercial.",
 		"Every license, in full:": "Todas las licencias, completas:",
 		"Open '%s'": "Abrir «%s»",
-		"+%d more in the Console": "+%d más en la consola"
+		"+%d more in the Console": "+%d más en la consola",
+		"%s can't open its window: the graphics driver doesn't offer OpenGL %s.": "%s no puede abrir su ventana: el controlador de la gráfica no ofrece OpenGL %s.",
+		"%s can't open its window: it finds no screen to show it on.": "%s no puede abrir su ventana: no encuentra una pantalla donde mostrarla.",
+		"%s can't open its window.": "%s no puede abrir su ventana.",
+		"It needs a graphics card that supports OpenGL %s, and its driver.": "Necesita una tarjeta gráfica compatible con OpenGL %s y su controlador.",
+		"It needs a desktop with X11 (or Xwayland), a graphics card that supports OpenGL %s, and its driver.": "Necesita un escritorio con X11 (o Xwayland), una tarjeta gráfica compatible con OpenGL %s y su controlador.",
+		"If yours does, installing its latest driver usually fixes this. Virtual machines and remote desktops often don't have it.": "Si la tuya lo es, suele bastar con instalar su controlador más reciente. Las máquinas virtuales y los escritorios remotos a menudo no lo tienen.",
+		"Details: %s": "Detalles: %s"
 	}
 }

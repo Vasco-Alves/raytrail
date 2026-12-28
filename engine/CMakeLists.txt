@@ -3,6 +3,7 @@ set(SOURCES
     "src/assets/assets.cpp"
     "src/audio/audio.cpp"
     "src/core/engine.cpp"
+    "src/core/window_error.cpp"
     "src/core/time.cpp"
     "src/input/input.cpp"
     "src/input/input_defaults.cpp"

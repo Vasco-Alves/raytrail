@@ -35,6 +35,8 @@ The key boundary: **`engine` has no dependency on ImGui or the editor.** Both ex
 
 The engine exposes a small free-function API (`raytrail::init`, `raytrail::run`, `raytrail::get_registry`, play/pause/step controls) backed by a single static `EngineState` ([`engine.cpp`](../engine/src/core/engine.cpp)). A consumer subclasses [`raytrail::Application`](../engine/include/raytrail/core/application.hpp) and overrides `on_start` / `on_update` / `on_render` / `on_resize` / `on_shutdown`, then calls `raytrail::run(app, config)`.
 
+If the window can't open, because the graphics driver stops short of OpenGL 4.3 or there is no screen (Linux without X11, as over ssh), `init` gives false before anything else starts, since the first call to OpenGL would crash, and `run` gives false without calling any of the application's functions. `raytrail::window_error()` has the reason, from the last error GLFW keeps, and [`window_error.hpp`](../engine/include/raytrail/core/window_error.hpp) puts it in words, with what the program needs, for `show_error`: a message box on Windows, where the console of a program opened with a double click closes with it, and stderr elsewhere. The editor gives it its `tr()`, so the engine's words have their translation in the editor's language files. Both front-ends then end with code 1.
+
 `raytrail::run` owns the main loop. Each frame it:
 
 1. polls input and updates window state,

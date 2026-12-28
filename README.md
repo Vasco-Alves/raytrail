@@ -154,7 +154,7 @@ Presets use the Ninja generator. The editor builds as **`Raytrail`** (plus the `
 
 ### Tests
 
-Fifteen headless tests — scene serialization round-trip, animation evaluation, the gameplay Lua API, physics events, the path tracer's GGX BRDF, the light of glowing planes, the path inspector's recorded paths and their playback, the debug views, the BVH walk, a model's smooth normals, the sky's light in the real-time views, rotations and what a click picks, the lessons and their translations, the course's code exercises, and the editor's languages — are registered with CTest. After building a preset, run them with the matching test preset:
+Sixteen headless tests — scene serialization round-trip, animation evaluation, the gameplay Lua API, physics events, the path tracer's GGX BRDF, the light of glowing planes, the path inspector's recorded paths and their playback, the debug views, the BVH walk, a model's smooth normals, the sky's light in the real-time views, rotations and what a click picks, the lessons and their translations, the course's code exercises, the editor's languages, and what the programs say when their window can't open — are registered with CTest. After building a preset, run them with the matching test preset:
 
 ```bash
 ctest --preset x64-debug
@@ -167,6 +167,8 @@ Five dev tools build alongside them but stay out of CTest: `shader_check` compil
 ## Running
 
 Launch `Raytrail`. On first start you get the **Project Hub** — create a new project (which scaffolds `assets/{scenes,scripts,models,textures,audio}` under the chosen folder) or open a recent one.
+
+It needs a graphics card and a driver with **OpenGL 4.3** (3.3 on macOS) and, on Linux, a desktop with X11 or Xwayland. If its window can't open, it says why: in a message box on Windows, and on stderr elsewhere, so start it from a terminal to read it.
 
 **New projects start with the demo scene**: glass and mirror spheres, a gold dragon model, a glowing cube, a roughness lineup — and a physics cube with a Lua script and a sound attached, all under an HDR sky whose sun lights the scene, in the path tracer and in the real-time views alike (the scene's own Sun light is switched off: its inspector's *Enabled* turns it back on). Press **Play** and hit **SPACE** to make it jump; press **RENDER** to path-trace the same scene; open the **Animation** panel for a ready-made camera move + glow ramp to try **Render Animation** with. (`Ctrl+N` still creates a clean minimal scene.)
 
@@ -215,7 +217,7 @@ MyGame/
   data/               your project's content (scenes, scripts, models, audio)
 ```
 
-The exported game starts straight in play mode: physics, Lua scripts and audio run, and it renders from the scene's active Camera component. A path-traced game starts with the rasterizer's picture on a PC whose graphics driver hasn't compiled the path tracer yet, and changes over once it has. Build with `x64-release` before exporting for the fast runtime.
+The exported game starts straight in play mode: physics, Lua scripts and audio run, and it renders from the scene's active Camera component. A path-traced game starts with the rasterizer's picture on a PC whose graphics driver hasn't compiled the path tracer yet, and changes over once it has. The player's PC needs what the editor does, OpenGL 4.3, and a game that can't open its window says so as the editor does, in English and with its own name. Build with `x64-release` before exporting for the fast runtime.
 
 ## Scripting
 

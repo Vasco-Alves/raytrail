@@ -278,6 +278,9 @@ int main() {
 	engine_cfg.vsync = cfg.vsync;
 
 	GameApp app(cfg);
-	raytrail::run(app, engine_cfg);
+	if (!raytrail::run(app, engine_cfg)) {
+		raytrail::show_error(cfg.name, raytrail::window_error().text(cfg.name));
+		return 1;
+	}
 	return 0;
 }
