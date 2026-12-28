@@ -1,4 +1,5 @@
 #include "raytrail/systems/raytracer_system.hpp"
+#include "raytrail/render/outline.hpp"
 #include "raytrail/render/raytracing_math.hpp"
 
 #include <raytrail/core/logger.hpp>
@@ -125,6 +126,31 @@ namespace raytrail::systems {
 			const float spread = half_tangent(y1, h) - half_tangent(y0, h);
 			if (h < 1e-4f || spread > FILLS_VIEW) return 0.0f;
 			return 1.0f / plane_row(em, to, std::clamp(h * d.y / std::abs(d.z), y0, y1), spread).omega;
+		}
+
+		// --- Hard shadows of what glows ---
+		// One ray, toward its centre, stands for all of an emitter: its light is then by how
+		// big it looks itself, the area of its outline as seen from afar, which this gives
+		// over pi and times the distance. raytracer.comp has the same function, and tells
+		// how it goes.
+		float outline(const GPUEmitter& em, const Vector3& lvec) {
+			const auto side = [&](const Vector3& area) { return std::max(std::abs(Vector3DotProduct(lvec, area)), em.half_width); };
+			const float a = side(em.along), b = side(em.across), c = side(em.up), sum = a + b + c;
+			return std::sqrt(Lerp(a * a + b * b + c * c, sum * sum, em.slant));
+		}
+
+		// What it needs to know of a ball, a cube or a model that its matrix takes to the
+		// world. In its own space, `areas` has those of its outline (as measure_outline
+		// gives them), and `half` half its size along each axis.
+		void set_outline(GPUEmitter& em, const Matrix& m, const Vector4& areas, const Vector3& half) {
+			const Vector3 x = { m.m0, m.m1, m.m2 }, y = { m.m4, m.m5, m.m6 }, z = { m.m8, m.m9, m.m10 };
+			em.along = Vector3Scale(Vector3CrossProduct(y, z), areas.x);
+			em.across = Vector3Scale(Vector3CrossProduct(z, x), areas.y);
+			em.up = Vector3Scale(Vector3CrossProduct(x, y), areas.z);
+			em.slant = areas.w;
+			// Each side of a box as seen from level with it: they are the same, all three.
+			const float volume = std::abs(Vector3DotProduct(x, Vector3CrossProduct(y, z)));
+			em.half_width = volume * std::max(areas.w, 0.0f) * std::min({ areas.x * half.x, areas.y * half.y, areas.z * half.z });
 		}
 
 		// PCG hash (same as pcg_hash in raytracer.comp). Seeds hash the frame
@@ -380,6 +406,7 @@ namespace raytrail::systems {
 		// rebuilds and uploads it.
 		m_BlasModels.clear();
 		m_BlasRoots.clear();
+		m_ModelOutlines.clear();
 		m_GPUBlasNodes.clear();
 		m_GPUTriangles.clear();
 		m_BlasDirty = true;
@@ -997,7 +1024,13 @@ namespace raytrail::systems {
 		float travelled = 0.0f;
 		for (int k = 0; k < 8; ++k) {
 			auto hit = bvh ? m_BVH.traverse(o, dir, inv, max_t - travelled) : m_BVH.traverse_all(o, dir, max_t - travelled);
-			if (!hit) break; // it passed the emitter by
+			if (!hit) {
+				if (enable_soft_shadows) break; // it passed the emitter by
+				// With hard shadows it's at the centre, which in a ring has nothing
+				// around, and all of the emitter counts from there.
+				if (reached) *reached = max_t;
+				return trans;
+			}
 			if (hit->entity == target) {
 				if (reached) *reached = travelled + hit->hit_distance;
 				return trans;
@@ -1164,19 +1197,22 @@ namespace raytrail::systems {
 			if (em.half_length > 0.0f) {
 				if (!sample_plane(em, lvec, enable_soft_shadows, mis, seed, ldir, dist, omega)) continue;
 				reach = dist;
-				range = 1.01f * dist; // but for the rounding, there
+				range = enable_soft_shadows ? 1.01f * dist : dist; // but for the rounding, there
 			} else {
-				// Solid angle subtended by a sphere of radius R seen from `dist`.
-				float sin2 = std::min((em.radius * em.radius) / (dist * dist), 0.9999f);
-				float cos_max = std::sqrt(1.0f - sin2);
+				// Solid angle subtended by a sphere of radius R seen from `dist`. With hard
+				// shadows it's a ball that looks as big as the emitter, and what a surface
+				// that faces it gets from it: each direction by its cosine, pi sin2 in all.
+				const float r2 = enable_soft_shadows ? em.radius * em.radius : outline(em, lvec) / dist;
+				float sin2 = std::min(r2 / (dist * dist), 0.9999f);
+				float cos_max = enable_soft_shadows ? std::sqrt(1.0f - sin2) : 1.0f;
 				// 1 - cos_max as sin2 / (1 + cos_max): the same, but a small distant
 				// emitter keeps its solid angle instead of rounding to none.
 				omega = 2.0f * PI * sin2 / (1.0f + cos_max);
 				if (enable_soft_shadows) ldir = sample_cone(ldir, cos_max, seed);
 				// The emitter lies inside its bounding sphere, so it is reached before
-				// the sphere's far side if at all.
+				// the sphere's far side if at all. A hard shadow's ray ends at the centre.
 				reach = std::max(dist - em.radius, 0.0f);
-				range = dist + em.radius;
+				range = enable_soft_shadows ? dist + em.radius : dist;
 			}
 			float   ndotl = std::max(0.0f, Vector3DotProduct(s.n, ldir));
 			if (ndotl <= 0.0f) continue;
@@ -1582,6 +1618,7 @@ namespace raytrail::systems {
 		m_GPUBlasNodes.clear();
 		m_GPUTriangles.clear();
 		m_BlasRoots.clear();
+		m_ModelOutlines.clear();
 		for (const auto& [handle, ptr] : models) {
 			const auto* blas = static_cast<const raytrail::raytracing::TriangleBVH*>(ptr);
 			const int root = static_cast<int>(m_GPUBlasNodes.size());
@@ -1710,7 +1747,18 @@ namespace raytrail::systems {
 					Vector3 d = Vector3Subtract(box.max, box.min);
 					em.radius = 0.5f * Vector3Length(d);
 				}
-				if (is_plane) set_plane_axes(em, t->model_matrix);
+				if (is_plane) {
+					set_plane_axes(em, t->model_matrix);
+				} else if (shape) {
+					const bool ball = shape->type == raytrail::components::Shape3DComponent::Sphere;
+					const float side = ball ? 1.0f : 4.0f / PI;
+					set_outline(em, t->model_matrix, { side, side, side, ball ? 0.0f : 1.0f }, { 1.0f, 1.0f, 1.0f });
+				} else if (model && cpu_prim.blas) {
+					const auto [measured, first] = m_ModelOutlines.try_emplace(model->model.handle);
+					if (first) measured->second = raytrail::raytracing::measure_outline(*cpu_prim.blas);
+					const auto& bounds = cpu_prim.blas->local_bounds;
+					set_outline(em, t->model_matrix, measured->second, Vector3Scale(Vector3Subtract(bounds.max, bounds.min), 0.5f));
+				}
 
 				if (!is_plane || em.half_width > 0.0f) {
 					// Le = linear base color * emission power (already in gpu_mat).

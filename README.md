@@ -154,7 +154,7 @@ Presets use the Ninja generator. The editor builds as **`Raytrail`** (plus the `
 
 ### Tests
 
-Seventeen headless tests — scene serialization round-trip, animation evaluation, the gameplay Lua API, physics events, the path tracer's GGX BRDF, where the rays that leave a surface start, the light of glowing planes, the path inspector's recorded paths and their playback, the debug views, the BVH walk, a model's smooth normals, the sky's light in the real-time views, rotations and what a click picks, the lessons and their translations, the course's code exercises, the editor's languages, and what the programs say when their window can't open — are registered with CTest. After building a preset, run them with the matching test preset:
+Eighteen headless tests — scene serialization round-trip, animation evaluation, the gameplay Lua API, physics events, the path tracer's GGX BRDF, where the rays that leave a surface start, the light of what glows (planes, and with hard shadows), the path inspector's recorded paths and their playback, the debug views, the BVH walk, a model's smooth normals, the sky's light in the real-time views, rotations and what a click picks, the lessons and their translations, the course's code exercises, the editor's languages, and what the programs say when their window can't open — are registered with CTest. After building a preset, run them with the matching test preset:
 
 ```bash
 ctest --preset x64-debug

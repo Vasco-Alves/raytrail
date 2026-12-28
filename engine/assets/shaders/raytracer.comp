@@ -37,7 +37,7 @@ layout(rgba32f, binding = 1) uniform image2D img_accum;
 // And there is a size not to pass: over some 4,000 instructions in the builds for a sky
 // with a map, or 3,700 in the others, NVIDIA's compiler gives a thread fewer registers
 // and keeps what doesn't fit in memory, whatever was added, even code that never runs:
-// 1.3 times slower. The largest of each, Noise's, have 3,944 and 3,472.
+// 1.3 times slower. The largest of each, Noise's, have 3,976 and 3,496.
 
 // ============================================================================
 // MEMORY STRUCTURES (must match gpu_types.hpp exactly)
@@ -76,7 +76,8 @@ struct GPUEmitter {
                                    // material index: the surface a shadow ray must reach
     // A plane's own axes, along its longer side, across it and up from it, with half that
     // side's length (0: not a plane), half its width, and how far along its rows shift for
-    // each unit across (0 but for a plane its parent skews).
+    // each unit across (0 but for a plane its parent skews). Any other shape has here how
+    // much of it one sees from each side, for hard shadows (see outline).
     vec3 along;    float half_length;
     vec3 across;   float half_width;
     vec3 up;       float slant;
@@ -1021,6 +1022,27 @@ float plane_pdf(GPUEmitter em, vec3 lvec, vec3 dir) {
 }
 
 // ============================================================================
+// HARD SHADOWS OF WHAT GLOWS
+// ============================================================================
+// With hard shadows one ray, toward its centre, stands for all of an emitter. Its light
+// is then by how big the emitter itself looks: the sphere around it, whose cone soft
+// shadows draw from, looks from one and a half times as big as a cube to thirty times as
+// big as a bar.
+
+// The area of an emitter's outline as seen from afar, over pi and times the distance; its
+// centre is at `lvec`. A box shows three sides, as much of each as faces the eye: along,
+// across and up are their areas, as vectors. An ellipsoid's are those of the cuts through
+// its axes, and it shows the root of the sum of their squares. slant is how much of a box
+// it is, from 0, an ellipsoid, to 1: a model's was measured, with its areas (outline.hpp).
+// And a box is nearer than its centre: that no side counts less than half_width, as if one
+// looked from level with it, makes up for that (to a few hundredths, from its own size on).
+float outline(GPUEmitter em, vec3 lvec) {
+    vec3  sides = max(abs(vec3(dot(lvec, em.along), dot(lvec, em.across), dot(lvec, em.up))), vec3(em.half_width));
+    float sum = sides.x + sides.y + sides.z;
+    return sqrt(mix(dot(sides, sides), sum * sum, em.slant));
+}
+
+// ============================================================================
 // DIRECT LIGHTING (Next Event Estimation with soft shadows; mirrors the CPU pass)
 // ============================================================================
 // The light that an opaque surface reflects toward the viewer straight from the
@@ -1130,19 +1152,23 @@ bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout 
             } else {
                 // The cone its bounding sphere fills, and its solid angle: 1 - cos_max as
                 // sin2 / (1 + cos_max), the same, but a small distant emitter keeps its
-                // solid angle instead of rounding to none.
+                // solid angle instead of rounding to none. With hard shadows it's a ball
+                // that looks as big as the emitter, and what a surface that faces it gets
+                // from it: each direction by its cosine, pi sin2 in all.
                 ok = dist >= 1e-4;
                 cone = ok && cone;
-                float sin2 = min((em.radius * em.radius) / (dist * dist), 0.9999);
-                cos_max = sqrt(1.0 - sin2);
+                float r2 = cone ? em.radius * em.radius : outline(em, lvec) / dist;
+                float sin2 = min(r2 / (dist * dist), 0.9999);
+                if (cone) cos_max = sqrt(1.0 - sin2);
                 scale = 2.0 * PI * sin2 / (1.0 + cos_max);
             }
             p_light = 1.0 / scale;
             light = em.emission;
             // It lies inside its bounding sphere: reached before the sphere's far side,
             // if at all, and hidden for sure by what is nearer than the sphere. A plane is
-            // where it was aimed at, but for the rounding.
-            max_t = dist + slack;
+            // where it was aimed at, but for the rounding. A hard shadow's ray ends at the
+            // centre.
+            max_t = dist + slack * float(soft_shadows);
             stop_t = dist - slack;
             target = int(em.material);
         }
@@ -1361,8 +1387,9 @@ void main() {
             if (!found) {
                 // At the light. An emitter had to be hit, though: the ray, aimed
                 // inside its bounding sphere, which a cube or a model doesn't
-                // fill, passed it by.
-                if (target >= 0) through = vec3(0.0);
+                // fill, passed it by. (With hard shadows it's at the centre, which in
+                // a ring has nothing around, and all of the emitter counts from there.)
+                if (target >= 0 && soft_shadows == 1) through = vec3(0.0);
             } else if (blocks(hit.mat_index, target)) {
                 through = vec3(0.0);
             } else if (hit.mat_index != target) {

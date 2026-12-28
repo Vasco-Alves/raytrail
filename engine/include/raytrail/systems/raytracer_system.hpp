@@ -457,7 +457,8 @@ namespace raytrail::systems {
 		// The same toward emitter `index` (of m_GPUEmitters): the ray must reach
 		// the emitter itself before max_t. An opaque surface in front blocks it,
 		// and a ray that passes it by brings no light: shadow rays aim inside
-		// its bounding sphere, which a cube or a model doesn't fill.
+		// its bounding sphere, which a cube or a model doesn't fill. (A hard
+		// shadow's ray may end at its centre.)
 		// `reached`, when given, receives how far it went to reach it.
 		Vector3 emitter_transmittance(const Vector3& origin, const Vector3& dir, float max_t, int index, float* reached = nullptr,
 			bool bvh = true);
@@ -570,6 +571,7 @@ namespace raytrail::systems {
 		std::vector<raytrail::render::gpu::GPUTriangle>   m_GPUTriangles;
 		std::vector<std::pair<uint32_t, const void*>> m_BlasModels; // (handle, BVH address), sorted
 		std::unordered_map<uint32_t, int>           m_BlasRoots;  // model handle -> root in m_GPUBlasNodes
+		std::unordered_map<uint32_t, Vector4>       m_ModelOutlines; // how big those that glow look (measure_outline)
 		bool m_BlasDirty = true;                                   // the model buffers need an upload
 		std::vector<raytrail::render::gpu::GPUMaterial>   m_GPUMaterials;
 		std::vector<raytrail::render::gpu::GPUPrimitive>  m_GPUPrimitives;

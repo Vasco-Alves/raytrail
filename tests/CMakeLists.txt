@@ -62,6 +62,14 @@ target_link_libraries(ray_starts_test PRIVATE engine raylib Jolt)
 
 add_test(NAME ray_starts COMMAND ray_starts_test)
 
+# Headless tests for the light of what glows with hard shadows: by how big the shape itself
+# looks, near what soft shadows give (CPU tracer, no window or GPU; raster_check asks the
+# GPU's the same, and of models).
+add_executable(hard_shadows_test hard_shadows.cpp)
+target_link_libraries(hard_shadows_test PRIVATE engine raylib Jolt)
+
+add_test(NAME hard_shadows COMMAND hard_shadows_test)
+
 # Headless tests for the debug views: the heat scale, the BVH's counted query
 # and probe_pixel's normals, colours, costs and bounces (CPU tracer, no window).
 add_executable(debug_views_test debug_views.cpp)

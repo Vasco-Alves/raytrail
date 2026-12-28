@@ -31,7 +31,10 @@
 //
 // Then the tracers alone, for where the rays that leave a surface start (ray_starts.cpp,
 // for the GPU's): closed rooms under a bright sky are black inside, and a scene is as
-// bright a thousand times bigger.
+// bright a thousand times bigger. And for how they sample the light of what glows
+// (plane_lights.cpp and hard_shadows.cpp, for the GPU's): they draw the same random
+// numbers, so they make the same picture, noise and all; and it's about as bright with hard
+// shadows as with soft ones.
 //
 // Last, what the view shows of how it draws (render::Shown): a cube's face, from outside
 // and from inside, and a plane's back, in the colours of their two triangles, and as far
@@ -92,6 +95,7 @@ namespace {
 		Environment sky = {};
 		float exposure = 0.6f;
 		float tolerance = 3.0f; // levels of 255, per channel
+		int samples = 128;      // traced per pixel, when it's lit by its sky
 	};
 
 	// A place whose colour is compared.
@@ -348,7 +352,7 @@ namespace {
 		tracer.resize(view.width, view.height);
 		tracer.exposure = scene.exposure;
 		tracer.enable_indirect = tracer.enable_reflections = by_sky;
-		tracer.preview_samples = by_sky ? 128 : 8;
+		tracer.preview_samples = by_sky ? scene.samples : 8;
 		tracer.reset_accumulation(&raytrail::get_registry());
 		while (tracer.get_sample_count() < tracer.preview_samples)
 			tracer.on_update(raytrail::get_registry(), camera, eye);
@@ -410,23 +414,42 @@ namespace {
 		float mean = 0.0f;
 		int most = 0;
 	};
-	Brightness brightness(RaytracerSystem& tracer, const Scene& scene, const View& view) {
+	Image trace(RaytracerSystem& tracer, const Scene& scene, const View& view) {
 		CameraComponent camera;
 		camera.target = view.target;
 		camera.fov = view.fov;
 		TransformComponent eye;
 		eye.position = view.eye;
-		const Image image = trace(tracer, scene, view, camera, eye);
+		return trace(tracer, scene, view, camera, eye);
+	}
+	Brightness brightness(const Image& image) {
 		Brightness b;
-		for (int y = 0; y < view.height; ++y) {
-			for (int x = 0; x < view.width; ++x) {
+		for (int y = 0; y < image.height; ++y) {
+			for (int x = 0; x < image.width; ++x) {
 				const ::Color c = GetImageColor(image, x, y);
-				b.mean += static_cast<float>(c.r + c.g + c.b) / static_cast<float>(3 * view.width * view.height);
+				b.mean += static_cast<float>(c.r + c.g + c.b) / static_cast<float>(3 * image.width * image.height);
 				b.most = std::max({ b.most, static_cast<int>(c.r), static_cast<int>(c.g), static_cast<int>(c.b) });
 			}
 		}
+		return b;
+	}
+	Brightness brightness(RaytracerSystem& tracer, const Scene& scene, const View& view) {
+		const Image image = trace(tracer, scene, view);
+		const Brightness b = brightness(image);
 		UnloadImage(image);
 		return b;
+	}
+
+	// How much of two pictures is over a level apart, from 0 to 1.
+	float apart(const Image& a, const Image& b) {
+		int count = 0;
+		for (int y = 0; y < a.height; ++y) {
+			for (int x = 0; x < a.width; ++x) {
+				const ::Color p = GetImageColor(a, x, y), q = GetImageColor(b, x, y);
+				if (std::max({ std::abs(p.r - q.r), std::abs(p.g - q.g), std::abs(p.b - q.b) }) > 1) ++count;
+			}
+		}
+		return static_cast<float>(count) / static_cast<float>(a.width * a.height);
 	}
 
 	// A shape's square face, 2 units each side, that the eye has in front, along z.
@@ -747,6 +770,57 @@ int main() {
 					tracer->current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU", means[0], means[1]);
 				ok = same && ok;
 			}
+		}
+
+		// What glows, alone in the dark over a floor with a ball and a box on it. The tracers
+		// are compared with few samples, whose noise shows how each ray was drawn; hard
+		// shadows and soft ones, with many: the tone curve darkens what has noise.
+		const Scene few = { .name = "a lamp", .sky = night, .exposure = 2.0f, .samples = 4 }, many = { .name = "a lamp", .sky = night, .samples = 256 };
+		const struct { const char* name; Shape3DComponent::Type type; bool model; Vector3 turn, scale; float glow, hard_by = 0.05f; } lamps[] = {
+			{ "a panel", Shape3DComponent::Plane, false, { 170.0f, 30.0f, 20.0f }, { 0.8f, 1.0f, 0.4f }, 12.0f },
+			// (The bounces find it often. And no point of it lights as all of it does.)
+			{ "a large panel", Shape3DComponent::Plane, false, { 10.0f, 30.0f, -5.0f }, { 1.8f, 1.0f, 2.4f }, 2.0f, 0.15f },
+			{ "a cube", Shape3DComponent::Cube, false, { 25.0f, 40.0f, 10.0f }, { 0.35f, 0.35f, 0.35f }, 12.0f },
+			{ "an egg", Shape3DComponent::Sphere, false, { 25.0f, 40.0f, 10.0f }, { 0.6f, 0.2f, 0.4f }, 16.0f },
+			{ "a bowl", Shape3DComponent::Cube, true, { 150.0f, 40.0f, 0.0f }, { 0.4f, 0.4f, 0.4f }, 14.0f },
+		};
+		for (const auto& lamp : lamps) {
+			build(few, {});
+			add_shape("Floor", Shape3DComponent::Plane, grey, {}, {}, { 10.0f, 1.0f, 10.0f });
+			add_shape("Ball", Shape3DComponent::Sphere, { 200, 80, 60 }, { -0.9f, 0.5f, 0.6f }, {}, { 0.5f, 0.5f, 0.5f });
+			add_shape("Box", Shape3DComponent::Cube, raytrail::Color::white, { 1.0f, 0.5f, 0.4f }, { 0.0f, 25.0f, 0.0f }, { 0.4f, 0.5f, 0.4f });
+			if (lamp.model) {
+				auto e = add("Lamp", { 0.0f, 2.4f, 0.0f }, lamp.turn, lamp.scale);
+				e.add_component(Model3DComponent{ bowl, raytrail::Color::white });
+				MaterialComponent m;
+				m.emission_power = lamp.glow;
+				e.add_component(m);
+			} else {
+				add_shape("Lamp", lamp.type, raytrail::Color::white, { 0.0f, 2.4f, 0.0f }, lamp.turn, lamp.scale, 0.0f, lamp.glow);
+			}
+			raytrail::systems::transform_update(raytrail::get_registry());
+			const View around = { 160, 100, { 2.5f, 2.4f, 6.0f }, { 0.0f, 1.0f, 0.0f }, 40.0f, {} };
+			float means[2] = {};
+			for (const bool soft : { true, false }) {
+				std::vector<Image> pictures;
+				for (RaytracerSystem* tracer : tracers) {
+					tracer->enable_soft_shadows = soft;
+					pictures.push_back(trace(*tracer, few, around));
+					means[soft ? 1 : 0] = brightness(*tracer, many, around).mean;
+					tracer->enable_soft_shadows = true;
+				}
+				if (pictures.size() > 1) {
+					const float part = apart(pictures[0], pictures[1]), by = brightness(pictures[1]).mean - brightness(pictures[0]).mean;
+					const bool same = part < 0.01f && std::abs(by) < 0.05f; // (each graphics card rounds a level its own way)
+					std::printf("%-6s %s that glows, %s shadows: %.2f%% of the tracers' pictures apart, %.4f levels their means\n", same ? "ok" : "FAILED",
+						lamp.name, soft ? "soft" : "hard", 100.0f * part, by);
+					ok = same && ok;
+				}
+				for (const Image& picture : pictures) UnloadImage(picture);
+			}
+			const bool alike = std::abs(means[0] - means[1]) < lamp.hard_by * means[1];
+			std::printf("%-6s %s that glows: a mean level of %.1f with hard shadows, and %.1f with soft ones\n", alike ? "ok" : "FAILED", lamp.name, means[0], means[1]);
+			ok = alike && ok;
 		}
 
 		const Face faces[] = { { "a cube's face", Shape3DComponent::Cube, {}, 1.0f, 5.0f },

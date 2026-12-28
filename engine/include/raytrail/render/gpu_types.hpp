@@ -86,6 +86,10 @@ namespace raytrail::render::gpu {
 		Vector3 up;
 		float   slant;       // how far along its rows, parallel to that side, shift for each
 		                     // unit across (0 but for a plane its parent skews)
+		// Any other shape has here how big it looks from each side, for hard shadows (see
+		// outline, in raytracer.comp): in along, across and up, the areas of its sides as
+		// vectors, over pi; in half_width, the least each counts, times the distance; and
+		// in slant, how much of a box it is.
 	};
 
 } // namespace raytrail::render::gpu
