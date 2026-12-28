@@ -338,30 +338,17 @@ namespace raytrail::raytracing {
 			};
 		}
 
-		// A plane is a square this many units from its centre to each side,
-		// along its own x and z axes: as far as its box in the BVH reaches, so
-		// that the BVH changes what a ray costs, never what it finds (an endless
-		// plane met past its box was found without the BVH and missed with it).
-		// raytracer.comp's intersect_plane bounds it the same.
-		inline constexpr float PLANE_HALF_EXTENT = 1000.0f;
-
-		// Plane: a large finite slab so SAH cost doesn't blow up. The slab is
-		// thin in the normal direction and huge in the tangent directions, which
-		// are the entity's local x and z axes through its WORLD matrix.
+		// Plane: the square from -1 to 1 along the entity's local x and z axes,
+		// through its WORLD matrix, as the real-time views draw it: as big as its
+		// scale. Its box is thickened a little along the normal, since a flat one
+		// has no inside for a ray to cross.
 		inline AABB aabb_from_plane(const Matrix& m) {
-			constexpr float HALF_EXTENT = PLANE_HALF_EXTENT;
 			constexpr float THICKNESS = 0.01f;
 
-			const Vector3 centre = { m.m12, m.m13, m.m14 };
-			const Vector3 ax = Vector3Scale(Vector3Normalize({ m.m0, m.m1, m.m2 }), HALF_EXTENT);
-			const Vector3 az = Vector3Scale(Vector3Normalize({ m.m8, m.m9, m.m10 }), HALF_EXTENT);
 			AABB box;
-			for (float sx : { -1.0f, 1.0f }) {
-				for (float sz : { -1.0f, 1.0f }) {
-					box.grow(Vector3Add(centre, Vector3Add(Vector3Scale(ax, sx), Vector3Scale(az, sz))));
-				}
-			}
-			Vector3 n = Vector3Normalize(Vector3CrossProduct(az, ax));
+			for (float x : { -1.0f, 1.0f })
+				for (float z : { -1.0f, 1.0f }) box.grow(Vector3Transform({ x, 0.0f, z }, m));
+			const Vector3 n = Vector3Normalize(Vector3CrossProduct({ m.m8, m.m9, m.m10 }, { m.m0, m.m1, m.m2 }));
 			box.min.x -= std::abs(n.x) * THICKNESS;  box.max.x += std::abs(n.x) * THICKNESS;
 			box.min.y -= std::abs(n.y) * THICKNESS;  box.max.y += std::abs(n.y) * THICKNESS;
 			box.min.z -= std::abs(n.z) * THICKNESS;  box.max.z += std::abs(n.z) * THICKNESS;
@@ -495,15 +482,23 @@ namespace raytrail::raytracing {
 						prim.radius = std::sqrt(s0);
 						break;
 					}
-					case raytrail::components::Shape3DComponent::Plane:
-						// The world plane through the entity's world origin, spanned by
-						// its local x and z axes (a child plane follows its parent).
+					case raytrail::components::Shape3DComponent::Plane: {
+						// A square of the world plane through the entity's world origin,
+						// spanned by its local x and z axes (a child plane follows its
+						// parent). plane_x and plane_z turn a point of it back into local
+						// coordinates, which go from -1 to 1 on the square: each is
+						// perpendicular to the other axis, so that they tell the two apart
+						// under a parent's shear too, where the axes aren't at right angles.
+						const Vector3 ax = { m.m0, m.m1, m.m2 }, az = { m.m8, m.m9, m.m10 };
 						prim.kind = Prim::Kind::Plane;
 						prim.centre = { m.m12, m.m13, m.m14 };
-						prim.plane_normal = Vector3Normalize(Vector3CrossProduct({ m.m8, m.m9, m.m10 }, { m.m0, m.m1, m.m2 }));
-						prim.plane_x = Vector3Normalize({ m.m0, m.m1, m.m2 });
-						prim.plane_z = Vector3Normalize({ m.m8, m.m9, m.m10 });
+						prim.plane_normal = Vector3Normalize(Vector3CrossProduct(az, ax));
+						const Vector3 across_z = Vector3CrossProduct(az, prim.plane_normal);
+						const Vector3 across_x = Vector3CrossProduct(ax, prim.plane_normal);
+						prim.plane_x = Vector3Scale(across_z, 1.0f / Vector3DotProduct(across_z, ax));
+						prim.plane_z = Vector3Scale(across_x, 1.0f / Vector3DotProduct(across_x, az));
 						break;
+					}
 					case raytrail::components::Shape3DComponent::Cube:
 						prim.kind = Prim::Kind::Cube;
 						break;
@@ -737,7 +732,7 @@ namespace raytrail::raytracing {
 			Vector3               centre{};       // sphere centre / point on the plane
 			float                 radius = 0.0f;  // uniform sphere
 			Vector3               plane_normal{}; // plane
-			Vector3               plane_x{}, plane_z{}; // and its own axes along it, unit (its square's)
+			Vector3               plane_x{}, plane_z{}; // dot a point's offset from the centre: its local x and z
 			const TriangleBVH*    blas = nullptr; // model
 			detail::Surface       surface;        // material, in linear space
 		};
@@ -940,10 +935,9 @@ namespace raytrail::raytracing {
 			case Prim::Kind::Plane: {
 				const Vector3& pn = prim.plane_normal;
 				if (!intersect_plane(origin, dir, prim.centre, pn, t_hit) || t_hit >= max_dist) return false;
-				// Within its square (detail::PLANE_HALF_EXTENT), as its box reaches.
+				// Within its square.
 				const Vector3 d = Vector3Subtract(Vector3Add(origin, Vector3Scale(dir, t_hit)), prim.centre);
-				if (std::abs(Vector3DotProduct(d, prim.plane_x)) > detail::PLANE_HALF_EXTENT ||
-					std::abs(Vector3DotProduct(d, prim.plane_z)) > detail::PLANE_HALF_EXTENT) return false;
+				if (std::abs(Vector3DotProduct(d, prim.plane_x)) > 1.0f || std::abs(Vector3DotProduct(d, prim.plane_z)) > 1.0f) return false;
 				out.normal = Vector3DotProduct(pn, dir) < 0.0f ? pn : Vector3Scale(pn, -1.0f);
 				break;
 			}

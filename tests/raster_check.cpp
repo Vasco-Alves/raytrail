@@ -22,6 +22,9 @@
 // whose inside is seen and which the sun shines into; a mirrored one, its triangles
 // the other way round; and one seen from inside.
 //
+// Then planes, which end where their scale says, to a ray as in a view: small ones on
+// a floor whose edges are in sight, and a floor that runs to the horizon.
+//
 // Last, what the view shows of how it draws (render::Shown): a cube's face in the
 // colours of its two triangles, and as far as it is. And that the GPU's time comes back.
 //
@@ -51,6 +54,7 @@
 #include <fstream>
 #include <random>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -247,6 +251,39 @@ namespace {
 		m.roughness = 1.0f;
 		e.add_component(m);
 		raytrail::systems::transform_update(raytrail::get_registry());
+	}
+
+	// A plane, as far from its middle to each side as its scale says.
+	struct Flat {
+		const char* name;
+		raytrail::Color color;
+		Vector3 at, rotation;
+		float half_x, half_z;
+	};
+
+	// The planes, under the scene's light. The points of `view` are the first one's, given
+	// by hand; by the middle of each side of the others go two more, one a little inside
+	// it and one as far outside.
+	void build(const Scene& scene, const std::vector<Flat>& planes, View& view) {
+		build(scene, {});
+		std::vector<raytrail::Entity> made;
+		for (const Flat& plane : planes) {
+			Shape3DComponent shape;
+			shape.type = Shape3DComponent::Plane;
+			shape.color = plane.color;
+			made.push_back(add(plane.name, plane.at, plane.rotation, { plane.half_x, 1.0f, plane.half_z }));
+			made.back().add_component(shape);
+		}
+		raytrail::systems::transform_update(raytrail::get_registry());
+		for (size_t i = 1; i < planes.size(); ++i) {
+			const Matrix m = made[i].get_component<TransformComponent>().model_matrix;
+			const std::pair<const char*, Vector3> sides[] = { { "left", { -1, 0, 0 } }, { "right", { 1, 0, 0 } }, { "far", { 0, 0, -1 } }, { "near", { 0, 0, 1 } } };
+			for (const auto& [side, middle] : sides) {
+				const std::string which = std::string(planes[i].name) + "'s " + side + " side";
+				view.points.push_back({ "inside " + which, Vector3Transform(Vector3Scale(middle, 0.75f), m) });
+				view.points.push_back({ "outside " + which, Vector3Transform(Vector3Scale(middle, 1.25f), m) });
+			}
+		}
 	}
 
 	// The scene as the Scene View and a game's raster view draw it, the top row first.
@@ -522,6 +559,27 @@ int main() {
 		for (const Stand& stand : stands) {
 			build(stand);
 			ok = agrees(tracers, stand.scene, "model", stand.view) && ok;
+		}
+
+		// Planes. Under the same sun: a table top, turned, and a board that stands facing the
+		// eye, over a floor with three of its sides in sight; and a floor to the horizon.
+		const raytrail::Color grey = { 200, 200, 200 };
+		const std::vector<Flat> on_a_floor = { { "the floor", grey, {}, {}, 8.0f, 12.0f },
+			{ "the table top", { 220, 130, 60 }, { -1.7f, 1.0f, 0.4f }, { 0.0f, 30.0f, 0.0f }, 1.3f, 0.8f },
+			{ "the board", { 90, 140, 220 }, { 2.2f, 1.4f, -1.0f }, { 75.0f, -20.0f, 0.0f }, 1.1f, 0.7f } };
+		View down_at_it = { 480, 360, { 0.0f, 6.0f, 11.0f }, { 0.0f, 0.3f, -2.0f }, 45.0f,
+			{ { "the floor by its far side", { 1.0f, 0.0f, -11.4f } }, { "past its far side", { 1.0f, 0.0f, -13.0f } },
+				{ "the floor by its left side", { -7.6f, 0.0f, -6.0f } }, { "past its left side", { -8.6f, 0.0f, -6.0f } },
+				{ "the floor by its right side", { 7.6f, 0.0f, -6.0f } }, { "past its right side", { 8.6f, 0.0f, -6.0f } } } };
+		const std::vector<Flat> to_the_horizon = { { "the floor", grey, {}, {}, 1000.0f, 1000.0f } };
+		View along_it = { 480, 360, { 0.0f, 2.0f, 0.0f }, { 0.0f, 1.0f, -10.0f }, 45.0f,
+			{ { "the floor close by", { 0.0f, 0.0f, -8.0f } }, { "the floor 100 units away", { 0.0f, 0.0f, -100.0f } },
+				{ "the sky over the horizon", { 0.0f, 4.0f, -100.0f } } } };
+		for (const auto& [name, planes, view] : { std::tuple{ "planes on a floor", &on_a_floor, &down_at_it },
+				std::tuple{ "a floor to the horizon", &to_the_horizon, &along_it } }) {
+			const Scene scene = { .name = name, .light = Scene::Sun, .from = sun, .sky = night };
+			build(scene, *planes, *view);
+			ok = agrees(tracers, scene, "planes", *view) && ok;
 		}
 		ok = shows_how_it_draws() && ok;
 

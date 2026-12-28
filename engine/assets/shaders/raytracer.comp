@@ -398,9 +398,9 @@ float intersect_aabb(vec3 origin, vec3 inv_dir, vec3 bmin, vec3 bmax, float max_
 // PRIMITIVE INTERSECTIONS
 // ============================================================================
 // Each in the shape's own space, where it is always the same one: the sphere of
-// radius 1, the plane y = 0, the cube from -1 to 1. traverse_scene brings the ray
-// there (lo, and ld of length 1) and takes back the distance t and the normal n,
-// which mean something only when the test returns true.
+// radius 1, the square from -1 to 1 lying at y = 0, the cube from -1 to 1.
+// traverse_scene brings the ray there (lo, and ld of length 1) and takes back the
+// distance t and the normal n, which mean something only when the test returns true.
 bool intersect_sphere(vec3 lo, vec3 ld, out float t, out vec3 n) {
     float b = 2.0 * dot(lo, ld), c = dot(lo, lo) - 1.0;
     float disc = b*b - 4.0*c;
@@ -411,17 +411,12 @@ bool intersect_sphere(vec3 lo, vec3 ld, out float t, out vec3 n) {
     return disc >= 0.0 && t >= 0.001;
 }
 
-// A square 1000 units from its centre to each side, as far as its box in the BVH
-// reaches (bvh.hpp's PLANE_HALF_EXTENT): the BVH must change what a ray costs, not
-// what it finds. Row i of the inverse model matrix is one over the scale along
-// axis i long: 1000 world units in local ones.
-// It has no back: its normal faces the ray.
-bool intersect_plane(vec3 lo, vec3 ld, mat4 inv_model, out float t, out vec3 n) {
+// The square has no back: its normal faces the ray.
+bool intersect_plane(vec3 lo, vec3 ld, out float t, out vec3 n) {
     t = -lo.y / ld.y;
     n = vec3(0.0, ld.y < 0.0 ? 1.0 : -1.0, 0.0);
     vec3 lh = lo + ld * t;
-    return abs(ld.y) >= 1e-8 && t >= 0.001
-        && abs(lh.x) <= 1000.0 * length(inv_model[0].xyz) && abs(lh.z) <= 1000.0 * length(inv_model[2].xyz);
+    return abs(ld.y) >= 1e-8 && t >= 0.001 && abs(lh.x) <= 1.0 && abs(lh.z) <= 1.0;
 }
 
 // The cube is what three slabs share, one along each axis: the ray is in it from
@@ -454,12 +449,12 @@ bool intersect_cube(vec3 lo, vec3 ld, out float t, out vec3 n) {
 }
 
 // The test for a shape of this type.
-bool intersect_shape(int type, mat4 inv_model, vec3 lo, vec3 ld, out float t, out vec3 n) {
+bool intersect_shape(int type, vec3 lo, vec3 ld, out float t, out vec3 n) {
     bool hit = false;
     t = 0.0;
     n = vec3(0.0, 1.0, 0.0);
     if (type == 0) hit = intersect_sphere(lo, ld, t, n);
-    else if (type == 1) hit = intersect_plane(lo, ld, inv_model, t, n);
+    else if (type == 1) hit = intersect_plane(lo, ld, t, n);
     else if (type == 2) hit = intersect_cube(lo, ld, t, n);
     return hit;
 }
@@ -661,7 +656,7 @@ bool traverse_scene(Ray ray, float max_t, float stop_t, int target, out HitInfo 
                 } else {
                     vec3 n;
                     COUNT_PRIMITIVE();
-                    prim_hit = intersect_shape(type, primitives[pi].inverse_model, lo, ld, t, n);
+                    prim_hit = intersect_shape(type, lo, ld, t, n);
                 }
                 t /= scale;
 
@@ -689,7 +684,7 @@ bool traverse_scene(Ray ray, float max_t, float stop_t, int target, out HitInfo 
             hit.front_face = triangle_facing(triangles[tri], lo + ld * hit.t, ld, own, mixed, height);
         } else {
             float t;
-            intersect_shape(primitives[s].type, primitives[s].inverse_model, lo, ld / length(ld), t, own);
+            intersect_shape(primitives[s].type, lo, ld / length(ld), t, own);
             hit.front_face = dot(own, ld) < 0.0;
             if (!hit.front_face) own = -own;
         }

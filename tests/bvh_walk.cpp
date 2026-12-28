@@ -181,9 +181,9 @@ namespace {
 int main() {
 	std::printf("[bvh_walk] running...\n");
 
-	// --- The scene: a floor, a glass cube, a grid of balls, and a "model" ---
+	// --- The scene: a floor to the horizon, a glass cube, a grid of balls, and a "model" ---
 	raytrail::Registry reg;
-	const auto floor = add_shape(reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 20.0f, 1.0f, 20.0f }, raytrail::Color{ 200, 60, 40 });
+	const auto floor = add_shape(reg, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 1000.0f, 1.0f, 1000.0f }, raytrail::Color{ 200, 60, 40 });
 	const auto glass = add_shape(reg, Shape3DComponent::Cube, { 0.0f, 1.0f, 3.0f }, { 0.8f, 0.8f, 0.8f }, raytrail::Color{ 230, 230, 230 }, 1.0f);
 	for (int i = 0; i < 6; ++i)
 		for (int j = 0; j < 6; ++j)
@@ -324,8 +324,42 @@ int main() {
 			if ((next.kind == Kind::Enter || next.kind == Kind::Skip) && next.index != nearer) ordered = false;
 		}
 		check(ordered, "of two children crossed, the nearer is visited first");
-		// The scene's finite part leaves the floor's slab out.
-		check(walk.scene_hi.x - walk.scene_lo.x < 20.0f && walk.scene_lo.y > -5.0f, "the scene's finite part leaves the floor's slab out");
+		check(walk.scene_hi.x - walk.scene_lo.x < 20.0f && walk.scene_lo.y > -5.0f, "the scene's box leaves out a floor that runs to the horizon");
+	}
+
+	// --- A plane is part of the scene when it isn't far bigger than the rest: a view
+	// draws a table top whole, and a floor to the horizon only by the scene ---
+	{
+		raytrail::Registry room;
+		const auto ground = add_shape(room, Shape3DComponent::Plane, { 0.0f, 0.0f, 0.0f }, { 1000.0f, 1.0f, 1000.0f }, raytrail::Color{ 200, 200, 200 });
+		const auto top = add_shape(room, Shape3DComponent::Plane, { 3.0f, 1.0f, 0.0f }, { 1.6f, 1.0f, 1.0f }, raytrail::Color{ 200, 120, 60 });
+		add_shape(room, Shape3DComponent::Sphere, { 0.0f, 1.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, raytrail::Color{ 40, 120, 220 });
+		raytrail::systems::transform_update(room);
+		BVH tree;
+		tree.build(room);
+		// Down through the table top's middle, and past its side to the ground.
+		for (const auto& [x, hit] : { std::pair{ 3.0f, top }, std::pair{ 4.7f, ground } }) {
+			const Vector3 from = { x, 4.0f, 0.1f }, down = { 0.0f, -1.0f, 0.0f };
+			const BvhWalk walk = raytrail::raytracing::record_bvh_walk(tree, from, down, FLT_MAX, BvhWalk::Query::Nearest);
+			check(walk.hit && walk.entity == hit, hit == top ? "a ray down onto the table top ends there" : "one past its side goes on to the ground");
+			check(std::abs(walk.scene_lo.x + 1.0f) < 1e-3f && std::abs(walk.scene_hi.x - 4.6f) < 1e-3f, "the scene's box holds the table top, and not the ground");
+			editor::PathPlayback playback;
+			const std::vector<editor::WalkStep> steps = editor::walk_steps(walk);
+			const int n = static_cast<int>(steps.size());
+			playback.seek(static_cast<float>(n), n);
+			editor::WalkOverlayInput in;
+			in.walk = &walk;
+			in.steps = &steps;
+			in.playback = &playback;
+			// What it found, drawn: the table top by its own four corners, the ground by the scene's.
+			float widest = 0.0f, corners = 0.0f;
+			for (const auto& l : editor::build_walk_overlay(in).lines) {
+				widest = std::max(widest, std::abs(l.a.x - l.b.x));
+				for (const float z : { -1.0f, 1.0f })
+					if (Vector3Distance(l.a, { 4.6f, 1.0f, z }) < 1e-3f) corners += 1.0f;
+			}
+			check(widest < 20.0f && (hit != top || corners == 2.0f), hit == top ? "a table top's outline is its own" : "a floor's outline is cut down to the scene");
+		}
 	}
 
 	// --- Trees only as deep as the GPU's stack allows, whatever they hold ---
@@ -466,7 +500,7 @@ int main() {
 				++steps_seen;
 				if (o.lines.size() < 2) drawn = false;
 				if (!o.boxed || !(o.box_radius > 0.0f) || !std::isfinite(o.box_centre.x)) framed = false;
-				// The scene's boxes are drawn inside the region around the scene: no slab 2000 units wide.
+				// The scene's boxes are drawn inside the region around the scene, and so is its floor's outline.
 				// (The ray runs on 200 units at most, past its last box.)
 				for (const auto& l : o.lines)
 					for (const Vector3& q : { l.a, l.b })
@@ -483,7 +517,7 @@ int main() {
 		check(children, "an inner node's step shows its two children; no other step brings events along, but a model's leaf");
 		check(tallied, "a walk's tally ends on its count, its stack empty");
 		check(drawn && framed, "every step draws the ray and more, and says where to look");
-		check(inside, "the boxes that hold the floor are cut down to the scene");
+		check(inside, "a floor to the horizon, and the boxes that hold it, are cut down to the scene");
 		check(ended, "the end of a walk that hits marks the hit");
 	}
 

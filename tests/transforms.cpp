@@ -4,7 +4,8 @@
 // - the way an entity faces takes all three of its angles: a directional light
 //   turned to (180, 44.2, 180) shines as one turned to (0, 135.8, 0);
 // - a click in the Scene View lands on what it should (editor/core/picking.hpp):
-//   a cube standing on a floor, not the floor under it.
+//   a cube standing on a floor, not the floor under it;
+// - a plane ends where its scale says, to a click and to the path tracer's rays alike.
 
 #include "editor/core/picking.hpp"
 
@@ -191,6 +192,61 @@ int main() {
 		check(editor::pick_entity(reg, ray_to(eye, { 0.0f, 9.0f, -30.0f })) == raytrail::entity::null, "a click on the sky picks nothing");
 		check(editor::pick_entity(reg, ray_to(eye, { 0.0f, -1.0f, -50.0f })) == raytrail::entity::null,
 			"nor one on the ground past the floor's edge (the floor ends at 12)");
+	}
+
+	// --- A plane's sides: where the click's unit square ends, and the views' mesh,
+	// the path tracer's rays go past too, with the BVH and without ---
+	{
+		const auto ends_there = [](raytrail::Registry& reg, raytrail::entity::entity_id plane) {
+			raytrail::systems::transform_update(reg);
+			raytrail::raytracing::BVH bvh;
+			bvh.build(reg);
+			const Matrix m = reg.try_get_component<TransformComponent>(plane)->model_matrix;
+			bool all = true;
+			for (const float height : { 4.0f, -4.0f }) { // from over it and from under it
+				const Vector3 eye = Vector3Transform({ 0.3f, height, -0.2f }, m);
+				for (const float across : { -1.01f, -0.99f, 0.99f, 1.01f }) {
+					for (const float along : { -0.9f, 0.0f, 0.6f }) {
+						for (const Vector3 local : { Vector3{ across, 0.0f, along }, Vector3{ along, 0.0f, across } }) {
+							const Vector3 at = Vector3Transform(local, m);
+							const Ray ray = ray_to(eye, at);
+							const Vector3 d = ray.direction;
+							const Vector3 inv = { 1.0f / d.x, 1.0f / d.y, 1.0f / d.z };
+							const float away = Vector3Distance(eye, at);
+							const bool inside = std::abs(across) < 1.0f;
+							bool glass = false;
+							const auto nearest = bvh.traverse(eye, d, inv, FLT_MAX), plain = bvh.traverse_all(eye, d, FLT_MAX);
+							all = all && (editor::pick_entity(reg, ray) == plane) == inside && nearest.has_value() == inside && plain.has_value() == inside
+								&& bvh.occluded(eye, d, inv, 2.0f * away, glass) == inside
+								&& (!inside || std::abs(nearest->hit_distance - away) < 1e-3f * away);
+						}
+					}
+				}
+			}
+			return all;
+		};
+		const auto alone = [&](Vector3 position, Vector3 rotation, Vector3 scale) {
+			raytrail::Registry reg;
+			return ends_there(reg, add_shape(reg, Shape3DComponent::Plane, position, rotation, scale));
+		};
+		check(alone({ 1.0f, 0.8f, -2.0f }, { 0.0f, 30.0f, 0.0f }, { 1.6f, 1.0f, 0.9f }), "a table top ends at its scale, to a click and to a ray");
+		check(alone({ -3.0f, 1.5f, 2.0f }, { 90.0f, 25.0f, 10.0f }, { 2.0f, 1.0f, 1.5f }), "a wall, a plane that stands");
+		check(alone({ 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 1000.0f, 1.0f, 1000.0f }), "a floor to the horizon");
+		check(alone({ 0.0f, 1.0f, 0.0f }, { 20.0f, 0.0f, 0.0f }, { -1.5f, 1.0f, 0.7f }), "a mirrored one");
+
+		// A stretched parent leaves a turned child's axes at other than right angles.
+		raytrail::Registry reg;
+		auto parent = reg.create_entity();
+		TransformComponent stretched;
+		stretched.scale = { 3.0f, 1.0f, 0.5f };
+		parent.add_component(stretched);
+		const auto child = add_shape(reg, Shape3DComponent::Plane, { 0.5f, 1.0f, 0.0f }, { 10.0f, 40.0f, 0.0f }, { 1.0f, 1.0f, 1.0f });
+		reg.try_get_component<TransformComponent>(child)->parent = parent.get_id();
+		parent.get_component<TransformComponent>().add_child(child);
+		const bool ends = ends_there(reg, child);
+		const Matrix m = reg.try_get_component<TransformComponent>(child)->model_matrix;
+		const float lean = Vector3DotProduct(Vector3Normalize({ m.m0, m.m1, m.m2 }), Vector3Normalize({ m.m8, m.m9, m.m10 }));
+		check(ends && std::abs(lean) > 0.5f, "one that its parent's scale shears, its corners no longer square");
 	}
 
 	std::printf("\n%s (%d failed)\n", s_failures == 0 ? "transforms: all passed" : "transforms: FAILED", s_failures);

@@ -731,11 +731,11 @@ namespace editor {
 	// first vertex (the surface of the picked pixel, or the picked point) with
 	// some of the scene around it; then the rest of the path and the lights that
 	// vertex looks for, where they stay within twice the eye's distance of it.
-	// A bounce that lands far away (a grazing ray across a floor, an infinite
-	// plane to the tracer) would otherwise push the camera back until the scene
-	// is a dot; it is still drawn, past the edge of the frame. `vertices` and
-	// `lights` as PathOverlay's; with no vertices (a pixel of sky), a point a few
-	// units along `forward` stands for them.
+	// A bounce that lands far away (a grazing ray across a floor that runs to the
+	// horizon) would otherwise push the camera back until the scene is a dot; it
+	// is still drawn, past the edge of the frame. `vertices` and `lights` as
+	// PathOverlay's; with no vertices (a pixel of sky), a point a few units along
+	// `forward` stands for them.
 	inline std::vector<FramedPoint> framed_points(const Vector3& eye, const Vector3& forward, const std::vector<Vector3>& vertices,
 		const std::vector<Vector3>& lights) {
 		if (vertices.empty()) return { { eye }, { Vector3Add(eye, Vector3Scale(forward, 5.0f)) } };

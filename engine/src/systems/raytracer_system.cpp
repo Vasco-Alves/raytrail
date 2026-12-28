@@ -1593,7 +1593,7 @@ namespace raytrail::systems {
 
 			// --- Collect emissive area lights (for Next Event Estimation) ---
 			// Any object with a non-zero emission becomes a sphere light so it can
-			// illuminate the rest of the scene. Infinite planes are skipped: their
+			// illuminate the rest of the scene. Planes are skipped: a floor's
 			// bounding sphere would be enormous and behave like a sky-sized light.
 			if (gpu_mat.emission > 0.0f && t) {
 				bool is_plane = shape && shape->type == raytrail::components::Shape3DComponent::Plane;
