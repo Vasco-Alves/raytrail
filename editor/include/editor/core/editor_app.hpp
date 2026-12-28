@@ -9,6 +9,7 @@
 
 #include <raytrail/core/application.hpp>
 #include <raytrail/ecs/components.hpp>
+#include <raytrail/render/gpu_timer.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
 
 // --- Panels ---
@@ -69,6 +70,7 @@ namespace editor {
 		void poll_shortcuts();
 		void draw_raster_view(const raytrail::components::TransformComponent* view_t,
 			const raytrail::components::CameraComponent* view_c);
+		void draw_triangles_side();
 		void draw_menu_bar();
 		void draw_toolbar();
 		void draw_status_bar();
@@ -152,6 +154,10 @@ namespace editor {
 		// Learn's layout when none was saved: its page on the left, the Scene View
 		// beside it, the Path Inspector under that.
 		void build_learn_layout(ImGuiID dockspace);
+		// Puts a layout on screen. One saved before a panel existed doesn't say where it
+		// goes: the panel then finds a place of its own, as the first time it opened, and
+		// doesn't float where the layout before had it.
+		void load_layout(const std::string& ini);
 
 		// --- Layout persistence (explicit-save model) ---
 		// ImGui's continuous imgui.ini autosave is disabled. Within a session,
@@ -414,6 +420,7 @@ namespace editor {
 			raytrail::systems::RaytracerSystem::Techniques techniques{};
 			raytrail::systems::RaytracerSystem::Compare compare = raytrail::systems::RaytracerSystem::Compare::None;
 			float compare_split = 0.5f;
+			raytrail::render::Shown triangles_shown = raytrail::render::Shown::Lit;
 			float aperture = 0.0f, focus_distance = 10.0f;
 			int cost_scale = 50;
 			float noise_scale = 0.1f;
@@ -441,6 +448,7 @@ namespace editor {
 		// Learn's dock layout is still to be made (see build_learn_layout), once the
 		// dockspace is known: the id of the editor's dockspace, from the last frame.
 		bool m_BuildLearnLayout = false;
+		bool m_PlaceTrailView = true; // the layout on screen doesn't say where it goes: it waits for a place
 		ImGuiID m_DockspaceId = 0;
 
 		// Play mode renders through the path tracer (the Play button's menu, set in
@@ -455,6 +463,7 @@ namespace editor {
 		ContentBrowserPanel m_BrowserPanel;
 		ConsolePanel m_ConsolePanel;
 		ViewportPanel m_ViewportPanel;
+		raytrail::render::GpuTimer m_TrianglesTimer; // of draw_triangles_side
 		PathInspectorPanel m_PathInspectorPanel; // Render mode: a pixel's path, ray by ray
 		TrailViewPanel m_TrailViewPanel;             // its paths in 3D, from a camera of their own
 		CameraPreviewPanel m_CameraPreviewPanel;     // what the selected camera sees

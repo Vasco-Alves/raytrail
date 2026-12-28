@@ -7,6 +7,7 @@
 #include <raytrail/render/bvh_walk.hpp>
 #include <raytrail/render/compute_program.hpp>
 #include <raytrail/render/environment_map.hpp>
+#include <raytrail/render/gpu_timer.hpp>
 #include <raytrail/render/gpu_types.hpp>
 #include <raytrail/render/path_record.hpp>
 #include <raytrail/scene/environment.hpp>
@@ -352,8 +353,10 @@ namespace raytrail::systems {
 		};
 		Techniques techniques;
 		// Split screen: from `compare_split` of the width (0..1) on, the image
-		// renders with one technique the other way, to compare the two.
-		enum class Compare { None, Nee, Cosine, Roulette, Mis, Bvh };
+		// renders with one technique the other way, to compare the two. Triangles is
+		// for a host that shows its rasterized view there (render::render_world): the
+		// tracer's own image is whole, the same as without a comparison.
+		enum class Compare { None, Nee, Cosine, Roulette, Mis, Bvh, Triangles };
 		Compare compare = Compare::None;
 		float compare_split = 0.5f;
 		// The techniques of that side: the others', with the compared one the other way.
@@ -366,11 +369,13 @@ namespace raytrail::systems {
 			else if (c == Compare::Bvh) t.bvh = !t.bvh;
 			return t;
 		}
-		// Its first column in a width-wide image (none: the width).
-		int compare_column(int width) const {
+		// The first column past the split in a width-wide image (without one, the width).
+		int split_column(int width) const {
 			if (compare == Compare::None) return width;
 			return std::clamp(static_cast<int>(std::lround(compare_split * static_cast<float>(width))), 0, width);
 		}
+		// The first one that renders with the compared techniques (none: the width).
+		int compare_column(int width) const { return compare == Compare::Triangles ? width : split_column(width); }
 		// The techniques column x of a width-wide image renders with.
 		Techniques techniques_at(int x, int width) const { return x < compare_column(width) ? techniques : compared_techniques(); }
 		// The GPU has every build `view` needs with these techniques and this
@@ -380,6 +385,11 @@ namespace raytrail::systems {
 			const auto ready = [&](bool bvh) { return gpu_build_ready(view, bvh, m_EnvMap != nullptr); };
 			return ready(tech.bvh) && (cmp == Compare::None || ready(flipped(tech, cmp).bvh));
 		}
+
+		// What one sample of the whole image takes, in milliseconds: the GPU's time, or
+		// the CPU's when it traces there. It's measured only while Compare is Triangles.
+		// Below 0, it hasn't been yet.
+		float sample_ms() { return m_SampledOnGpu ? m_SampleTimer.ms() : m_CpuSampleMs; }
 
 		// --- Environment: the scene's sky (scene/environment.hpp) ---
 		// Part of the scene, not a setting of the tracer: it renders the one it
@@ -593,6 +603,10 @@ namespace raytrail::systems {
 		std::string m_KernelSource; // raytracer.comp's, as on_start read it
 		bool m_Compiling = false;   // the last on_update waited for a build
 		bool m_HasImage = false;
+		// What sample_ms tells.
+		raytrail::render::GpuTimer m_SampleTimer;
+		float m_CpuSampleMs = -1.0f;
+		bool m_SampledOnGpu = true;
 		void render_gpu_path(raytrail::Registry& registry, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform);
 
 		// Compute-shader uniform locations, queried once when a build is ready

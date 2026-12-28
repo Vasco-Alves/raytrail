@@ -554,7 +554,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			}
 			const bool nil = raw.find("a nil value") != std::string::npos;
 			const bool call = raw.starts_with("attempt to call");
-			if (raw == "@endless") return tr("This never ends: it was stopped as it went round and round here.");
+			if (raw == "@endless") return tr("This never ends, or takes too long: it was stopped as it went round and round here.");
 			if (raw == "@deep") return tr("This function calls itself over and over, with no end.");
 			if (raw == "@memory") return tr("This asks for more and more memory: it was stopped at 32 MB.");
 			if (!place.mine) {
@@ -738,7 +738,8 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 
 		const std::atomic<bool>* told_to_stop = nullptr; // from another thread
 
-		long steps = 0; // left to the call being made
+		long most = kSteps; // the steps a call may take
+		long steps = 0;     // left to the one being made
 		std::chrono::steady_clock::time_point first; // when its first ones were counted
 		int seen = 0;          // the reader's line it was in at the last count
 		bool runaway = false;  // a call had to be stopped: nothing more is run
@@ -821,7 +822,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			}
 			if (s.told_to_stop && s.told_to_stop->load(std::memory_order_relaxed)) stop(L, "@endless");
 			const auto now = std::chrono::steady_clock::now();
-			if (s.steps == kSteps) s.first = now;
+			if (s.steps == s.most) s.first = now;
 			s.steps -= kCount;
 			if (s.steps <= 0 || now - s.first > std::chrono::milliseconds(kMilliseconds)) stop(L, "@endless");
 			lua_Debug at;
@@ -866,7 +867,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 			return status == LUA_OK;
 		}
 		void begin() {
-			steps = kSteps;
+			steps = most;
 			seen = 0;
 			line = 0;
 			message[0] = '\0';
@@ -1039,6 +1040,7 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 	CodeRun::CodeRun(const CodeExercise& exercise, const std::string& code, const std::atomic<bool>* told_to_stop) : m_State(std::make_unique<State>()) {
 		State& s = *m_State;
 		s.told_to_stop = told_to_stop;
+		if (!exercise.has_goal()) s.most = kPlaySteps;
 		if (!told_to_stop) m_Results.resize(exercise.checks.size());
 		s.L = lua_newstate(State::allocate, &s);
 		if (!s.L) {

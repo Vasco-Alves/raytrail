@@ -105,6 +105,10 @@ namespace editor {
 		void draw_clip(FigureCanvas& c, const lessons::Figure& f);
 		void draw_view_boxes(FigureCanvas& c);
 		void draw_faces(FigureCanvas& c, const lessons::Figure& f);
+		// Graphics programming: light on triangles (learn/figures_shading.cpp).
+		void draw_facets(FigureCanvas& c, const lessons::Figure& f);
+		void draw_highlight(FigureCanvas& c, const lessons::Figure& f);
+		void draw_shadow_map(FigureCanvas& c, const lessons::Figure& f);
 		// A 3D figure's view turned by dragging the figure where nothing else is.
 		void orbit(FigureCanvas& c);
 		// The ray of the ray tracing figures, as m_Origin and m_Angle: dragged by its
@@ -125,6 +129,8 @@ namespace editor {
 		bool pick_speed_target();
 		// And for one of drawing with triangles.
 		bool pick_raster_target();
+		// And for one of light on them.
+		bool pick_shading_target();
 		// What the reader did to the figure since its exercise began, or since Another one.
 		void touched() { m_Touched = true; }
 
@@ -203,7 +209,7 @@ namespace editor {
 		float m_BounceWait = 0.0f;
 
 		// Light's figures.
-		float m_SunTilt = 0.6f;                 // lambert: the sun's angle from the normal, in radians
+		float m_SunTilt = 0.6f;                 // lambert, shadow_map: the sun's angle from straight up, in radians
 		float m_Distance = 2.0f;                // falloff: the screen's distance from the bulb
 		float m_SkyU = 0.62f, m_SkyV = 0.36f;   // sky_map: the direction, as its place on the map
 		float m_SkyTurn = 0.0f;                 // sky_map: the sky's turn, in degrees
@@ -245,6 +251,12 @@ namespace editor {
 		float m_Along = 0.5f;      // perspective_mix: how far across the wall's image, from A to B
 		int m_Order[3] = { 0, 1, 2 }; // depth_buffer: the triangles, as they are painted
 		float m_Near = 0.5f;       // depth_steps: the near plane's distance
+
+		// The figures of light on them.
+		float m_Slices = 12.0f;    // facets: the balls' slices, from end to end
+		float m_Shininess = 40.0f; // highlight: how narrow the shine is
+		float m_Margin = 0.0f;     // shadow_map: how much farther than what the map keeps is still lit
+		float m_Readings = 3.0f;   // shadow_map: how many texels are read for a point
 
 		// The exercise.
 		std::string m_Goal;

@@ -16,6 +16,7 @@ namespace editor::lessons {
 		using nlohmann::json;
 		using raytrail::systems::DebugView;
 		using Compare = Setup::Compare;
+		using raytrail::render::Shown;
 
 		// What is wrong, and where: each level the parse climbs out of puts its
 		// place in front ("step 2, setup: ...").
@@ -119,6 +120,11 @@ namespace editor::lessons {
 		const std::pair<const char*, Compare> kCompares[] = {
 			{ "off", Compare::None }, { "nee", Compare::Nee }, { "cosine", Compare::Cosine },
 			{ "roulette", Compare::Roulette }, { "mis", Compare::Mis }, { "bvh", Compare::Bvh },
+			{ "triangles", Compare::Triangles },
+		};
+
+		const std::pair<const char*, Shown> kShown[] = {
+			{ "image", Shown::Lit }, { "each", Shown::Triangles }, { "distances", Shown::Distances },
 		};
 
 		const std::pair<const char*, bool> kModes[] = { { "render", true }, { "edit", false } };
@@ -242,6 +248,9 @@ namespace editor::lessons {
 			{ "journey", Figure::Kind::Journey, { "programs" }, {} },
 			{ "clip", Figure::Kind::Clip, { "boxes" }, {} },
 			{ "faces", Figure::Kind::Faces, {}, { { "front", 1, "a number" } } },
+			{ "facets", Figure::Kind::Facets, {}, {} },
+			{ "highlight", Figure::Kind::Highlight, { "curve", "halfway", "shininess" }, { { "shine", 2, "[surface, light]" } } },
+			{ "shadow_map", Figure::Kind::ShadowMap, { "point", "margin", "soft" }, { { "margin", 1, "a number" } } },
 		};
 
 		// "a", "a or b", "a, b or c".
@@ -395,6 +404,7 @@ namespace editor::lessons {
 						{ "mis", &s.mis }, { "bvh", &s.bvh } });
 				else if (key == "compare") s.compare = get_name(value, key, kCompares);
 				else if (key == "compare_split") s.compare_split = get_number(value, key, 0.0f, 1.0f);
+				else if (key == "triangles") s.triangles = get_name(value, key, kShown);
 				else if (key == "aperture") s.aperture = get_number(value, key, 0.0f, 0.5f);
 				else if (key == "focus_distance") s.focus_distance = get_number(value, key, 0.1f, 100.0f);
 				else if (key == "sky") s.sky = get_number(value, key, 0.0f, 2.0f);
@@ -425,6 +435,7 @@ namespace editor::lessons {
 				else if (key == "figure") step.figure = get_figure(value);
 				else if (key == "code") step.code.emplace().file = get_string(value, key);
 				else if (key == "image") step.image = get_image(value);
+				else if (key == "page") step.page = get_bool(value, key);
 				else if (key == "setup") {
 					try {
 						step.setup = get_setup(value);
@@ -447,6 +458,7 @@ namespace editor::lessons {
 			} else if (!goal && !step.task.empty()) {
 				fail("it has a \"task\" but no figure with a \"goal\", nor \"code\", to check it");
 			}
+			if (step.page && step.has_setup) fail("it's a \"page\", and has a \"setup\" for a lab that isn't there");
 			check_links(step);
 			return step;
 		}
@@ -533,11 +545,15 @@ namespace editor::lessons {
 			}
 			if (lesson.title.empty()) fail("it has no \"title\"");
 			if (!has_steps || lesson.steps.empty()) fail("it has no \"steps\"");
-			// A page lesson has no scene to set up.
+			// A page lesson has no scene to set up, and all its steps are pages.
 			if (!lesson.has_scene()) {
-				for (size_t i = 0; i < lesson.steps.size(); ++i)
-					if (lesson.steps[i].has_setup)
-						fail("step " + std::to_string(i + 1) + " has a \"setup\", but the lesson has no \"scene\" to set up");
+				for (size_t i = 0; i < lesson.steps.size(); ++i) {
+					const std::string step = "step " + std::to_string(i + 1);
+					if (lesson.steps[i].has_setup) fail(step + " has a \"setup\", but the lesson has no \"scene\" to set up");
+					if (lesson.steps[i].page) fail(step + " is a \"page\", as every step is in a lesson without a \"scene\"");
+				}
+			} else if (std::all_of(lesson.steps.begin(), lesson.steps.end(), [](const Step& s) { return s.page; })) {
+				fail("every step is a \"page\", so its \"scene\" is never seen");
 			}
 			return lesson;
 		} catch (const ParseError& e) {
@@ -860,6 +876,7 @@ namespace editor::lessons {
 		s.nee = s.cosine = s.roulette = s.mis = s.bvh = true;
 		s.compare = Compare::None;
 		s.compare_split = 0.5f;
+		s.triangles = Shown::Lit;
 		s.aperture = 0.0f;
 		s.focus_distance = 10.0f;
 		// (Not the sky nor the ambient fill: the lesson's scene has them, and
@@ -896,6 +913,7 @@ namespace editor::lessons {
 		take(base.bvh, over.bvh);
 		take(base.compare, over.compare);
 		take(base.compare_split, over.compare_split);
+		take(base.triangles, over.triangles);
 		take(base.aperture, over.aperture);
 		take(base.focus_distance, over.focus_distance);
 		take(base.sky, over.sky);

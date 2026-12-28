@@ -132,6 +132,7 @@ namespace {
 			{ R"({ "features": { "glossy": true } })", { "\"features\"", "\"glossy\"", "\"gi\"" } },
 			{ R"({ "compare": "nees" })", { "\"compare\"", "\"nees\"" } },
 			{ R"({ "compare_split": 1.5 })", { "\"compare_split\"", "from 0 to 1" } },
+			{ R"({ "triangles": "wire" })", { "\"triangles\"", "\"wire\"", "\"each\"" } },
 		};
 		for (const auto& m : mistakes) {
 			const std::string e = setup_error(m.setup);
@@ -146,6 +147,12 @@ namespace {
 		check(contains(textless, "\"text\""), "a step needs its text: " + textless);
 		check(contains(error_of(R"({ "title": "T", "scene": "s.json", "steps": [] })"), "\"steps\""), "a lesson needs steps");
 		check(error_of(R"({ "title": "T", "steps": [ { "title": "A", "text": "x" } ] })").empty(), "a lesson without a scene parses: a page lesson");
+		const std::string no_lab = error_of(R"({ "title": "T", "scene": "s.json", "steps": [ { "title": "A", "text": "x", "page": true, "setup": { "sky": 0 } } ] })");
+		check(contains(no_lab, "step 1") && contains(no_lab, "\"page\"") && contains(no_lab, "\"setup\""), "a step that's a page has no lab to set up: " + no_lab);
+		const std::string all_page = error_of(R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "page": true } ] })");
+		check(contains(all_page, "\"page\"") && contains(all_page, "\"scene\""), "nor is there a page to tell apart in a lesson without a scene: " + all_page);
+		const std::string unseen = error_of(R"({ "title": "T", "scene": "s.json", "steps": [ { "title": "A", "text": "x", "page": true } ] })");
+		check(contains(unseen, "\"scene\"") && contains(unseen, "never seen"), "a scene that no step shows is a mistake: " + unseen);
 		check(contains(error_of(R"({ "titel": "T", "scene": "s.json", "steps": [ { "title": "A", "text": "x" } ] })"), "\"titel\""),
 			"an unknown key of the lesson is named");
 	}
@@ -942,6 +949,18 @@ namespace {
 			"what no step sets comes from the lesson's defaults (the sky from the lesson's scene)");
 		check(setup_at(*lesson, 0).view == DebugView::Normals && setup_at(*lesson, 0).nee == true,
 			"a step is the same however it is reached: back to the first, nothing of the later ones");
+
+		// A page between two steps in the lab.
+		const auto mixed = parse(nlohmann::json::parse(R"({ "title": "T", "scene": "s.json", "steps": [
+			{ "title": "A", "text": "x", "setup": { "compare": "triangles", "triangles": "each" } },
+			{ "title": "B", "text": "y", "page": true },
+			{ "title": "C", "text": "z", "setup": { "compare_split": 0.25 } }
+		] })"), error);
+		check(mixed && mixed->in_lab(0) && !mixed->in_lab(1) && mixed->in_lab(2) && !mixed->in_lab(3), "a step that's a page isn't in the lab, the others are");
+		if (!mixed) return;
+		const Setup last = setup_at(*mixed, 2);
+		check(last.compare == Compare::Triangles && last.triangles == raytrail::render::Shown::Triangles && last.compare_split == 0.25f
+			&& lesson_defaults().triangles == raytrail::render::Shown::Lit, "and what was set up before the page goes on after it");
 	}
 
 	void test_shipped_lessons() {
@@ -966,14 +985,15 @@ namespace {
 		const Size sizes[] = { { 160, 90 }, { 120, 90 }, { 240, 100 } }; // 16:9, 4:3, 2.4:1
 		int pages = 0;
 		for (const Lesson& lesson : lessons) {
-			// A page lesson: no scene to check. Its exercises must be ones a reader can
-			// do: every step with a goal says it in its task.
+			// Its exercises must be ones a reader can do: every step with a goal says it
+			// in its task.
+			bool tasks = true;
+			for (const Step& step : lesson.steps)
+				tasks = tasks && ((step.figure && !step.figure->goal.empty()) || (step.code && step.code->has_goal())) == !step.task.empty();
+			check(tasks, lesson.file + ": every exercise with its task");
+			// A page lesson: no scene to check.
 			if (!lesson.has_scene()) {
 				++pages;
-				bool tasks = true;
-				for (const Step& step : lesson.steps)
-					tasks = tasks && ((step.figure && !step.figure->goal.empty()) || (step.code && step.code->has_goal())) == !step.task.empty();
-				check(tasks, lesson.file + ": a page lesson, every exercise with its task");
 				continue;
 			}
 			raytrail::Registry reg;
@@ -983,13 +1003,15 @@ namespace {
 			raytrail::systems::transform_update(reg);
 			raytrail::systems::RaytracerSystem rt;
 			rt.prepare_cpu_scene(reg);
-			check(lesson.steps.front().setup.camera.has_value(), lesson.file + ": the first step sets the camera");
+			int first = 0;
+			while (!lesson.in_lab(first)) ++first; // (there is one: see parse)
+			check(lesson.steps[first].setup.camera.has_value(), lesson.file + ": the first step in the lab sets the camera");
 
 			int inspected = 0;
 			bool on_image = true, lands = true, reaches = true;
 			for (int i = 0; i < static_cast<int>(lesson.steps.size()); ++i) {
 				const Setup s = setup_at(lesson, i);
-				if (!s.inspect || s.inspect->kind == Inspect::Kind::None || !s.camera) continue;
+				if (!lesson.in_lab(i) || !s.inspect || s.inspect->kind == Inspect::Kind::None || !s.camera) continue;
 				++inspected;
 				CameraComponent camera;
 				camera.target = s.camera->target;

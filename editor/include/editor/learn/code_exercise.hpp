@@ -183,7 +183,8 @@ namespace editor::lessons {
 		Probe probe(double u, double v);
 
 		// The most a call may do: past any of these it's stopped.
-		static constexpr long kSteps = 5'000'000; // of Lua's machine: about 20 ms
+		static constexpr long kSteps = 5'000'000;      // of Lua's machine: about 20 ms
+		static constexpr long kPlaySteps = 30'000'000; // of code to play with: its first pixel can draw a whole image for the rest
 		static constexpr int kMilliseconds = 500; // when its steps are slow ones
 		static constexpr int kDepth = 10'000;     // calls in calls
 		static constexpr size_t kMemory = 32u << 20;

@@ -40,6 +40,7 @@ namespace editor {
 		constexpr int kCutStart = 5;
 		// Where the figures of drawing with triangles have their sliders.
 		constexpr float kAlongStart = 0.5f, kNearStart = 0.5f;
+		constexpr float kSlicesStart = 12.0f, kShininessStart = 40.0f, kReadingsStart = 3.0f;
 
 	} // namespace
 
@@ -186,6 +187,14 @@ namespace editor {
 			m_Aimed = false;
 			break;
 		case Kind::Faces: m_Handles.clear(); m_Aimed = false; m_Yaw = 0.62f; m_Pitch = 0.3f; break;
+		case Kind::Facets: m_Handles = { { -2.35f, 2.6f } }; m_Slices = kSlicesStart; break; // the light, in front of the balls
+		case Kind::Highlight: m_Handles = { { -2.9f, 1.2f }, { 1.35f, 2.05f } }; m_Shininess = kShininessStart; break; // the light, and the eye
+		case Kind::ShadowMap: // P in the wall's shadow
+			m_Handles = { { -0.6f, -2.75f } };
+			m_SunTilt = -0.72f;
+			m_Margin = 0.0f;
+			m_Readings = kReadingsStart;
+			break;
 		}
 		m_Play = 0.0f;
 		m_Marked = 0u;
@@ -223,6 +232,7 @@ namespace editor {
 		case Kind::Estimator: if (!f.shows("shape")) m_Shape = kShapeStart; break;
 		case Kind::MisWeights: if (!f.shows("roughness")) m_Lobe = kLobeStart; break;
 		case Kind::Roulette: if (!f.shows("weight") && f.goal != "fair") m_Weight = kWeightStart; break;
+		case Kind::Highlight: if (!f.shows("shininess")) m_Shininess = kShininessStart; break;
 		default: break;
 		}
 	}
@@ -243,11 +253,13 @@ namespace editor {
 		m_Marked = 0u;
 		if (m_Goal == "cheapest") m_Mark = kCutStart;
 		if (m_Goal == "apart") m_Near = kNearStart; // where it's never apart
+		if (m_Goal == "margin") m_Margin = 0.0f;    // all stripes
 		if (m_Random) pick_target();
 	}
 
 	void FigureView::pick_target() {
 		if (pick_raster_target()) return; // first: its "cover" is another figure's too
+		if (pick_shading_target()) return;
 		if (pick_ray_target()) return;
 		if (pick_light_target()) return;
 		if (pick_noise_target()) return;
@@ -501,6 +513,9 @@ namespace editor {
 		if (f.kind == Kind::Journey) half = { 7.2f, 4.45f };
 		if (f.kind == Kind::Clip) half = { 7.0f, 3.8f };
 		if (f.kind == Kind::Faces) half = { 7.25f, 4.0f };
+		if (f.kind == Kind::Facets) half = { 7.0f, 3.5f };
+		if (f.kind == Kind::Highlight) half = { 6.6f, 3.75f };
+		if (f.kind == Kind::ShadowMap) half = { 7.2f, 4.45f };
 
 		FigureCanvas c;
 		c.s = ui::ui_scale();
@@ -576,6 +591,9 @@ namespace editor {
 		case Kind::Journey: draw_journey(c, f); break;
 		case Kind::Clip: draw_clip(c, f); break;
 		case Kind::Faces: draw_faces(c, f); break;
+		case Kind::Facets: draw_facets(c, f); break;
+		case Kind::Highlight: draw_highlight(c, f); break;
+		case Kind::ShadowMap: draw_shadow_map(c, f); break;
 		}
 		// The sliders, over the figure.
 		for (const auto& over : m_Overlay) over();

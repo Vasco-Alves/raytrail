@@ -1,0 +1,108 @@
+{
+    "title": "Shadows without rays",
+    "summary": "With triangles, nobody can ask what's in the way. So the scene is drawn from the sun first, and a point is in shadow if the sun saw something nearer. It's how games do it, with its stripes, its gaps and its steps.",
+    "scene": "scenes/shadows_and_direct_light.json",
+    "steps": [
+        {
+            "title": "What the sun sees",
+            "page": true,
+            "text": [
+                "Your ray tracer sent a ray from each point to the lamp, to see whether anything was in the way (*A small ray tracer*). With triangles there's nobody to ask: they're drawn one by one, and none of them knows about the rest.",
+                "But there's something that can be drawn: what the sun sees. What the sun sees is lit, and everything else is in shadow. So the scene is drawn twice. First from the sun, and of that picture only the distances are kept, as in *What is in front*: in each direction, how far away the first thing is. That's the **shadow map**.",
+                "The sun is so far away that its rays come side by side, and its picture has no perspective. Here it's seen edge on, with a few **texels**, as the pixels of a map are called. Each of them is lighter the nearer what it keeps is."
+            ],
+            "try": [
+                "Drag the sun: what it sees changes, and the map with it.",
+                "Look for a piece of ground that no texel's ray reaches: it's in shadow."
+            ],
+            "figure": { "kind": "shadow_map" }
+        },
+        {
+            "title": "Two distances",
+            "page": true,
+            "text": [
+                "Now the image itself. In each pixel there's a point $\\mathbf{P}$, and it makes the journey of a vertex once more, only with the sun in the camera's place (*A vertex's journey*). That says which texel it falls in, and how far from the map it is.",
+                "And then there are two distances to compare, $\\mathbf{P}$'s own and the one its texel keeps. If they're about the same, $\\mathbf{P}$ is what the sun saw there, and it's lit. If $\\mathbf{P}$ is farther, something nearer to the sun is in the way, and it's in shadow."
+            ],
+            "try": [
+                "Drag $\\mathbf{P}$ along the ground, and over the wall and the box.",
+                "Leave $\\mathbf{P}$ in the light, and look at the two distances: they're hardly ever quite the same."
+            ],
+            "figure": { "kind": "shadow_map", "show": [ "point" ] }
+        },
+        {
+            "title": "Your turn: the shadow map",
+            "page": true,
+            "text": [
+                "The journey is already made: `x` and `y` say where the point falls on the map, from 0 to 1 across it, and `distance`, how far from it the point is. What's left is to find its texel and to compare.",
+                "`texel(map, i, j)` gives what the map keeps in column `i` and row `j`, both counted from 0. On a map 4 texels wide, the first column goes from 0 to 0.25, the second from there to 0.5, and so on: `floor` rounds down.",
+                "A point can be a little farther than what's kept, up to `margin`, and still be lit. The next step says why."
+            ],
+            "try": [
+                "Put the mouse over the ground, in the light and in the shadow: you'll see the two distances.",
+                "Once it's solved, take away `+ margin`: the scene fills with stripes."
+            ],
+            "task": "Make `in_shadow` say whether the point is farther from the map than what its texel keeps, by more than the margin.",
+            "code": "code/shadow_map.lua"
+        },
+        {
+            "title": "Your turn: the margin",
+            "page": true,
+            "text": [
+                "A texel keeps a single distance for the whole piece of surface it takes in. If that piece is at a slant, half of it is farther away than what's kept, and it comes out as if it were in its own shadow. Those are the stripes, called **shadow acne**. The violet lines are what the map keeps, plus the margin: whatever lies past them is in shadow.",
+                "So the margin has to be as long as that slant. With a texel $t$ wide, and light that comes in at an angle $\\theta$ to the normal, it takes $$\\frac{t}{2}\\,\\tan\\theta$$ But go too far, and what's just behind the wall counts as lit as well. Light gets in at its foot, and shadows come away from whatever casts them."
+            ],
+            "task": "Find a margin that leaves no stripes, and lets no light in at the foot of the wall.",
+            "figure": { "kind": "shadow_map", "show": [ "margin" ], "goal": { "margin": "random" } }
+        },
+        {
+            "title": "The edge",
+            "page": true,
+            "text": [
+                "A map is made of squares, and in the edge of a shadow they show as steps. It helps to ask the texels around it too, each for its own yes or no, and to keep the average. It's called **PCF**, and Raytrail asks nine:",
+                {
+                    "glsl": [
+                        "float lit = 0.0;",
+                        "for (int x = -1; x <= 1; x++) {",
+                        "    for (int y = -1; y <= 1; y++) {",
+                        "        float mapDepth = texture(shadowMap,",
+                        "            p.xy + vec2(float(x), float(y)) * texel).r;",
+                        "        lit += (p.z - bias <= mapDepth) ? 1.0 : 0.0;",
+                        "    }",
+                        "}",
+                        "return lit / 9.0;"
+                    ],
+                    "from": "engine/assets/shaders/lighting.fs"
+                },
+                "`p` is the point on the map, with its distance in `p.z`, and `bias` is the margin. The edge goes from light to shadow by ninths now, but it's as wide everywhere. A real one is sharp beside whatever casts it and gets wider farther off, because the sun is a disc (*Shadows and direct light*). A ray tracer gets that by sending each shadow ray to a different point of the sun."
+            ],
+            "try": [
+                "Slide the readings from 1 to 5, and look at the edges.",
+                "Drag the sun down, towards the ground: the same few texels cover more and more of it."
+            ],
+            "figure": { "kind": "shadow_map", "show": [ "soft" ] }
+        },
+        {
+            "title": "In Raytrail",
+            "text": [
+                "On the left of the line, rays, and on the right, the map. Follow the edge of the ball's shadow. By rays, it's sharp where the ball touches the ground and it blurs on the way out. By the map it's as blurred all the way round, and this close, the steps show.",
+                "Raytrail's map is 2048 texels wide, and it covers 60 units: each texel is 3 hundredths of a unit across. You'll find both numbers in the Sun's Inspector, in Create.",
+                "And only the sun has a map. There's a bulb up on the left, out of view, and by triangles its light goes through everything. To cast shadows it would need six maps, one for each way it can look, and so would every other bulb."
+            ],
+            "try": [
+                "Drag the line across the shadow, and look at its edge on both sides.",
+                "Open the lesson in Create, select the Sun and lower its Shadow Resolution to 512: the steps are four times as big."
+            ],
+            "setup": {
+                "camera": { "position": [ 1.0, 1.1, 3.4 ], "target": [ 0.5, 0.1, 0.6 ], "fov": 30 },
+                "view": "image",
+                "samples": 300,
+                "compare": "triangles"
+            }
+        }
+    ],
+    "references": [
+        { "title": "Shadow mapping (tinyrenderer)", "by": "Dmitry V. Sokolov", "url": "https://haqr.eu/tinyrenderer/shadow/" },
+        { "title": "Shadow Mapping", "by": "LearnOpenGL", "url": "https://learnopengl.com/Advanced-Lighting/Shadows/Shadow-Mapping" }
+    ]
+}

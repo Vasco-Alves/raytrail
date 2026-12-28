@@ -232,6 +232,7 @@ namespace editor {
 		m_Raytracer.on_stop(); // its textures, if it closes in Render mode
 		raytrail::physics::shutdown();
 		raytrail::render::shutdown();
+		m_TrianglesTimer.unload();
 		m_ViewportPanel.on_shutdown();
 		m_TrailViewPanel.shutdown();
 		m_CameraPreviewPanel.shutdown();
@@ -524,6 +525,9 @@ namespace editor {
 		const bool rt_view = ((m_SceneState == SceneState::Render) ||
 			(m_SceneState == SceneState::Play && m_RaytracePlayMode)) && m_Raytracer.has_image();
 		if (!rt_view && !learn_page) draw_raster_view(view_t, view_c);
+		// Beside it, past the split screen's line, the scene drawn with triangles.
+		if (rt_view && !learn_page && m_SceneState == SceneState::Render && !m_IsExporting
+			&& m_Raytracer.compare == raytrail::systems::RaytracerSystem::Compare::Triangles) draw_triangles_side();
 
 		// The path inspector's Trail View, rasterized like the viewport and before
 		// the UI (in Render mode the rasterizer has nothing else to draw).
@@ -558,11 +562,12 @@ namespace editor {
 			m_PendingLayoutSave.clear();
 		}
 
+		const bool new_layout = !m_PendingLayoutLoad.empty() || !m_PendingLayoutLoadMem.empty();
 		if (!m_PendingLayoutLoad.empty()) {
 			std::string path = raytrail::vfs::resolve(m_PendingLayoutLoad);
 			// A mode layout that was never saved simply keeps the current layout.
 			if (std::filesystem::exists(path)) {
-				ImGui::LoadIniSettingsFromDisk(path.c_str());
+				load_layout(raytrail::fs::read_text(m_PendingLayoutLoad));
 				raytrail::logger::info("Loaded layout from: " + path);
 			}
 			m_PendingLayoutLoad.clear();
@@ -570,7 +575,7 @@ namespace editor {
 
 		if (!m_PendingLayoutLoadMem.empty()) {
 			// In-session stash from the mode we're returning to.
-			ImGui::LoadIniSettingsFromMemory(m_PendingLayoutLoadMem.c_str(), m_PendingLayoutLoadMem.size());
+			load_layout(m_PendingLayoutLoadMem);
 			m_PendingLayoutLoadMem.clear();
 		}
 
@@ -591,18 +596,20 @@ namespace editor {
 
 		const ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
 		m_DockspaceId = dockspace;
-		// The Trail View's first time on screen (no layout has it yet): beside the
+		// The Trail View's first time in a layout that has no place for it: beside the
 		// Scene View, taking part of its place, so neither covers the other or the
-		// panels around them, as a floating window would.
+		// panels around them, as a floating window would. Not in a layout's first frame,
+		// when the panels around the Scene View aren't in it yet and it's too wide.
 		// (Windows are found by their IDs, "###" and their English names: see window_title.)
-		if (trail_view_shown() && !learn_page && !ImGui::FindWindowByName("###Trail View") &&
-			!ImGui::FindWindowSettingsByID(ImHashStr("###Trail View"))) {
-			if (ImGuiWindow* scene_view = ImGui::FindWindowByName("###Scene View"); scene_view && scene_view->DockId) {
+		if (m_PlaceTrailView && !new_layout && trail_view_shown() && !learn_page) {
+			ImGuiWindow* scene_view = ImGui::FindWindowByName("###Scene View");
+			if (scene_view && scene_view->DockId) {
 				ImGuiID trail_node = 0, scene_node = 0;
 				ImGui::DockBuilderSplitNode(scene_view->DockId, ImGuiDir_Right, 0.42f, &trail_node, &scene_node);
 				ImGui::DockBuilderDockWindow("###Trail View", trail_node);
 				ImGui::DockBuilderFinish(dockspace);
 			}
+			m_PlaceTrailView = !scene_view;
 		}
 
 		draw_menu_bar();
@@ -672,7 +679,7 @@ namespace editor {
 		);
 
 		// The path inspector's Trail View (its image was drawn before the UI).
-		if (is_rendering && panels.path_inspector && panels.trail_view) {
+		if (is_rendering && panels.path_inspector && panels.trail_view && !m_PlaceTrailView) {
 			bool open = true;
 			m_TrailViewPanel.on_imgui_render(m_PathInspectorPanel, m_EditorCamera, m_EditorCameraTransform,
 				!m_Animation.trail_keys.empty(), open);
@@ -847,6 +854,29 @@ namespace editor {
 
 		EndMode3D();
 		m_ViewportPanel.end_render();
+	}
+
+	// The scene as a game would draw it, without the grid and the rest that Edit adds,
+	// from the camera the path tracer has and in as many pixels as its image, for the
+	// split screen (Compare: Real-time view).
+	void EditorApp::draw_triangles_side() {
+		using raytrail::render::Shown;
+		ViewportPanel::TrianglesSide& side = m_ViewportPanel.triangles;
+		const auto& eye = m_EditorCameraTransform;
+		// Timed only beside the path tracer's samples: with nothing else to do, a
+		// graphics card slows down, and would seem to take longer over the same.
+		const bool timed = side.shown == Shown::Lit && !m_RenderIdle;
+		if (timed) m_TrianglesTimer.begin();
+		if (side.shown == Shown::Lit) raytrail::render::render_shadows(eye.world_position());
+		m_ViewportPanel.begin_render(m_Raytracer.get_width(), m_Raytracer.get_height());
+		raytrail::render::clear_world(side.shown == Shown::Distances ? raytrail::Color::black : raytrail::Color{ 30, 30, 30, 255 });
+		if (side.shown == Shown::Lit)
+			raytrail::render::draw_sky(raytrail::scene::environment(raytrail::get_registry()), eye, m_EditorCamera, m_Raytracer.exposure);
+		raytrail::render::render_world(&eye, &m_EditorCamera, m_Raytracer.exposure, 0.0f, side.shown);
+		m_ViewportPanel.end_render();
+		if (timed) m_TrianglesTimer.end();
+		side.count = raytrail::render::triangles_drawn();
+		side.ms = m_TrianglesTimer.ms();
 	}
 
 	void EditorApp::poll_shortcuts() {
@@ -1284,6 +1314,15 @@ namespace editor {
 			"###Content Browser", "###Console", "###Animation" })
 			ImGui::DockBuilderDockWindow(window, below);
 		ImGui::DockBuilderFinish(dockspace);
+		m_PlaceTrailView = false;
+	}
+
+	void EditorApp::load_layout(const std::string& ini) {
+		const auto has = [&](const char* panel) { return ini.find(std::string(panel) + "]") != std::string::npos; };
+		// As if it had never been open: it goes beside the Raytracer Settings.
+		if (!has("Path Inspector")) ImGui::ClearWindowSettings("###Path Inspector");
+		m_PlaceTrailView = !has("Trail View");
+		ImGui::LoadIniSettingsFromMemory(ini.c_str(), ini.size());
 	}
 
 	void EditorApp::save_current_layout() {
@@ -2718,13 +2757,23 @@ namespace editor {
 					"A model keeps its own BVH of triangles: without it, the GPU would take seconds a frame."));
 				changed |= ImGui::Checkbox("##BVH", &t.bvh);
 				property(tr("Compare"), tr("Splits the view: from the line on (drag it in the view), the image renders\n"
-					"with this technique the other way. The Path Inspector traces with its pixel's side."));
+					"with this technique the other way, or it's the real-time view's.\n"
+					"The Path Inspector traces with its pixel's side."));
 				int compare = static_cast<int>(m_Raytracer.compare);
 				const char* compares[] = { tr("Off"), tr("Next event estimation"), tr("Diffuse bounces"), tr("Russian roulette"),
-					tr("Multiple importance sampling"), "BVH" };
+					tr("Multiple importance sampling"), "BVH", tr("Real-time view") };
 				if (ImGui::Combo("##Compare", &compare, compares, IM_ARRAYSIZE(compares))) {
 					m_Raytracer.compare = static_cast<Compare>(compare);
 					changed = true;
+				}
+				if (m_Raytracer.compare == Compare::Triangles) {
+					property(tr("Its side shows"), tr("The image as the real-time view draws it; each triangle that was sent, in a colour\n"
+						"of its own; or how far each pixel is, as the depth buffer keeps it."));
+					int shown = static_cast<int>(m_ViewportPanel.triangles.shown);
+					const char* names[IM_ARRAYSIZE(ViewportPanel::kTrianglesShown)];
+					for (int i = 0; i < IM_ARRAYSIZE(names); ++i) names[i] = tr(ViewportPanel::kTrianglesShown[i]);
+					if (ImGui::Combo("##TrianglesShown", &shown, names, IM_ARRAYSIZE(names)))
+						m_ViewportPanel.triangles.shown = static_cast<raytrail::render::Shown>(shown);
 				}
 				if (changed) m_Raytracer.reset_accumulation();
 				end_properties();
@@ -2759,6 +2808,12 @@ namespace editor {
 					"what a ray costs, never what it finds. View > BVH Cost shows the work, the same count everywhere on the side "
 					"without it. With a dozen shapes testing them all can even be faster than walking the tree; with hundreds, "
 					"the BVH is many times faster.");
+				break;
+			case Compare::Triangles:
+				about = tr("Two ways to draw the same scene, in as many pixels: the path tracer's rays on the left, and on the right "
+					"triangles, as games draw them. The colours agree where the light comes straight from the sky, the lamps or the "
+					"sun. What takes following rays is missing on the right: mirrors and glass, the light that bounces, soft shadows, "
+					"and any shadow but the sun's. The times are your graphics card's.");
 				break;
 			default:
 				break;

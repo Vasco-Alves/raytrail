@@ -28,11 +28,13 @@ namespace raytrail::render {
 
 	static Shader s_LightingShader;
 	static Shader s_DepthShader;  // shadow-map pass: positions only
+	static Shader s_ShownShader;  // how a surface is drawn, in place of its light (Shown)
 	static Shader s_DefaultShader;
 	static bool s_LightingEnabled = true;
 	static int s_ViewPosLoc;
 	static int s_UnlitLoc;
 	static int s_ModelLiftLoc;
+	static int s_ShownLoc, s_ShownPixelsLoc, s_ShownSpreadLoc;
 
 	// Point Lights
 #define MAX_LIGHTS 8
@@ -173,6 +175,7 @@ namespace raytrail::render {
 	static std::vector<ModelInstance> s_ModelInstances;
 	static std::vector<Wire> s_Wires;
 	static unsigned int s_InstanceVbo = 0;
+	static int s_TrianglesDrawn = 0; // by the last render_world
 
 #if defined(_WIN32)
 #define RAYTRAIL_GL_APIENTRY __stdcall
@@ -413,10 +416,11 @@ namespace raytrail::render {
 		rlDrawRenderBatchActive();
 	}
 
-	// Draws every Shape3D primitive and Model3D mesh that `view_proj` may see.
-	// The main pass (lit) shades with the lighting program; the shadow pass
-	// writes depth only.
-	static void draw_geometry(raytrail::Registry& reg, const Matrix& view_proj, bool lit) {
+	// Draws every Shape3D primitive and Model3D mesh that `view_proj` may see, with one
+	// program: the lighting one shades them; the shadow pass's and the one that shows how
+	// they are drawn take their positions only.
+	static void draw_geometry(raytrail::Registry& reg, const Matrix& view_proj, const Shader& program) {
+		const bool lit = program.id == s_LightingShader.id;
 		rlDrawRenderBatchActive(); // whatever rlgl has batched draws first
 		collect(reg, Frustum::from(view_proj), lit);
 
@@ -443,8 +447,8 @@ namespace raytrail::render {
 				}
 				rlDisableTexture();
 			} else {
-				rlEnableShader(s_DepthShader.id);
-				rlSetUniformMatrix(s_DepthShader.locs[SHADER_LOC_MATRIX_MVP], view_proj);
+				rlEnableShader(program.id);
+				rlSetUniformMatrix(program.locs[SHADER_LOC_MATRIX_MVP], view_proj);
 				for (const Batch& b : s_Batches) draw_batch(b, false);
 			}
 			rlDisableShader();
@@ -479,13 +483,16 @@ namespace raytrail::render {
 	}
 
 	void init() {
-		// 1. Load the shaders: lighting for the main pass, depth for the shadow map
+		// 1. Load the shaders: lighting for the main pass, depth for the shadow map,
+		// and the one that shows how things are drawn
 		std::string vsCode = raytrail::fs::read_text("engine://shaders/lighting.vs");
 		std::string fsCode = raytrail::fs::read_text("engine://shaders/lighting.fs");
 		s_LightingShader = LoadShaderFromMemory(vsCode.c_str(), fsCode.c_str());
 		vsCode = raytrail::fs::read_text("engine://shaders/depth.vs");
 		fsCode = raytrail::fs::read_text("engine://shaders/depth.fs");
 		s_DepthShader = LoadShaderFromMemory(vsCode.c_str(), fsCode.c_str());
+		fsCode = raytrail::fs::read_text("engine://shaders/shown.fs");
+		s_ShownShader = LoadShaderFromMemory(vsCode.c_str(), fsCode.c_str());
 
 		// 2. Cache Raylib's Default Shader
 		s_DefaultShader.id = rlGetShaderIdDefault();
@@ -495,6 +502,9 @@ namespace raytrail::render {
 		s_ViewPosLoc = GetShaderLocation(s_LightingShader, "viewPos");
 		s_UnlitLoc = GetShaderLocation(s_LightingShader, "unlit");
 		s_ModelLiftLoc = GetShaderLocation(s_LightingShader, "modelLift");
+		s_ShownLoc = GetShaderLocation(s_ShownShader, "shown");
+		s_ShownPixelsLoc = GetShaderLocation(s_ShownShader, "pixels");
+		s_ShownSpreadLoc = GetShaderLocation(s_ShownShader, "spread");
 
 		s_LightCountLoc = GetShaderLocation(s_LightingShader, "lightCount");
 
@@ -584,6 +594,7 @@ namespace raytrail::render {
 
 		UnloadShader(s_LightingShader);
 		UnloadShader(s_DepthShader);
+		UnloadShader(s_ShownShader);
 		UnloadShader(s_SkyShader); // (not raylib's default: UnloadShader leaves that one)
 		if (s_SkyVao != 0) rlUnloadVertexArray(s_SkyVao);
 		s_SkyVao = 0;
@@ -772,7 +783,7 @@ namespace raytrail::render {
 		ClearBackground(::Color{ 255, 255, 255, 255 }); // clears the depth attachment to 1.0
 		BeginMode3D(light_cam);
 		s_LightVP = MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection());
-		draw_geometry(reg, s_LightVP, false); // depth only, culled to the light's volume
+		draw_geometry(reg, s_LightVP, s_DepthShader); // depth only, culled to the light's volume
 		EndMode3D();
 		EndTextureMode();
 
@@ -782,7 +793,7 @@ namespace raytrail::render {
 	}
 
 	void render_world(const raytrail::components::TransformComponent* override_transform, const raytrail::components::CameraComponent* override_cam,
-		float exposure, float view_light) {
+		float exposure, float view_light, Shown shown) {
 		auto& reg = raytrail::get_registry();
 
 		Camera3D rayCam = { 0 };
@@ -820,7 +831,7 @@ namespace raytrail::render {
 		// ==========================================
 		// 2. EXTRACT LIGHTS & INJECT UNIFORMS
 		// ==========================================
-		if (s_LightingEnabled) {
+		if (shown == Shown::Lit && s_LightingEnabled) {
 			Vector3 viewPos = rayCam.position;
 			SetShaderValue(s_LightingShader, s_ViewPosLoc, &viewPos, SHADER_UNIFORM_VEC3);
 			SetShaderValue(s_LightingShader, s_ExposureLoc, &exposure, SHADER_UNIFORM_FLOAT);
@@ -905,9 +916,22 @@ namespace raytrail::render {
 		// 3. RENDER SCENE
 		// ==========================================
 		BeginMode3D(rayCam);
-		draw_geometry(reg, MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection()), true);
+		const Matrix projection = rlGetMatrixProjection();
+		if (shown != Shown::Lit) {
+			const int show = static_cast<int>(shown);
+			const Vector2 pixels = { static_cast<float>(GetRenderWidth()), static_cast<float>(GetRenderHeight()) };
+			const Vector2 spread = { 1.0f / projection.m0, 1.0f / projection.m5 };
+			SetShaderValue(s_ShownShader, s_ShownLoc, &show, SHADER_UNIFORM_INT);
+			SetShaderValue(s_ShownShader, s_ShownPixelsLoc, &pixels, SHADER_UNIFORM_VEC2);
+			SetShaderValue(s_ShownShader, s_ShownSpreadLoc, &spread, SHADER_UNIFORM_VEC2);
+		}
+		draw_geometry(reg, MatrixMultiply(rlGetMatrixModelview(), projection), shown == Shown::Lit ? s_LightingShader : s_ShownShader);
 		EndMode3D();
+		s_TrianglesDrawn = 0;
+		for (const Batch& b : s_Batches) s_TrianglesDrawn += b.mesh->triangleCount * b.count;
 	}
+
+	int triangles_drawn() { return s_TrianglesDrawn; }
 
 	bool is_lighting_enabled() { return s_LightingEnabled; }
 	void set_lighting_enabled(bool enabled) { s_LightingEnabled = enabled; }

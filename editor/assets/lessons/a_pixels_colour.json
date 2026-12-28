@@ -1,0 +1,109 @@
+{
+    "title": "A pixel's colour",
+    "summary": "The triangle says which pixels, and the depth test which triangle. What's left is the light each pixel sends to the eye: the matte part, the highlight, and the light of a whole sky kept in nine numbers.",
+    "scene": "scenes/sky.json",
+    "steps": [
+        {
+            "title": "Once for each pixel",
+            "page": true,
+            "text": [
+                "The triangle covers the pixel, and nothing is in front of it. So what colour is it? The light it gets goes by $\\mathbf{n} \\cdot \\mathbf{l}$, as in your first ball (*A ray and a sphere, in code*). What there is to choose is how many times to work it out.",
+                "Once for each triangle gives every face away. Once for each corner takes even less, because triangles share their corners, and mixing the colours in between (*Inside a triangle*) hides the faces. But it only knows what the corners see: a highlight that falls between them gets lost. Once for each pixel, with the corners' normals mixed there, looks like a round ball.",
+                "For many years, the second was all a graphics card had time for. Now the third is the usual one, and it's what a fragment shader is for (*A vertex's journey*)."
+            ],
+            "try": [
+                "Watch the highlight as the balls turn: on the second one it swells and fades, as a corner comes near it and goes.",
+                "Give the balls more slices: the first two look more and more like the third, and it takes them more and more times.",
+                "Drag the light."
+            ],
+            "figure": { "kind": "facets" }
+        },
+        {
+            "title": "What reaches the eye",
+            "page": true,
+            "text": [
+                "A matte surface sends out the same light every way, so it doesn't matter where the eye is. A shiny one sends out more towards where a mirror would (*Metal*), and an eye that's near there sees a **highlight**.",
+                "How near is told by a vector, $\\mathbf{h}$, halfway between the way to the light, $\\mathbf{l}$, and the way to the eye, $\\mathbf{v}$: $$\\mathbf{h} = \\frac{\\mathbf{l} + \\mathbf{v}}{\\lVert \\mathbf{l} + \\mathbf{v} \\rVert}$$ A mirror that faced along $\\mathbf{h}$ would send the light straight into the eye. So the closer $\\mathbf{h}$ is to the surface's own normal, the brighter the highlight: it's $\\mathbf{n} \\cdot \\mathbf{h}$, raised to a power. That power is the **shininess**, and the higher it is, the smaller the highlight.",
+                "The curve says how much light $\\mathbf{P}$ sends each way. The half circle is the matte part, and what sticks out of it, the highlight."
+            ],
+            "try": [
+                "Drag the eye across the bump, and watch the square: it's the colour the eye sees $\\mathbf{P}$ with.",
+                "Drag the light: the bump goes the other way, as it would off a mirror.",
+                "Slide the shininess from one end to the other."
+            ],
+            "figure": { "kind": "highlight", "show": [ "curve", "halfway", "shininess" ] }
+        },
+        {
+            "title": "Your turn: catch the highlight",
+            "page": true,
+            "text": [
+                "The highlight is at its brightest when $\\mathbf{h}$ falls right on $\\mathbf{n}$. So the normal has to be halfway between the light and the eye.",
+                "This surface is tilted, and its light doesn't move. How far is it from the normal? The eye has to be as far, on the other side."
+            ],
+            "task": "Drag the eye to where it sees the highlight at its brightest.",
+            "figure": { "kind": "highlight", "goal": { "shine": "random" } }
+        },
+        {
+            "title": "Your turn: the highlight",
+            "page": true,
+            "text": [
+                "`highlight` gets the three directions, all of them already 1 long, and gives a number from 0 to 1. The picture adds that much white to the matte colour.",
+                "It's no use to look for a highlight when the light is behind the surface, with $\\mathbf{n} \\cdot \\mathbf{l}$ at 0 or below: there it gives 0.",
+                "The ball is the same three times. Only its shininess changes: 8, 40 and 200."
+            ],
+            "try": [
+                "Put the mouse in the middle of a highlight: $\\mathbf{n}$ and $\\mathbf{h}$ are nearly the same.",
+                "Once it's solved, change the last line for `return max(0, dot(v, reflect(-l, n))) ^ shininess`. That's an older way, Phong's, with the mirrored ray in place of $\\mathbf{h}$: the same shininess gives a highlight half as wide."
+            ],
+            "task": "Make `highlight` give $\\mathbf{n} \\cdot \\mathbf{h}$ to the power of the shininess, and 0 if the light is behind the surface.",
+            "code": "code/highlight.lua"
+        },
+        {
+            "title": "A sky in nine numbers",
+            "page": true,
+            "text": [
+                "Out of doors, light comes from the whole sky (*The sky as a light*). The path tracer sends rays to find out how much. With no rays, each pixel would have to add up every direction there is, and there's no time for that.",
+                "But a matte surface blurs what lights it. It gathers light from half the sky at once, so when it turns a little, it gathers almost the same. Something that changes so little can be kept in very little: Raytrail adds the sky up once, into nine numbers for red, nine for green and nine for blue. From then on, all a pixel needs is them and its normal:",
+                {
+                    "glsl": [
+                        "vec3 e = sky_sh[0] * 0.282095",
+                        "       + sky_sh[1] * (0.488603 * d.y)",
+                        "       + sky_sh[2] * (0.488603 * d.z)",
+                        "       + sky_sh[3] * (0.488603 * d.x)",
+                        "       + sky_sh[4] * (1.092548 * d.x * d.y)",
+                        "       + sky_sh[5] * (1.092548 * d.y * d.z)",
+                        "       + sky_sh[6] * (0.315392 * (3.0 * d.z * d.z - 1.0))",
+                        "       + sky_sh[7] * (1.092548 * d.x * d.z)",
+                        "       + sky_sh[8] * (0.546274 * (d.x * d.x - d.y * d.y));"
+                    ],
+                    "from": "engine/assets/shaders/lighting.fs"
+                },
+                "`d` is the normal, turned as the sky is. The first number is how bright the sky is on the whole, the next three, which side of it is brighter, and the other five, finer differences. They're the first nine **spherical harmonics**. The sun is too small and too bright to fit in them, so it's left out, and it lights as one more light, with $\\mathbf{n} \\cdot \\mathbf{l}$."
+            ],
+            "image": { "file": "images/sky_in_nine_numbers.png", "caption": "The lesson's sky in a mirror ball. A white ball lit by all of it but the sun, added up direction by direction. And the same ball lit by the nine numbers: they're about 1 % apart, and 5 % where they're worst." }
+        },
+        {
+            "title": "In Raytrail",
+            "text": [
+                "On the left of the line is the path tracer, and on the right, the view you edit with, drawn with triangles. It takes the sun as one light, with its highlight, and the rest of the sky from its nine numbers. Where nothing else has a say, both give the same colour: look at the ground.",
+                "Its highlight is a cousin of yours. It has the same $\\mathbf{h}$, but another curve, **GGX**: it fades more slowly, and the wider it is, the dimmer, because the light there is has to be shared out. It's the one that the path tracer's rays follow (*Importance sampling*), so both put the same highlight on the gold ball.",
+                "What isn't the same comes from the rest of the scene, and a pixel on its own knows nothing of that. The balls get no light from the ground, and don't take the sky away from it. And the mirror, with nothing but the nine numbers to look at, shows a blur."
+            ],
+            "try": [
+                "Drag the line across the balls, and stop at each one.",
+                "Look at the undersides of the balls: by rays, the ground lights them."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.0, 2.2, 9.5 ], "target": [ 0.0, 1.0, 0.0 ], "fov": 45 },
+                "view": "image",
+                "samples": 300,
+                "compare": "triangles"
+            }
+        }
+    ],
+    "references": [
+        { "title": "Shading (tinyrenderer)", "by": "Dmitry V. Sokolov", "url": "https://haqr.eu/tinyrenderer/shading/" },
+        { "title": "Advanced lighting", "by": "LearnOpenGL", "url": "https://learnopengl.com/Advanced-Lighting/Advanced-Lighting" },
+        { "title": "An Efficient Representation for Irradiance Environment Maps", "by": "Ravi Ramamoorthi and Pat Hanrahan", "url": "https://graphics.stanford.edu/papers/envmap/" }
+    ]
+}

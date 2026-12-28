@@ -8,6 +8,7 @@
 #include <raymath.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <execution>
 #include <numeric>
@@ -99,7 +100,10 @@ namespace raytrail::systems {
 		on_stop();
 		// The shader's builds outlive on_stop. (Once the window is closed, they're
 		// gone with its context.)
-		if (IsWindowReady()) unload_builds();
+		if (IsWindowReady()) {
+			unload_builds();
+			m_SampleTimer.unload();
+		}
 	}
 
 	void RaytracerSystem::on_start(int width, int height) {
@@ -306,6 +310,8 @@ namespace raytrail::systems {
 
 		m_Width = width;
 		m_Height = height;
+		m_SampleTimer.reset(); // (of another number of pixels)
+		m_CpuSampleMs = -1.0f;
 
 		m_AccumulationBuffer.assign(width * height, Vector3{ 0.0f, 0.0f, 0.0f });
 		m_AccumulationSquares.assign(width * height, 0.0f);
@@ -641,9 +647,14 @@ namespace raytrail::systems {
 				return;
 			}
 		}
+		const bool timed = compare == Compare::Triangles;
+		m_SampledOnGpu = on_gpu;
 		if (on_gpu) {
+			if (timed) m_SampleTimer.begin();
 			render_gpu_path(registry, camera, cam_transform);
+			if (timed) m_SampleTimer.end();
 		} else {
+			const auto started = std::chrono::steady_clock::now();
 			std::vector<int> rows(m_Height);
 			std::iota(rows.begin(), rows.end(), 0);
 			const uint32_t frame_hash = pcg_mix(static_cast<uint32_t>(m_TotalFramesRendered) + seed_salt * 1000003u);
@@ -742,6 +753,10 @@ namespace raytrail::systems {
 				}
 				});
 			m_Shown = all_bounces();
+			if (timed) {
+				const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
+				m_CpuSampleMs = m_CpuSampleMs < 0.0f ? ms : m_CpuSampleMs + 0.2f * (ms - m_CpuSampleMs);
+			}
 
 			// CPU path: upload the pixel buffer to the texture.
 			UpdateTexture(m_OutputTexture, m_PixelData.data());

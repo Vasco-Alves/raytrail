@@ -22,6 +22,9 @@
 // whose inside is seen and which the sun shines into; a mirrored one, its triangles
 // the other way round; and one seen from inside.
 //
+// Last, what the view shows of how it draws (render::Shown): a cube's face in the
+// colours of its two triangles, and as far as it is. And that the GPU's time comes back.
+//
 // The views need a GL 3.3 context, so it opens a hidden window and, as
 // shader_check, stays out of CTest. It prints each scene's largest difference,
 // and RASTER_CHECK_OK (exit code 0) when all are within their tolerance.
@@ -33,6 +36,7 @@
 #include <raytrail/core/engine.hpp>
 #include <raytrail/core/vfs.hpp>
 #include <raytrail/ecs/components.hpp>
+#include <raytrail/render/gpu_timer.hpp>
 #include <raytrail/render/renderer.hpp>
 #include <raytrail/scene/environment.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
@@ -324,6 +328,66 @@ namespace {
 		return all;
 	}
 
+	// A cube seen from the front, drawn to show its triangles, and its distances.
+	bool shows_how_it_draws() {
+		auto& reg = raytrail::get_registry();
+		reg.clear();
+		Shape3DComponent shape;
+		shape.type = Shape3DComponent::Cube;
+		add("Cube", {}).add_component(shape);
+		raytrail::systems::transform_update(reg);
+		CameraComponent camera; // it looks at the origin
+		camera.target = {};
+		camera.fov = 40.0f;
+		TransformComponent eye;
+		eye.position = { 0.0f, 0.0f, 5.0f };
+		const Camera3D seen = { eye.position, {}, { 0.0f, 1.0f, 0.0f }, camera.fov, CAMERA_PERSPECTIVE };
+		constexpr int kSide = 200;
+		RenderTexture2D target = LoadRenderTexture(kSide, kSide);
+		raytrail::render::GpuTimer timer;
+		const auto draw = [&](raytrail::render::Shown shown) {
+			timer.begin();
+			BeginTextureMode(target);
+			raytrail::render::clear_world(raytrail::Color::black);
+			raytrail::render::render_world(&eye, &camera, 0.6f, 0.0f, shown);
+			EndTextureMode();
+			timer.end();
+			Image image = LoadImageFromTexture(target.texture);
+			ImageFlipVertical(&image);
+			return image;
+		};
+		const auto at = [&](const Image& image, float x, float y) {
+			return level(image, GetWorldToScreenEx({ x, y, 1.0f }, seen, kSide, kSide));
+		};
+		const auto apart = [](Vector3 a, Vector3 b) { return std::max({ std::abs(a.x - b.x), std::abs(a.y - b.y), std::abs(a.z - b.z) }); };
+
+		// Its front face is two triangles, whichever way it's cut: by the middle of its
+		// four sides there are two colours, each twice.
+		const Image triangles = draw(raytrail::render::Shown::Triangles);
+		const Vector3 up = at(triangles, 0.0f, 0.7f), down = at(triangles, 0.0f, -0.7f), left = at(triangles, -0.7f, 0.0f), right = at(triangles, 0.7f, 0.0f);
+		const bool one_cut = apart(up, left) < 3.0f && apart(down, right) < 3.0f, other_cut = apart(up, right) < 3.0f && apart(down, left) < 3.0f;
+		const bool two = (one_cut || other_cut) && apart(up, down) > 10.0f;
+		// The whole face is 4 units away along the way the camera looks, its corners too.
+		const Image distances = draw(raytrail::render::Shown::Distances);
+		const float expected = 255.0f / (1.0f + 4.0f / 10.0f);
+		const float middle = at(distances, 0.0f, 0.0f).x, corner = at(distances, 0.8f, 0.8f).x;
+		const bool far = std::abs(middle - expected) < 1.0f && std::abs(corner - expected) < 1.0f;
+		// (The images were read back, so the GPU has finished: only the driver may still be at it.)
+		float ms = timer.ms();
+		for (int i = 0; i < 200 && ms < 0.0f; ++i) {
+			WaitTime(0.005);
+			ms = timer.ms();
+		}
+		std::printf("%-6s a face's two triangles, each in its colour\n", two ? "ok" : "FAILED");
+		std::printf("%-6s how far it is: %.0f in its middle, %.0f by its corner (%.0f expected)\n", far ? "ok" : "FAILED", middle, corner, expected);
+		std::printf("%-6s the GPU's time for it: %.3f ms\n", ms > 0.0f ? "ok" : "FAILED", ms);
+		UnloadImage(triangles);
+		UnloadImage(distances);
+		UnloadRenderTexture(target);
+		timer.unload();
+		return two && far && ms > 0.0f;
+	}
+
 	// A row of balls: five points of each, and one between it and the next, where the
 	// sky shows.
 	View row(const std::vector<Ball>& balls) {
@@ -459,6 +523,7 @@ int main() {
 			build(stand);
 			ok = agrees(tracers, stand.scene, "model", stand.view) && ok;
 		}
+		ok = shows_how_it_draws() && ok;
 
 		raytrail::get_registry().clear();
 		for (const raytrail::assets::ModelId model : models) raytrail::assets::release(model);

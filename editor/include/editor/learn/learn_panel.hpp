@@ -66,8 +66,9 @@ namespace editor {
 		bool taking() const { return m_Lesson >= 0; }
 		int lesson() const { return m_Lesson; }
 		int step() const { return m_Step; }
-		// Learn is all page: the course's map, or a lesson without a scene.
-		bool page() const { return !taking() || !m_Course.lessons[m_Lesson].has_scene(); }
+		// Learn is all page: the course's map, a lesson without a scene, or a step of one
+		// with a scene that is a page.
+		bool page() const { return !taking() || !m_Course.lessons[m_Lesson].in_lab(m_Step); }
 		// A code exercise's picture is being painted.
 		bool painting() const { return m_Code.painting(); }
 

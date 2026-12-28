@@ -561,7 +561,7 @@ namespace editor {
 				const std::string where = fmt(tr("Part %d"), part + 1) + "   " ICON_FA_ANGLE_RIGHT "   " + m_Course.parts[part].title;
 				ImGui::TextColored(col::text_faint, "%s", where.c_str());
 			}
-			if (lesson.has_scene()) {
+			if (!page()) {
 				const char* create = tr(ICON_FA_CUBE, "Open in Create");
 				const float create_w = ImGui::CalcTextSize(create).x + style.FramePadding.x * 2.0f;
 				ImGui::SameLine(std::max(ImGui::GetCursorPosX() + style.ItemSpacing.x, ImGui::GetContentRegionMax().x - create_w));
@@ -649,7 +649,7 @@ namespace editor {
 		ImGui::EndDisabled();
 		ImGui::SameLine();
 		if (button(ICON_FA_ROTATE_LEFT, Kind::Ghost)) go(m_Step);
-		tooltip(lesson.has_scene() ? tr("Sets this step up again, as it began.") : tr("Shows this step again, from its top."));
+		tooltip(page() ? tr("Shows this step again, from its top.") : tr("Sets this step up again, as it began."));
 		const bool last_step = m_Step + 1 == count;
 		const std::string next_label = std::string(tr("Next")) + "  " ICON_FA_ARROW_RIGHT; // its arrow after it
 		const char* label = last_step ? tr(ICON_FA_CHECK, "Finish") : next_label.c_str();

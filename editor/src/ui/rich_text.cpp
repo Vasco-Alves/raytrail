@@ -696,6 +696,8 @@ namespace editor::ui {
 					flush();
 					face.bold = !face.bold;
 					p += 2;
+				} else if (p[0] == '*' && p[1] == ' ' && word.empty() && !pieces.empty() && pieces.back().kind == Piece::Kind::Space) {
+					word += *p++; // on its own, it multiplies: 2 * a
 				} else if (p[0] == '*') {
 					flush();
 					face.italic = !face.italic;

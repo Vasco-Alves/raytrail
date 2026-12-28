@@ -1,0 +1,78 @@
+{
+    "title": "Two ways to draw",
+    "summary": "The same scene by rays and by triangles, side by side: what each way gives, what it costs, and how today's games put them together. And your own two programs, made into one.",
+    "scene": "scenes/two_ways.json",
+    "steps": [
+        {
+            "title": "The same scene, twice",
+            "text": [
+                "You've written the two ways there are to make an image. One goes pixel by pixel, and asks which object each of them sees (*A small ray tracer*). The other goes object by object, all cut into triangles, and asks which pixels each of those covers (*From triangles to pixels*). They're the same two loops, one inside the other. What changes is which one is on the outside.",
+                "Here they are with the same scene, the same lights and the same camera: rays on the left of the line, and triangles on the right."
+            ],
+            "try": [
+                "Drag the line from side to side, and look for what changes.",
+                "Click the Triangles tag, at the top of the line, and choose Each triangle: that's what the graphics card is sent. The distances are what it keeps, to know what is in front."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.0, 2.3, 8.6 ], "target": [ 0.0, 0.95, 0.0 ], "fov": 38 },
+                "view": "image",
+                "samples": 300,
+                "compare": "triangles"
+            }
+        },
+        {
+            "title": "What rays give without being asked",
+            "text": [
+                "A ray doesn't know what it's going to hit, and it doesn't need to. At each surface it goes on, and it brings back whatever light it finds (*Light that bounces*). The mirror, the glass, the light of the glowing ball, the red that the wall leaves on the ground and the shadows that blur on their way out all come from that one rule.",
+                "A triangle knows nothing but its own pixels. So each of those things takes a trick of its own, got ready beforehand. For a mirror, a picture of what's around it. For the light that bounces, working it out once and painting it on the walls. For shadows, a map for each light (*Shadows without rays*). Every trick loses something, and where Raytrail's view has none, that light is missing."
+            ],
+            "try": [
+                "Put the line through the middle of the mirror ball, and then of the glass one.",
+                "Look at the ground beside the glowing ball and beside the red wall, on both sides of the line."
+            ],
+            "setup": { "triangles": "image" }
+        },
+        {
+            "title": "What each one costs",
+            "text": [
+                "The tags say how long each way takes on your computer: by triangles, a whole image, and by rays, one sample for each pixel. One sample is all noise (*Noise*), and an image takes hundreds.",
+                "They don't grow with the same things. For rays, what counts is the pixels. The triangles hardly matter, because the tree skips nearly all of them (*The BVH*). For triangles, it's the triangles: every one has to be sent and moved, even if nobody sees it, but one more pixel costs next to nothing.",
+                "On a laptop, with nine dragons in place of this one, a million triangles in all, a sample by rays takes half as long again. The image by triangles takes between five and seven times as long."
+            ],
+            "try": [
+                "Make Raytrail's window small, and then as big as it goes. The rays' time goes with it, and the triangles' hardly moves."
+            ]
+        },
+        {
+            "title": "Both at once",
+            "text": [
+                "A film can spend hours on one image. A game has a sixtieth of a second, and for decades there was only time in it for triangles. Since 2018 there have been graphics cards with a part made for walking trees like the one in *The BVH*, and games use both ways: triangles for what the eye sees, and rays for what triangles do badly, which is shadows, mirrors and the light that bounces.",
+                "Even so there's time for very little, a ray or two for each pixel. That's what the left side shows now: a single sample. The rest is up to a filter, which cleans the noise with the pixels around it and with the images before. It does it so well that some games already draw everything with rays."
+            ],
+            "try": [
+                "Look for the places with more grain, and for those with none: where does the light come from in each?"
+            ],
+            "setup": { "samples": 1 }
+        },
+        {
+            "title": "Your two programs",
+            "page": true,
+            "text": [
+                "This is what you've written in these lessons, in one program: rays on the left, and triangles on the right. The scene is the small ray tracer's, and `cut` has cut it into triangles.",
+                "Look at how much they share: the scene, the lamp, and `shade`, which gives the colour. What changes is how three questions are answered. What does this pixel see? One asks every ball, and the other looks up what `cover` kept. Is it in shadow? A ray to the lamp, or the lamp's own map. What's in the mirror? One more ray. The triangles can only tell the sky.",
+                "And that's the end of the course. Raytrail's shaders are these same two programs, grown up: `raytracer.comp` goes by rays, and `lighting.vs` and `lighting.fs`, by triangles. You can read them now, and take yours wherever you like."
+            ],
+            "try": [
+                "Change `split` to 1.8, and then to -1.8: it's all rays, and then all triangles.",
+                "Cut the balls into 6 slices, in `cut(spheres, 16)`: their edges have corners now, but the light on them is still smooth.",
+                "Take the depth test away: in `cover`, write `if true then`. The ground is drawn last, and it covers the balls."
+            ],
+            "code": "code/two_ways.lua"
+        }
+    ],
+    "references": [
+        { "title": "What's the Difference Between Ray Tracing and Rasterization?", "by": "Brian Caulfield, NVIDIA", "url": "https://blogs.nvidia.com/blog/whats-difference-between-ray-tracing-rasterization/" },
+        { "title": "Spatiotemporal Variance-Guided Filtering", "by": "Christoph Schied and others", "url": "https://research.nvidia.com/publication/2017-07_spatiotemporal-variance-guided-filtering-real-time-reconstruction-path-traced" },
+        { "title": "Ray Tracing Resources", "by": "Real-Time Rendering", "url": "https://www.realtimerendering.com/raytracing.html" }
+    ]
+}

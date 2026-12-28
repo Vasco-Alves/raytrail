@@ -41,6 +41,8 @@
 // A lesson with a "scene" (in assets/lessons/scenes) is taken in the lab: its page
 // beside the scene, and each step's "setup" sets the lab up for what it says. One
 // without is a page of its own, all words and figures, and its steps have no setup.
+// A step of a lesson with a scene can be such a page too, with "page": true, for a big
+// figure or a code exercise: the lab is out of sight until the next step that isn't.
 // Its "references" are for reading or watching more (a video: "watch": true), shown
 // at its end; web addresses only.
 //
@@ -256,6 +258,19 @@
 //   "faces":       3D, a pyramid turned by dragging it, and its six triangles as they are on
 //                  the screen, their corners counted: the ones that go anticlockwise are
 //                  drawn.
+//   "facets":      the same ball of triangles three times, of as many slices as a slider
+//                  says, under a light to drag: its colour worked out for each triangle, for
+//                  each corner and for each pixel, and how many times that is.
+//   "highlight":   a surface from the side, a light and an eye to drag, and P as that eye
+//                  sees it. "curve": how bright P is from every side; "halfway": the
+//                  direction halfway between the light and the eye, against the normal;
+//                  "shininess": a slider for it.
+//   "shadow_map":  a scene from the side under a sun to drag, and the map of what it sees:
+//                  a ray from each texel, and how far it goes. "point": P, dragged along the
+//                  surfaces, how far it is from the map and what its texel keeps; "margin":
+//                  the shadows as the map tells them, with a margin on a slider: stripes when
+//                  it's short, and light at the foot of a wall when it's long; "soft": their
+//                  edges, reading as many texels as a slider says.
 //
 // A figure can set an exercise, its "goal", that it checks as the reader drags; the
 // step's "task" says what to do, in words. A goal's target is given, or "random":
@@ -333,6 +348,10 @@
 //                  the two surfaces are told apart and the ball isn't cut off
 //   "faces":       { "front": k }: in the k-th of sixteen views, click the triangles that
 //                  get drawn
+//   "highlight":   { "shine": [surface, light] }: the surface tilted and the light set, in
+//                  degrees from straight up: put the eye where the shine is brightest
+//   "shadow_map":  { "margin": sun }: the sun so many degrees from straight up: the smallest
+//                  margin with no stripes
 //
 // A step's setup holds only what it changes. Entering a step sets the lab up as
 // the lesson starts it (lesson_defaults) and then applies the setup of every step
@@ -350,8 +369,11 @@
 //   "max_bounces":    bounces per path (1-16)
 //   "features":       { "gi", "soft_shadows", "reflections", "refraction": true or false }
 //   "techniques":     { "nee", "cosine", "roulette", "mis", "bvh": true or false }
-//   "compare":        "off", "nee", "cosine", "roulette", "mis" or "bvh": splits the view
+//   "compare":        "off", "nee", "cosine", "roulette", "mis" or "bvh": splits the view;
+//                     "triangles": past the split, the real-time view
 //   "compare_split":  where the split is, across the image (0-1)
+//   "triangles":      what the real-time view shows there: the "image", "each" triangle in a
+//                     colour of its own, or the "distances"
 //   "aperture":       the lens's radius, for depth of field (0-0.5; 0: a pinhole, all sharp)
 //   "focus_distance": how far from the camera things are sharp (0.1-100)
 //   "sky":            the sky's intensity (0-2; 0: black, and no light from it); a step
@@ -402,6 +424,7 @@
 
 #include <raylib.h>
 #include <nlohmann/json_fwd.hpp>
+#include <raytrail/render/renderer.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
 
 #include <filesystem>
@@ -442,6 +465,7 @@ namespace editor::lessons {
 		std::optional<bool> nee, cosine, roulette, mis, bvh;
 		std::optional<Compare> compare;
 		std::optional<float> compare_split;
+		std::optional<raytrail::render::Shown> triangles;
 		std::optional<float> aperture, focus_distance;
 		std::optional<float> sky;
 		std::optional<float> ambient;
@@ -462,7 +486,8 @@ namespace editor::lessons {
 			Shadow, Lambert, Falloff, SkyMap, Bounce, Tint, Series, Hemisphere,
 			MonteCarlo, Estimator, InverseCdf, MisWeights, Roulette,
 			Slabs, Box3d, Bvh, Growth, BoxChance, Cut, Copies,
-			Coverage, Barycentric, PerspectiveMix, DepthBuffer, DepthSteps, Journey, Clip, Faces };
+			Coverage, Barycentric, PerspectiveMix, DepthBuffer, DepthSteps, Journey, Clip, Faces,
+			Facets, Highlight, ShadowMap };
 		Kind kind = Kind::Point;
 		std::vector<std::string> show;
 		std::string goal;          // the exercise ("place", "perpendicular", ...); "" for none
@@ -504,6 +529,7 @@ namespace editor::lessons {
 		std::optional<Image> image;
 		Setup setup;
 		bool has_setup = false;            // the step has a "setup" (only a lesson with a scene can)
+		bool page = false;                 // it takes the whole page, in a lesson with a scene
 	};
 
 	struct Lesson {
@@ -516,6 +542,10 @@ namespace editor::lessons {
 		std::vector<Step> steps;
 		std::vector<Reference> references;
 		bool has_scene() const { return !scene.empty(); }
+		// That step is taken in the lab, beside the scene.
+		bool in_lab(int step) const {
+			return has_scene() && step >= 0 && step < static_cast<int>(steps.size()) && !steps[step].page;
+		}
 	};
 
 	// A part of the course: a few lessons, in order.

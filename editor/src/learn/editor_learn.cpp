@@ -45,6 +45,7 @@ namespace editor {
 		lab.techniques = rt.techniques;
 		lab.compare = rt.compare;
 		lab.compare_split = rt.compare_split;
+		lab.triangles_shown = m_ViewportPanel.triangles.shown;
 		lab.aperture = rt.aperture;
 		lab.focus_distance = rt.focus_distance;
 		lab.cost_scale = rt.bvh_cost_max;
@@ -69,6 +70,7 @@ namespace editor {
 		rt.enable_reflections = lab.reflections;
 		rt.enable_refraction = lab.refraction;
 		rt.compare_split = lab.compare_split;
+		m_ViewportPanel.triangles.shown = lab.triangles_shown;
 		rt.aperture = lab.aperture;
 		rt.focus_distance = lab.focus_distance;
 		rt.bvh_cost_max = lab.cost_scale;
@@ -200,13 +202,15 @@ namespace editor {
 		m_LessonEnvironment = raytrail::scene::environment(raytrail::get_registry());
 		m_PathInspectorPanel.clear();
 		m_LearnPanel.begin(lesson, step);
-		apply_lesson_setup(lessons::setup_at(l, m_LearnPanel.step()));
+		go_to_lesson_step(m_LearnPanel.step());
 	}
 
 	void EditorApp::go_to_lesson_step(int step) {
 		if (!m_LearnPanel.taking()) return;
 		const lessons::Lesson& lesson = m_LearnPanel.lessons()[m_LearnPanel.lesson()];
-		if (lesson.has_scene()) apply_lesson_setup(lessons::setup_at(lesson, step));
+		// A step that is a page sets nothing up: the lab waits, and stops tracing (on_update),
+		// for the next one that isn't.
+		if (lesson.in_lab(step)) apply_lesson_setup(lessons::setup_at(lesson, step));
 	}
 
 	void EditorApp::apply_lesson_setup(const lessons::Setup& s) {
@@ -237,6 +241,7 @@ namespace editor {
 		if (s.reflections) rt.enable_reflections = *s.reflections;
 		if (s.refraction) rt.enable_refraction = *s.refraction;
 		if (s.compare_split) rt.compare_split = *s.compare_split;
+		if (s.triangles) m_ViewportPanel.triangles.shown = *s.triangles;
 		if (s.aperture) rt.aperture = *s.aperture;
 		if (s.focus_distance) rt.focus_distance = *s.focus_distance;
 		auto techniques = rt.techniques;

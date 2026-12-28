@@ -53,6 +53,8 @@ namespace editor {
 	// A format filled in, as a string: fmt(tr("Bounce %d, %s"), n, name). Sentences are
 	// made this way, not with +, so a language can put their pieces in its own order.
 	std::string fmt(const char* format, ...);
+	// A count with its thousands apart, the same in every language: "1 000 002".
+	std::string thousands(int count);
 
 } // namespace editor
 

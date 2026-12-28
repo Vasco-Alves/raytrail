@@ -61,8 +61,10 @@ namespace editor {
 			const float c = std::cos(a), s = std::sin(a);
 			return { p.x * c - p.y * s, p.x * s + p.y * c };
 		}
-		// The direction `a` radians from +x, anticlockwise; and a vector made one long.
+		// The direction `a` radians from +x, anticlockwise; or from straight up, clockwise; and
+		// a vector made one long.
 		inline ImVec2 unit(float a) { return { std::cos(a), std::sin(a) }; }
+		inline ImVec2 from_up(float a) { return { std::sin(a), std::cos(a) }; }
 		inline ImVec2 normalized(ImVec2 v) {
 			const float l = length(v);
 			return l > 1e-6f ? mul(v, 1.0f / l) : v;
@@ -285,6 +287,28 @@ namespace editor {
 			c.dl->AddRect(p.p0, p.p1, rgba(col::border, 1.0f), 6.0f * c.s);
 			plate_words(c, add(p.p0, ImVec2(9.0f * c.s, 5.0f * c.s)), name, rgba(col::text_dim, 1.0f), 0.8f);
 			return p;
+		}
+
+		// The surface a figure stands on: a line across, its inside hatched below it.
+		inline void ground_line(const FigureCanvas& c, float y, float alpha = 1.0f) {
+			const float s = c.s;
+			const float ys = c.screen({ 0.0f, y }).y;
+			c.dl->AddRectFilled(ImVec2(c.p0.x, ys), c.p1, rgba(col::text_faint, 0.14f * alpha));
+			for (float x = c.p0.x - 20.0f * s; x < c.p1.x; x += 14.0f * s)
+				c.dl->AddLine(ImVec2(x + 10.0f * s, ys + 1.0f * s), ImVec2(x, ys + 11.0f * s), rgba(col::text_faint, 0.6f * alpha), 1.0f * s);
+			c.dl->AddLine(ImVec2(c.p0.x, ys), ImVec2(c.p1.x, ys), rgba(col::text_dim, alpha), 2.5f * s);
+		}
+
+		// The sun, or a lamp as far as it: a disc and its rays, a ring round it while it's
+		// under the mouse.
+		inline void sun(const FigureCanvas& c, ImVec2 at, bool hot) {
+			const ImVec2 p = c.screen(at);
+			for (int k = 0; k < 8; ++k) {
+				const ImVec2 u = unit(static_cast<float>(k) * kPi / 4.0f);
+				c.dl->AddLine(add(p, mul(u, 15.0f * c.s)), add(p, mul(u, 21.0f * c.s)), rgba(kLight, 1.0f), 2.0f * c.s);
+			}
+			c.dl->AddCircleFilled(p, 11.0f * c.s, rgba(kLight, 1.0f), 24);
+			if (hot) c.dl->AddCircle(p, 26.0f * c.s, rgba(col::accent, 0.75f), 32, 1.5f * c.s);
 		}
 
 		// An arc around `at` from direction `a` to direction `b` (the smaller way round), `r` pixels out.

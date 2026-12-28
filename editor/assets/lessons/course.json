@@ -63,7 +63,8 @@
             "lessons": [
                 "an_image_is_a_function.json", "ray_sphere_code.json", "a_small_ray_tracer.json",
                 "from_triangles_to_pixels.json", "inside_a_triangle.json", "what_is_in_front.json",
-                "a_vertexs_journey.json"
+                "a_vertexs_journey.json", "a_pixels_colour.json", "shadows_without_rays.json",
+                "two_ways_to_draw.json"
             ]
         }
     ]

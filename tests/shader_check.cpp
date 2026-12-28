@@ -1,6 +1,6 @@
 // Compiles the engine's shaders exactly like the runtime does — every build of the
-// raytracer compute shader (as RaytracerSystem::update_build) and the lighting, depth and
-// sky vertex/fragment pairs (as render::init) — and reports whether they link. Compute
+// raytracer compute shader (as RaytracerSystem::update_build) and the vertex/fragment
+// pairs of the real-time views (as render::init) — and reports whether they link. Compute
 // shaders need a GL 4.3 context, so this opens a hidden window. Run from a directory that
 // contains assets/shaders/.
 //
@@ -82,13 +82,14 @@ int main() {
 	}
 
 	// --- Vertex/fragment pairs: the forward renderer (instanced, with shadow
-	// sampling), its shadow-map depth pass, and the sky behind it ---
-	for (const char* name : { "lighting", "depth", "sky" }) {
-		const std::string base = std::string("assets/shaders/") + name;
-		std::string vs = read_text((base + ".vs").c_str());
-		std::string fs = read_text((base + ".fs").c_str());
+	// sampling), its shadow-map depth pass, how it draws, and the sky behind it ---
+	const std::pair<const char*, const char*> pairs[] = { { "lighting", "lighting" }, { "depth", "depth" }, { "depth", "shown" }, { "sky", "sky" } };
+	for (const auto& [vertex, name] : pairs) {
+		const std::string folder = "assets/shaders/";
+		std::string vs = read_text((folder + vertex + ".vs").c_str());
+		std::string fs = read_text((folder + name + ".fs").c_str());
 		if (vs.empty() || fs.empty()) {
-			printf("SHADER_CHECK_FAIL: could not read %s.vs/.fs\n", base.c_str());
+			printf("SHADER_CHECK_FAIL: could not read %s.vs or %s.fs\n", vertex, name);
 			ok = false;
 			continue;
 		}
