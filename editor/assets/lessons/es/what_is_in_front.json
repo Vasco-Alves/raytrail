@@ -1,0 +1,73 @@
+{
+	"title": "Qué queda delante",
+	"summary": "Los triángulos llegan en cualquier orden, y cada píxel tiene que enseñar el más cercano. Basta con un número por píxel, y ese número es más fino cerca de la cámara que lejos.",
+	"steps": [
+		{
+			"title": "De atrás adelante",
+			"text": [
+				"Dos triángulos cubren el mismo píxel. ¿Cuál de los dos enseña? Un trazador de rayos comparaba distancias a lo largo de su rayo. Pero aquí los triángulos llegan uno detrás de otro, y cada uno se pinta en cuanto llega.",
+				"Lo más sencillo es hacer lo que hace un pintor: primero lo que está lejos, y encima lo que está cerca. Es el **algoritmo del pintor**, y funciona en muchas escenas.",
+				"Pero no en todas. Cada uno de estos tres triángulos tapa el extremo lejano de otro, en círculo: el 1 tapa al 3, el 3 tapa al 2 y el 2 tapa al 1. Sea cual sea el orden, hay píxeles que salen mal. Y lo mismo pasa con dos triángulos que se atraviesan."
+			],
+			"try": [
+				"Haz clic en los triángulos para cambiar el orden en que se pintan. Unos órdenes salen menos mal que otros, pero ninguno de los seis sale bien.",
+				"Pon el ratón sobre un píxel que cubran dos de ellos: abajo verás a qué distancia está cada uno."
+			]
+		},
+		{
+			"title": "Un número por píxel",
+			"text": [
+				"El fallo está en preguntar por triángulos enteros, cuando se puede preguntar en cada píxel. Junto a su color, cada píxel guarda un número: a qué distancia está lo que enseña. Al principio, lo más lejos posible. Cuando llega un triángulo, la distancia que tiene ahí se mezcla de las de sus vértices, como en *Dentro de un triángulo*. Si está más cerca que lo guardado, se pinta el píxel y cambia el número. Si no, no cambia nada.",
+				"Todos esos números juntos son el **búfer de profundidad**, o z-buffer. Es otra vez *El más cercano hasta ahora*, de *Muchos objetos*. Allí, un rayo recorría todos los objetos y recordaba una distancia. Aquí, un triángulo recorre todos sus píxeles, y cada píxel recuerda la suya."
+			],
+			"try": [
+				"Mira cómo se pinta: las cruces son los píxeles donde el triángulo que llega queda detrás de lo que hay.",
+				"Haz clic en los triángulos para cambiar el orden. Ahora siempre sale bien."
+			]
+		},
+		{
+			"title": "Te toca: la prueba de profundidad",
+			"text": [
+				"A `cover` se la llama cuando un triángulo cubre un píxel. `pixel.colour` es lo que enseña el píxel, y `pixel.z`, a qué distancia está eso. Antes de que llegue nada es `math.huge`, infinito: lo que venga está más cerca.",
+				"Tal como está, siempre gana el último que llega, y en la imagen se nota: cada triángulo se pinta encima de los anteriores."
+			],
+			"try": [
+				"Pon el ratón donde se cruzan dos triángulos: verás a qué distancia está cada uno, en el orden en que llegan, y con cuál se queda el píxel.",
+				"Cuando lo resuelvas, dale la vuelta a la prueba, con `z > pixel.z`: no queda nada. Nada está más lejos que el infinito."
+			],
+			"task": "Haz que `cover` pinte el píxel solo si el triángulo está más cerca que lo que el píxel enseña, y que guarde también su distancia."
+		},
+		{
+			"title": "Más finura cerca que lejos",
+			"text": [
+				"Una tarjeta gráfica guarda ese número en pocos bits. Los 24 habituales dan unos 16 millones de números distintos, a repartir entre dos distancias: no se dibuja nada más cerca que el **plano cercano**, ni nada más lejos que el **plano lejano**.",
+				"Pero no se reparten por igual. Lo que se guarda no es la distancia $z$, sino un número que va con $1/z$. Ese sí se puede mezclar a partes iguales en la imagen, y es más fino donde más se nota, cerca de la cámara. El precio se paga lejos.",
+				"Aquí solo hay 16 escalones, todos igual de altos. Debajo, sobre la distancia, los primeros son muy finos, y el último ocupa la mayor parte."
+			],
+			"try": [
+				"Acerca el plano cercano a la cámara: los escalones se amontonan junto a él, y el último se queda con casi todo.",
+				"Aléjalo de la cámara: los escalones se reparten. El plano lejano, en 20, no se ha movido."
+			]
+		},
+		{
+			"title": "Te toca: sepáralas",
+			"text": [
+				"Dos superficies que caen en el mismo escalón tienen el mismo número, y nada dice cuál está delante. En unos píxeles gana una, en otros la otra, y al moverse la cámara se cambian: parpadean. Se llama **z-fighting**.",
+				"Se arregla alejando de la cámara el plano cercano. Pero sin pasarse: lo que quede más cerca que él se recorta, y aquí hay una bola cerca de la cámara."
+			],
+			"task": "Mueve el plano cercano hasta que las dos superficies caigan en escalones distintos, sin recortar la bola."
+		},
+		{
+			"title": "En Raytrail",
+			"text": [
+				"La vista en tiempo real de Raytrail tiene sus planos a 0.05 y a 4000, y 24 bits. Un escalón que empieza a una distancia $z$ mide más o menos esto: $$\\Delta z \\approx \\frac{z^2}{0.05 \\cdot 2^{24}}$$",
+				"A 10 unidades es una diezmilésima. A 100, una centésima. A 1000, 1.2 unidades: dos superficies más juntas que eso pueden parpadear. La distancia va al cuadrado, así que diez veces más lejos es un escalón cien veces más largo.",
+				"El plano lejano no está en la fórmula porque casi no importa: lo que cuesta es tener tan cerca el cercano. A 0.5, todos los escalones serían diez veces más cortos, pero la cámara recortaría todo lo que tuviera a menos de media unidad. El path tracer no guarda estos números: cada rayo busca su superficie más cercana, y esto no le pasa."
+			],
+			"try": [
+				"En Crear, aplasta dos cubos y pon uno una centésima de unidad por delante del otro. Según la fórmula, se distinguen hasta unas 90 unidades de distancia. Aléjate volando a más de 100, y parpadean al moverte."
+			],
+			"image": { "caption": "Una plancha naranja pequeña, media unidad por delante de una azul, vista desde 1000 unidades y ampliada: en la vista en tiempo real y en el path tracer." }
+		}
+	]
+}

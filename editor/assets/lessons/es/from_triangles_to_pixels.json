@@ -1,0 +1,73 @@
+{
+	"title": "De los triángulos a los píxeles",
+	"summary": "La pregunta al revés: no qué ve cada píxel, sino qué píxeles cubre cada triángulo. Así dibujan los juegos, y también la vista de Raytrail mientras editas.",
+	"steps": [
+		{
+			"title": "La pregunta al revés",
+			"text": [
+				"Tu trazador de rayos iba píxel a píxel, y en cada uno preguntaba qué objeto había. Hay otra manera de dibujar: ir triángulo a triángulo, y preguntar de cada uno qué píxeles cubre. Eso es **rasterizar** (*Del espacio a la pantalla*). Así dibujan los juegos, y también la vista de Raytrail mientras editas una escena.",
+				"Con sus tres vértices ya en la imagen, de un triángulo solo queda una pregunta plana: ¿qué píxeles están dentro? Y un píxel responde con un solo punto, su **centro**. Si el centro está dentro, se pinta el píxel entero; si no, no se pinta nada de él."
+			],
+			"try": [
+				"Arrastra un vértice despacio: los píxeles entran y salen de uno en uno, cuando una arista pasa por encima de su centro.",
+				"Haz el triángulo fino como una aguja: deja píxeles sueltos, con huecos entre ellos. Donde pasa entre dos centros, no lo ve ningún píxel."
+			]
+		},
+		{
+			"title": "¿A qué lado?, tres veces",
+			"text": [
+				"Cada **arista** del triángulo, es decir, cada uno de sus lados, parte la imagen en dos. Un punto está dentro cuando queda en el lado del triángulo en las tres.",
+				"A qué lado está lo dice un producto vectorial (*El producto vectorial*). El vector que va de $\\mathbf{A}$ a $\\mathbf{B}$ y el que va de $\\mathbf{A}$ a $\\mathbf{P}$ están los dos tumbados en la imagen, así que el suyo tiene una sola componente, la que sale recta de ella: $$(B_x - A_x)\\,(P_y - A_y) - (B_y - A_y)\\,(P_x - A_x)$$ Es mayor que 0 si $\\mathbf{P}$ queda a la izquierda al ir de $\\mathbf{A}$ a $\\mathbf{B}$, menor que 0 si queda a la derecha, y 0 justo en la arista.",
+				"Así que da la vuelta al triángulo, de A a B, de B a C y de C otra vez a A, y te salen tres números. Si tienen el mismo signo, P está dentro. Da igual en qué sentido vayan los vértices: en el antihorario, los tres son mayores que 0, y en el horario, menores."
+			],
+			"try": [
+				"Saca P por una arista: el número de esa arista cambia de signo cuando el centro pasa al otro lado.",
+				"Lleva un vértice al otro lado del triángulo, más allá de la arista de enfrente: los vértices dan la vuelta al revés, y ahora, dentro, los tres son menores que 0."
+			]
+		},
+		{
+			"title": "Te toca: cubre tantos píxeles",
+			"text": [
+				"Cuántos píxeles cubre un triángulo depende de qué centros atrapa, así que no hay una fórmula. Pero su área da una buena idea: la mitad de la base por la altura, contadas en píxeles.",
+				"Empieza por ahí, y luego mueve un vértice poco a poco hasta que la cuenta sea exacta."
+			],
+			"task": "Mueve los vértices hasta que el triángulo cubra exactamente {k} píxeles."
+		},
+		{
+			"title": "Te toca: dentro o fuera",
+			"text": [
+				"Ahora, en código. La primera función, `side`, dice a qué lado de una arista está un punto. Los puntos son `vec3` con la $z$ a 0, así que el producto vectorial, `cross(u, v)`, lo tiene todo en su última componente, `.z`.",
+				"La segunda, `inside`, ya tiene los tres números. La imagen la llama una vez por píxel, con el centro del píxel. En cuanto `side` funciona, el fondo se ilumina: cada arista del triángulo azul tiñe lo que tiene a su izquierda.",
+				"Los vértices del triángulo azul van en sentido antihorario, y los del rojo, en sentido horario. Hay que pintar los dos."
+			],
+			"try": [
+				"Pon el ratón sobre un píxel que esté junto a una arista: verás sus tres números, y cuál de ellos tiene otro signo.",
+				"Cuando lo resuelvas, quita el caso de los tres menores que 0: el triángulo rojo desaparece. Más adelante servirá para descartar los triángulos que miran hacia otro lado."
+			],
+			"task": "Haz que `side` dé la $z$ del producto vectorial de $\\mathbf{B} - \\mathbf{A}$ y $\\mathbf{P} - \\mathbf{A}$, y que `inside` diga si el punto está en el triángulo."
+		},
+		{
+			"title": "Solo su caja",
+			"text": [
+				"A un píxel no se le pregunta gran cosa. Pero una pantalla tiene dos millones, y una escena puede tener un millón de triángulos: preguntar por todos a todos no se acabaría nunca.",
+				"No hace falta. Un triángulo no cubre ningún píxel a la izquierda de su vértice más a la izquierda, ni por encima del más alto, así que solo se prueban los de su **caja**: el rectángulo justo que lo rodea.",
+				"De esa caja, un triángulo nunca llena más de la mitad, así que al menos la otra mitad se prueba en balde; y con uno largo y fino que cruce la imagen, casi toda. Por eso las tarjetas gráficas preguntan primero por bloques enteros de píxeles, y se saltan de una vez los que quedan enteros en el lado malo de una arista."
+			],
+			"try": [
+				"Estira el triángulo hasta que sea una tira larga y fina, de una esquina de la imagen a la otra: casi todo lo que prueba es en balde.",
+				"Ahora ponle una arista horizontal y otra vertical, a lo largo de los lados de su caja: mejor que esto, imposible."
+			]
+		},
+		{
+			"title": "Ni huecos ni repetidos",
+			"text": [
+				"Una superficie son muchos triángulos que comparten aristas. ¿Y si el centro de un píxel cae justo en una arista compartida? Si la arista cuenta para los dos, el píxel se pinta dos veces, y en algo transparente se notaría. Si no cuenta para ninguno, queda un hueco.",
+				"Por eso hay una regla, siempre la misma, que se lo da a uno solo. La habitual es la **regla de arriba y a la izquierda**: un píxel que está justo en una arista se pinta si esa arista es de las de arriba o de las de la izquierda del triángulo. La arista que está a la izquierda de un triángulo está a la derecha de su vecino, así que solo lo pinta uno de los dos.",
+				"En Raytrail, de todo esto se encarga la tarjeta gráfica. La vista pregunta por un solo punto de cada píxel, su centro, y por eso sus bordes tienen escalones mientras editas. El path tracer no los tiene: lanza muchos rayos por cada píxel, como en *Antialiasing*."
+			],
+			"try": [
+				"Arrastra los vértices de la arista que comparten. Van de centro en centro, y aun así hay sitios donde la arista no pasa por ningún otro centro."
+			]
+		}
+	]
+}

@@ -34,11 +34,11 @@
             "text": [
                 "A point is in shadow when something stands between it and the lamp. And you already have what finds things in a direction, `nearest`. All it takes is another ray, from $\\mathbf{P}$ to the lamp: a **shadow ray** (*Shadows and direct light*).",
                 "Give it the whole way as its direction, $\\mathbf{L} - \\mathbf{P}$, and at $t = 1$ it's at the lamp. So a hit before 1 is in the way, and one after it is behind the lamp.",
-                "Mind its own surface. $\\mathbf{P}$ is rounded, and as often as not it's a hair under the surface: from there, the first thing the ray meets is the surface it leaves (*Diffuse surfaces*). So it starts a thousandth further out, at `P + 0.001 * n`. Raytrail's path tracer does it too:",
+                "Mind its own surface. $\\mathbf{P}$ is rounded, and as often as not it's a hair under the surface: from there, the first thing the ray meets is the surface it leaves (*Diffuse surfaces*). So it starts a thousandth further out, at `P + 0.001 * n`. Raytrail's path tracer does it too: its `hit.lift` is that thousandth, and a bit more where a model is curved.",
                 {
                     "glsl": [
                         "shadow_origin = ray.origin + ray.direction * hit.t",
-                        "              + hit.normal * 0.001;"
+                        "              + hit.own_normal * hit.lift;"
                     ],
                     "from": "engine/assets/shaders/raytracer.comp"
                 }

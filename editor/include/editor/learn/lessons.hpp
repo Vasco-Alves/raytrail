@@ -227,6 +227,35 @@
 //   "copies":      the world, with three copies of a model and a ray to drag among them,
 //                  and the model's own space, with its one tree and the ray as each copy
 //                  whose box it crosses sees it.
+//   "coverage":    a triangle over an image of coarse pixels, its corners dragged, and the
+//                  pixels whose centre it covers. "sides": a point P, dragged from pixel to
+//                  pixel, and the three numbers that say which side of each edge it is on;
+//                  "box": the pixels in the box round it, the ones that get tested, and how
+//                  many are for nothing; "shared": two triangles that share an edge, and
+//                  the pixels right on it painted twice, not at all, and once by the rule.
+//   "barycentric": a triangle and a point P in it, all dragged, the three parts P cuts it
+//                  into, and their shares of it, the corners' weights. "mix": a colour at
+//                  each corner, mixed by the weights.
+//   "perspective_mix": a wall of even planks from above, its ends dragged, and its image; a
+//                  place along that, on a slider, and where on the wall it is, mixing the
+//                  ends in equal parts and counting their distances.
+//   "depth_buffer": three triangles that cover each other in a circle, painted one after
+//                  another beside what should be seen; a click paints one last.
+//                  "distance": the distance each pixel keeps, and so what goes over what.
+//   "depth_steps": a depth buffer of 16 steps, from the near plane, on a slider, to the far
+//                  one: where each step starts. "surfaces": a ball nearby and two surfaces
+//                  far away, told apart when they fall in different steps.
+//   "journey":     a corner Q of a house on the house's own axes, in the world, on the
+//                  camera's axes and on the screen, by M, V and P; the house and the camera
+//                  dragged in the world. "programs": in their place, the stages a triangle
+//                  goes through in the graphics card, and the two the reader writes.
+//   "clip":        a triangle from the side, its corners dragged, cut by the camera's near
+//                  plane, and where dividing would draw a corner behind the eye. "boxes": in
+//                  its place, a camera from above that turns, and the objects whose box is
+//                  in what it sees, some of them for nothing.
+//   "faces":       3D, a pyramid turned by dragging it, and its six triangles as they are on
+//                  the screen, their corners counted: the ones that go anticlockwise are
+//                  drawn.
 //
 // A figure can set an exercise, its "goal", that it checks as the reader drags; the
 // step's "task" says what to do, in words. A goal's target is given, or "random":
@@ -296,6 +325,14 @@
 //                  cut's cost is told as it is let go
 //   "copies":      { "take": k }: one copy, placed by a turn, a scale and a move, and a ray,
 //                  the k-th of nine such: drag the ray to where the model sees it
+//   "coverage":    { "cover": k }: move the corners so that it covers k pixels ({k}; random:
+//                  15 to 70)
+//   "barycentric": { "weigh": [a, b, c] }: put P where its weights are those ({x}, {y}, {z};
+//                  random: in tenths)
+//   "depth_steps": { "apart": k }: in the k-th of seven scenes, move the near plane so that
+//                  the two surfaces are told apart and the ball isn't cut off
+//   "faces":       { "front": k }: in the k-th of sixteen views, click the triangles that
+//                  get drawn
 //
 // A step's setup holds only what it changes. Entering a step sets the lab up as
 // the lesson starts it (lesson_defaults) and then applies the setup of every step
@@ -424,7 +461,8 @@ namespace editor::lessons {
 			Normal, Closest, PixelSamples, Scatter, Gamma, Reflect, Refract, Camera, Lens,
 			Shadow, Lambert, Falloff, SkyMap, Bounce, Tint, Series, Hemisphere,
 			MonteCarlo, Estimator, InverseCdf, MisWeights, Roulette,
-			Slabs, Box3d, Bvh, Growth, BoxChance, Cut, Copies };
+			Slabs, Box3d, Bvh, Growth, BoxChance, Cut, Copies,
+			Coverage, Barycentric, PerspectiveMix, DepthBuffer, DepthSteps, Journey, Clip, Faces };
 		Kind kind = Kind::Point;
 		std::vector<std::string> show;
 		std::string goal;          // the exercise ("place", "perpendicular", ...); "" for none

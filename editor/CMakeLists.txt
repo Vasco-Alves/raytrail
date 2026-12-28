@@ -14,6 +14,7 @@ set(EDITOR_SOURCES
     "src/learn/figures_light.cpp"
     "src/learn/figures_noise.cpp"
     "src/learn/figures_speed.cpp"
+    "src/learn/figures_raster.cpp"
     "src/learn/learn_panel.cpp"
     "src/learn/lessons.cpp"
     "src/panels/animation_panel.cpp"

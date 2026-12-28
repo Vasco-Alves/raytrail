@@ -365,8 +365,8 @@ int main() {
 		check(depth_of(deep.m_nodes, held) == raytrail::raytracing::MODEL_BVH_MAX_DEPTH && held == 101,
 			"a model's tree stops at its depth, every triangle in a leaf");
 		float t = 0.0f;
-		Vector3 n{};
-		check(deep.intersect({ 1.0f, 1.0f, 4.0f }, { 0.0f, 0.0f, -1.0f }, t, n) && std::abs(t - 5.0f) < 1e-4f,
+		uint32_t which = 0;
+		check(deep.intersect({ 1.0f, 1.0f, 4.0f }, { 0.0f, 0.0f, -1.0f }, t, which) && std::abs(t - 5.0f) < 1e-4f && which == 100,
 			"and a ray finds the triangle behind them");
 
 		raytrail::Registry row;

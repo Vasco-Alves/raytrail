@@ -103,35 +103,25 @@ namespace raytrail::raytracing {
 			m_triangle_indices.clear();
 			local_bounds = AABB();
 
-			// 1. Extract Triangles
+			// 1. The triangles, each vertex with its normal if the file has them, in the
+			// model's space (a normal through the inverse transpose, as the world's are)
+			const Matrix& to_model = model.transform;
+			const Matrix  back = MatrixInvert(to_model);
 			for (int m = 0; m < model.meshCount; m++) {
 				const ::Mesh& mesh = model.meshes[m];
-				int triangle_count = mesh.triangleCount;
-				float* vertices = mesh.vertices;
-				unsigned short* indices = mesh.indices;
-
-				for (int i = 0; i < triangle_count; i++) {
-					Triangle t;
-					if (indices != nullptr) {
-						int i0 = indices[i * 3 + 0] * 3; int i1 = indices[i * 3 + 1] * 3; int i2 = indices[i * 3 + 2] * 3;
-						t.v0 = { vertices[i0], vertices[i0 + 1], vertices[i0 + 2] };
-						t.v1 = { vertices[i1], vertices[i1 + 1], vertices[i1 + 2] };
-						t.v2 = { vertices[i2], vertices[i2 + 1], vertices[i2 + 2] };
-					} else {
-						int i0 = (i * 3 + 0) * 3; int i1 = (i * 3 + 1) * 3; int i2 = (i * 3 + 2) * 3;
-						t.v0 = { vertices[i0], vertices[i0 + 1], vertices[i0 + 2] };
-						t.v1 = { vertices[i1], vertices[i1 + 1], vertices[i1 + 2] };
-						t.v2 = { vertices[i2], vertices[i2 + 1], vertices[i2 + 2] };
+				for (int i = 0; i < mesh.triangleCount; i++) {
+					Vector3 at[3], normals[3];
+					for (int k = 0; k < 3; k++) {
+						const int j = 3 * (mesh.indices ? mesh.indices[i * 3 + k] : i * 3 + k);
+						at[k] = Vector3Transform({ mesh.vertices[j], mesh.vertices[j + 1], mesh.vertices[j + 2] }, to_model);
+						local_bounds.grow(at[k]);
+						if (!mesh.normals) continue;
+						const float x = mesh.normals[j], y = mesh.normals[j + 1], z = mesh.normals[j + 2];
+						normals[k] = { back.m0 * x + back.m1 * y + back.m2 * z, back.m4 * x + back.m5 * y + back.m6 * z,
+							back.m8 * x + back.m9 * y + back.m10 * z };
 					}
-
-					t.v0 = Vector3Transform(t.v0, model.transform);
-					t.v1 = Vector3Transform(t.v1, model.transform);
-					t.v2 = Vector3Transform(t.v2, model.transform);
-
-					local_bounds.grow(t.v0);
-					local_bounds.grow(t.v1);
-					local_bounds.grow(t.v2);
-
+					Triangle t{ at[0], at[1], at[2] };
+					t.set_normals(mesh.normals ? normals : nullptr);
 					m_triangles.push_back(t);
 				}
 			}
@@ -148,18 +138,19 @@ namespace raytrail::raytracing {
 			subdivide(0, 0, static_cast<uint32_t>(m_triangle_indices.size()));
 		}
 
-		// The nearest triangle hit closer than max_t (model-space units); a caller
-		// that already has a hit elsewhere passes its distance to prune the walk.
-		bool intersect(const Vector3& local_origin, const Vector3& local_dir, float& out_t, Vector3& out_normal,
+		// The nearest triangle hit closer than max_t (model-space units), which of
+		// m_triangles; a caller that already has a hit elsewhere passes its distance
+		// to prune the walk.
+		bool intersect(const Vector3& local_origin, const Vector3& local_dir, float& out_t, uint32_t& out_triangle,
 			float max_t = FLT_MAX) const {
 			detail::NoCost none;
-			return intersect(local_origin, local_dir, out_t, out_normal, max_t, none);
+			return intersect(local_origin, local_dir, out_t, out_triangle, max_t, none);
 		}
 
 		// The same query, telling `cost` (a BvhListener) what it does: the nodes
 		// it enters and the triangles it tests.
 		template <class Cost>
-		bool intersect(const Vector3& local_origin, const Vector3& local_dir, float& out_t, Vector3& out_normal,
+		bool intersect(const Vector3& local_origin, const Vector3& local_dir, float& out_t, uint32_t& out_triangle,
 			float max_t, Cost& cost) const {
 			if (m_nodes.empty()) return false;
 
@@ -200,9 +191,7 @@ namespace raytrail::raytracing {
 							if (t > 0.001f && t < closest_t) {
 								closest_t = t;
 								hit = true;
-								Vector3 edge1 = Vector3Subtract(tri.v1, tri.v0);
-								Vector3 edge2 = Vector3Subtract(tri.v2, tri.v0);
-								out_normal = Vector3Normalize(Vector3CrossProduct(edge1, edge2));
+								out_triangle = m_triangle_indices[i];
 							}
 						}
 					}
@@ -564,8 +553,7 @@ namespace raytrail::raytracing {
 			Cost&           cost) const {
 			if (m_nodes.empty()) return std::nullopt;
 
-			float    best_t = max_dist;
-			Vector3  best_n{};
+			PrimHit  best{ max_dist };
 			uint32_t best_prim = UINT32_MAX;
 
 			// Explicit stack — avoids recursion overhead, keeps hot data in registers
@@ -577,7 +565,7 @@ namespace raytrail::raytracing {
 				const uint32_t index = stack[--top];
 				const BVHNode& node = m_nodes[index];
 
-				if (node.bounds.intersect(origin, inv_dir, best_t) == FLT_MAX) {
+				if (node.bounds.intersect(origin, inv_dir, best.t) == FLT_MAX) {
 					cost.popped(false, index, false);
 					continue; // whole subtree is behind us or farther than best hit
 				}
@@ -587,21 +575,20 @@ namespace raytrail::raytracing {
 				if (node.is_leaf()) {
 					for (uint32_t i = node.first_triangle_index;
 						i < node.first_triangle_index + node.triangle_count; ++i) {
-						float t; Vector3 n;
+						PrimHit found;
 						cost.testing(m_prim_indices[i]);
-						const bool hit = test_primitive(m_prim_indices[i], origin, dir, best_t, t, n, cost);
-						cost.tested(m_prim_indices[i], hit, hit ? t : FLT_MAX);
+						const bool hit = test_primitive(m_prim_indices[i], origin, dir, best.t, found, cost);
+						cost.tested(m_prim_indices[i], hit, hit ? found.t : FLT_MAX);
 						if (hit) {
-							best_t = t;
-							best_n = n;
+							best = found;
 							best_prim = m_prim_indices[i];
 						}
 					}
 				} else {
 					// Visit the nearer child first so we find a close hit quickly
 					// and prune more of the tree on subsequent nodes.
-					float tL = m_nodes[node.left_child].bounds.intersect(origin, inv_dir, best_t);
-					float tR = m_nodes[node.right_child()].bounds.intersect(origin, inv_dir, best_t);
+					float tL = m_nodes[node.left_child].bounds.intersect(origin, inv_dir, best.t);
+					float tR = m_nodes[node.right_child()].bounds.intersect(origin, inv_dir, best.t);
 					cost.opened(false, index, tL, tR);
 
 					if (tL != FLT_MAX && tR != FLT_MAX) {
@@ -619,7 +606,7 @@ namespace raytrail::raytracing {
 			}
 
 			if (best_prim == UINT32_MAX) return std::nullopt;
-			return hit_payload(best_prim, best_t, best_n, origin, dir);
+			return hit_payload(best_prim, best, origin, dir);
 		}
 
 		// ----------------------------------------------------------
@@ -638,27 +625,25 @@ namespace raytrail::raytracing {
 
 		template <class Cost>
 		std::optional<HitPayload> traverse_all(const Vector3& origin, const Vector3& dir, float max_dist, Cost& cost) const {
-			float    best_t = max_dist;
-			Vector3  best_n{};
+			PrimHit  best{ max_dist };
 			uint32_t best_prim = UINT32_MAX;
 			for (const uint32_t i : m_prim_indices) {
-				float t; Vector3 n;
-				if (test_primitive(i, origin, dir, best_t, t, n, cost)) {
-					best_t = t;
-					best_n = n;
+				PrimHit found;
+				if (test_primitive(i, origin, dir, best.t, found, cost)) {
+					best = found;
 					best_prim = i;
 				}
 			}
 			if (best_prim == UINT32_MAX) return std::nullopt;
-			return hit_payload(best_prim, best_t, best_n, origin, dir);
+			return hit_payload(best_prim, best, origin, dir);
 		}
 
 		bool occluded_all(const Vector3& origin, const Vector3& dir, float max_dist, bool& glass) const {
 			glass = false;
 			detail::NoCost none;
 			for (const uint32_t i : m_prim_indices) {
-				float t; Vector3 n;
-				if (!test_primitive(i, origin, dir, max_dist, t, n, none)) continue;
+				PrimHit found;
+				if (!test_primitive(i, origin, dir, max_dist, found, none)) continue;
 				if (m_prims[i].surface.transmission <= 0.0f) return true;
 				glass = true;
 			}
@@ -702,10 +687,10 @@ namespace raytrail::raytracing {
 					for (uint32_t i = node.first_triangle_index;
 						i < node.first_triangle_index + node.triangle_count; ++i) {
 						const uint32_t prim = m_prim_indices[i];
-						float t; Vector3 n;
+						PrimHit found;
 						listener.testing(prim);
-						const bool hit = test_primitive(prim, origin, dir, max_dist, t, n, listener);
-						listener.tested(prim, hit, hit ? t : FLT_MAX);
+						const bool hit = test_primitive(prim, origin, dir, max_dist, found, listener);
+						listener.tested(prim, hit, hit ? found.t : FLT_MAX);
 						if (!hit) continue;
 						if (m_prims[prim].surface.transmission <= 0.0f) return true;
 						glass = true;
@@ -726,9 +711,9 @@ namespace raytrail::raytracing {
 		// failed, to tell a miss from a hit beyond the best one.
 		float distance_to(uint32_t prim, const Vector3& origin, const Vector3& dir) const {
 			if (prim >= m_prims.size()) return FLT_MAX;
-			float t; Vector3 n;
+			PrimHit found;
 			detail::NoCost none;
-			return test_primitive(prim, origin, dir, FLT_MAX, t, n, none) ? t : FLT_MAX;
+			return test_primitive(prim, origin, dir, FLT_MAX, found, none) ? found.t : FLT_MAX;
 		}
 
 		bool empty() const { return m_nodes.empty(); }
@@ -761,17 +746,46 @@ namespace raytrail::raytracing {
 
 
 	private:
-		// The hit on primitive `prim` at distance t along the ray, with its
-		// surface: read once, for the hit that won, not for every closer
-		// candidate found on the way.
-		HitPayload hit_payload(uint32_t prim_idx, float t, const Vector3& n, const Vector3& origin, const Vector3& dir) const {
+		// Where a ray meets a primitive: how far, and the surface's normal there,
+		// pointing out of it (a plane's faces the ray). A model gives which of its
+		// triangles instead.
+		struct PrimHit {
+			float    t = FLT_MAX;
+			Vector3  normal{};
+			uint32_t triangle = 0;
+		};
+
+		// A normal of a primitive's own space in the world, not of length 1: through
+		// the inverse transpose, so that uneven scale keeps it off the surface.
+		static Vector3 normal_to_world(const Prim& prim, const Vector3& n) {
+			const Matrix& inv = prim.inv_world;
+			return { n.x * inv.m0 + n.y * inv.m1 + n.z * inv.m2, n.x * inv.m4 + n.y * inv.m5 + n.z * inv.m6,
+				n.x * inv.m8 + n.y * inv.m9 + n.z * inv.m10 };
+		}
+
+		// A hit with its surface: worked out once, for the one that won, not for
+		// every closer candidate found on the way.
+		HitPayload hit_payload(uint32_t prim_idx, const PrimHit& hit, const Vector3& origin, const Vector3& dir) const {
 			const Prim& prim = m_prims[prim_idx];
 			HitPayload p{};
 			p.entity = prim.entity;
-			p.hit_distance = t;
-			p.hit_point = Vector3Add(origin, Vector3Scale(dir, t));
-			p.front_face = Vector3DotProduct(dir, n) < 0.0f;
-			p.normal = p.front_face ? n : Vector3Scale(n, -1.0f);
+			p.hit_distance = hit.t;
+			p.hit_point = Vector3Add(origin, Vector3Scale(dir, hit.t));
+			p.lift = RAY_LIFT;
+			if (prim.kind == Prim::Kind::Model) {
+				const Vector3 point = Vector3Transform(p.hit_point, prim.inv_world);
+				const Vector3 to = Vector3Subtract(Vector3Transform(Vector3Add(p.hit_point, dir), prim.inv_world), point);
+				const TriangleFacing f = triangle_facing(prim.blas->m_triangles[hit.triangle], point, to);
+				const Vector3 own = normal_to_world(prim, f.own);
+				const float   scale = 1.0f / Vector3Length(own); // of a height over the triangle, in the world
+				p.front_face = f.front;
+				p.own_normal = Vector3Scale(own, scale);
+				p.normal = in_sight(Vector3Normalize(normal_to_world(prim, f.mixed)), dir);
+				p.lift += f.height * scale;
+			} else {
+				p.front_face = Vector3DotProduct(dir, hit.normal) < 0.0f;
+				p.normal = p.own_normal = p.front_face ? hit.normal : Vector3Scale(hit.normal, -1.0f);
+			}
 			p.base_color = prim.surface.base_color;
 			p.roughness = prim.surface.roughness;
 			p.metallic = prim.surface.metallic;
@@ -875,10 +889,8 @@ namespace raytrail::raytracing {
 		}
 
 		// ----------------------------------------------------------
-		// Primitive intersection: the distance and normal of a hit closer than
-		// max_dist. The normal points out of the surface (a plane's faces the
-		// ray); traverse() flips it for back faces. A shape counts as one test
-		// in `cost`; a model, through its triangle BVH.
+		// Primitive intersection: the hit closer than max_dist, if there is one. A
+		// shape counts as one test in `cost`; a model, through its triangle BVH.
 		// ----------------------------------------------------------
 		template <class Cost>
 		bool test_primitive(
@@ -886,8 +898,7 @@ namespace raytrail::raytracing {
 			const Vector3& origin,
 			const Vector3& dir,
 			float          max_dist,
-			float&         out_t,
-			Vector3&       out_normal,
+			PrimHit&       out,
 			Cost&          cost) const {
 			const Prim& prim = m_prims[prim_idx];
 			float t_hit = FLT_MAX;
@@ -897,7 +908,7 @@ namespace raytrail::raytracing {
 			case Prim::Kind::Sphere: {
 				if (!intersect_sphere(origin, dir, prim.centre, prim.radius, t_hit) || t_hit >= max_dist) return false;
 				const Vector3 hp = Vector3Add(origin, Vector3Scale(dir, t_hit));
-				out_normal = Vector3Normalize(Vector3Subtract(hp, prim.centre));
+				out.normal = Vector3Normalize(Vector3Subtract(hp, prim.centre));
 				break;
 			}
 			case Prim::Kind::Ellipsoid: {
@@ -920,10 +931,7 @@ namespace raytrail::raytracing {
 				if (t_hit >= max_dist) return false;
 				// Normal: the local hit point through the inverse transpose.
 				const Vector3 lh = Vector3Add(lo, Vector3Scale(ld, tl));
-				out_normal = Vector3Normalize({
-					inv.m0 * lh.x + inv.m1 * lh.y + inv.m2 * lh.z,
-					inv.m4 * lh.x + inv.m5 * lh.y + inv.m6 * lh.z,
-					inv.m8 * lh.x + inv.m9 * lh.y + inv.m10 * lh.z });
+				out.normal = Vector3Normalize(normal_to_world(prim, lh));
 				break;
 			}
 			case Prim::Kind::Plane: {
@@ -933,11 +941,11 @@ namespace raytrail::raytracing {
 				const Vector3 d = Vector3Subtract(Vector3Add(origin, Vector3Scale(dir, t_hit)), prim.centre);
 				if (std::abs(Vector3DotProduct(d, prim.plane_x)) > detail::PLANE_HALF_EXTENT ||
 					std::abs(Vector3DotProduct(d, prim.plane_z)) > detail::PLANE_HALF_EXTENT) return false;
-				out_normal = Vector3DotProduct(pn, dir) < 0.0f ? pn : Vector3Scale(pn, -1.0f);
+				out.normal = Vector3DotProduct(pn, dir) < 0.0f ? pn : Vector3Scale(pn, -1.0f);
 				break;
 			}
 			case Prim::Kind::Cube:
-				if (!intersect_obb(origin, dir, prim.world, prim.inv_world, t_hit, out_normal) || t_hit >= max_dist) return false;
+				if (!intersect_obb(origin, dir, prim.world, prim.inv_world, t_hit, out.normal) || t_hit >= max_dist) return false;
 				break;
 			case Prim::Kind::Model: {
 				// Two-level BVH: the ray into the model's space, then its triangles.
@@ -947,25 +955,19 @@ namespace raytrail::raytracing {
 				const float scale = Vector3Length(ld_raw); // a world distance d spans d*scale locally
 				const Vector3 ld = Vector3Normalize(ld_raw);
 				float t_local;
-				Vector3 n;
 				// The best hit so far, in model units, prunes the triangle walk.
-				if (!prim.blas->intersect(lo, ld, t_local, n, max_dist * scale, cost)) return false;
+				if (!prim.blas->intersect(lo, ld, t_local, out.triangle, max_dist * scale, cost)) return false;
 				// The exact world distance, from the hit point brought back to world space.
 				const Vector3 world_hit = Vector3Transform(Vector3Add(lo, Vector3Scale(ld, t_local)), prim.world);
 				t_hit = Vector3Distance(origin, world_hit);
 				if (t_hit >= max_dist) return false;
-				// Normal through the inverse transpose (translation ignored).
-				out_normal = Vector3Normalize({
-					n.x * inv.m0 + n.y * inv.m1 + n.z * inv.m2,
-					n.x * inv.m4 + n.y * inv.m5 + n.z * inv.m6,
-					n.x * inv.m8 + n.y * inv.m9 + n.z * inv.m10 });
 				break;
 			}
 			case Prim::Kind::None:
 				return false;
 			}
 
-			out_t = t_hit;
+			out.t = t_hit;
 			return true;
 		}
 	};

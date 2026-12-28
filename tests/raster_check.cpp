@@ -1,9 +1,15 @@
 // Dev tool: checks that the real-time views light a scene as the path tracer
-// does. It draws a few small scenes with both, render::render_world and the CPU
-// path tracer, and compares the colours at points of each. The views have their
-// own copy of the tracer's formulas (lighting.fs), so a change to one side alone
-// shows here: run it after touching the BRDF, a light's units or falloff, how a
-// colour becomes light, or the tone curve, on either side.
+// does. It draws a few small scenes with render::render_world and with the path
+// tracer, on the CPU and on the GPU, and compares the colours at points of each.
+// The views have their own copy of the tracer's formulas (lighting.fs), and the
+// GPU's tracer another (raytracer.comp), so a change to one side alone shows here:
+// run it after touching the BRDF, a light's units or falloff, how a colour becomes
+// light, or the tone curve, on any of them.
+//
+// Each scene twice: with spheres, and with coarse balls of triangles in their
+// place, turned and squashed. A model looks smooth because the normals of its
+// vertices are mixed over each triangle: by the GPU itself in the views, and by the
+// tracer where a ray meets it.
 //
 // The scenes hold what both can work out: a row of balls too far apart to light
 // one another, nothing between them and their light. There the two agree to a
@@ -18,6 +24,7 @@
 #include <raylib.h>
 #include <raymath.h>
 
+#include <raytrail/assets/assets.hpp>
 #include <raytrail/core/engine.hpp>
 #include <raytrail/core/vfs.hpp>
 #include <raytrail/ecs/components.hpp>
@@ -30,6 +37,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <vector>
 
 using namespace raytrail::components;
@@ -60,11 +70,12 @@ namespace {
 		float tolerance = 3.0f; // levels of 255, per channel
 	};
 
-	raytrail::Entity add(const char* name, Vector3 position, Vector3 rotation = {}) {
+	raytrail::Entity add(const char* name, Vector3 position, Vector3 rotation = {}, Vector3 scale = { 1.0f, 1.0f, 1.0f }) {
 		auto e = raytrail::get_registry().create_entity();
 		TransformComponent t;
 		t.position = position;
 		t.rotation = rotation;
+		t.scale = scale;
 		e.add_component(t);
 		e.add_component(TagComponent{ name });
 		return e;
@@ -72,17 +83,51 @@ namespace {
 
 	float ball_x(size_t i, size_t count) { return (static_cast<float>(i) - 0.5f * static_cast<float>(count - 1)) * kSpacing; }
 
-	void build(const Scene& scene) {
+	// A ball of radius 1 with few faces, 16 around and 10 from pole to pole, each of
+	// its vertices with the round ball's normal there: written as a file and loaded.
+	raytrail::assets::ModelId coarse_ball(const std::string& path) {
+		constexpr int kAround = 16, kDown = 10;
+		std::ofstream file(path);
+		for (int i = 0; i <= kDown; ++i) {
+			for (int j = 0; j < kAround; ++j) {
+				const float theta = PI * static_cast<float>(i) / kDown, phi = 2.0f * PI * static_cast<float>(j) / kAround;
+				const Vector3 p = { std::sin(theta) * std::cos(phi), std::cos(theta), std::sin(theta) * std::sin(phi) };
+				file << "v " << p.x << ' ' << p.y << ' ' << p.z << "\nvn " << p.x << ' ' << p.y << ' ' << p.z << '\n';
+			}
+		}
+		const auto triangle = [&](int a, int b, int c) {
+			file << 'f';
+			for (const int k : { a, b, c }) file << ' ' << k + 1 << "//" << k + 1;
+			file << '\n';
+		};
+		for (int i = 0; i < kDown; ++i) {
+			for (int j = 0; j < kAround; ++j) {
+				const int a = i * kAround + j, b = i * kAround + (j + 1) % kAround;
+				if (i > 0) triangle(a, b, a + kAround);
+				if (i + 1 < kDown) triangle(b, b + kAround, a + kAround);
+			}
+		}
+		file.close();
+		return raytrail::assets::load_model(path.c_str());
+	}
+
+	// With `model`, that one in the spheres' place.
+	void build(const Scene& scene, raytrail::assets::ModelId model) {
 		auto& reg = raytrail::get_registry();
 		reg.clear();
 		raytrail::scene::set_environment(reg, scene.sky);
 		for (size_t i = 0; i < scene.balls.size(); ++i) {
 			const Ball& b = scene.balls[i];
-			auto e = add("Ball", { ball_x(i, scene.balls.size()), 0.0f, 0.0f });
-			Shape3DComponent shape;
-			shape.type = Shape3DComponent::Sphere;
-			shape.color = b.color;
-			e.add_component(shape);
+			const Vector3 at = { ball_x(i, scene.balls.size()), 0.0f, 0.0f };
+			auto e = model.handle ? add("Ball", at, { 25.0f, 40.0f, 15.0f }, { 1.05f, 0.9f, 1.2f }) : add("Ball", at);
+			if (model.handle) {
+				e.add_component(Model3DComponent{ model, b.color });
+			} else {
+				Shape3DComponent shape;
+				shape.type = Shape3DComponent::Sphere;
+				shape.color = b.color;
+				e.add_component(shape);
+			}
 			if (!b.material) continue;
 			MaterialComponent m;
 			m.albedo = b.color;
@@ -153,43 +198,49 @@ namespace {
 		return { sum.x / 25.0f, sum.y / 25.0f, sum.z / 25.0f };
 	}
 
-	// Draws and traces the scene and compares them at five points of every ball
-	// and between them, where the sky shows. False when some are too far apart.
-	bool agrees(RaytracerSystem& tracer, const Scene& scene) {
-		build(scene);
+	// Draws the scene, traces it with each tracer and compares them at five points of
+	// every ball and between them, where the sky shows. False when some are too far
+	// apart.
+	bool agrees(std::vector<RaytracerSystem*> tracers, const Scene& scene, raytrail::assets::ModelId model) {
+		build(scene, model);
 		const float pixels_per_unit = kWidth / ((scene.balls.size() - 1) * kSpacing + 4.0f);
 		CameraComponent camera;
 		camera.target = { 0.0f, 0.0f, 0.0f };
 		camera.fov = 2.0f * std::atan(0.5f * kHeight / pixels_per_unit / kEye) * RAD2DEG;
 		TransformComponent eye;
 		eye.position = { 0.0f, 0.0f, kEye };
-		const Image drawn = draw(scene, camera, eye), traced = trace(tracer, scene, camera, eye);
-
-		float worst = 0.0f;
-		char where[160] = "";
-		const auto compare = [&](const char* point, size_t ball, float x, float y) {
-			const Vector3 a = level(drawn, x, y, pixels_per_unit), b = level(traced, x, y, pixels_per_unit);
-			const float d = std::max({ std::abs(a.x - b.x), std::abs(a.y - b.y), std::abs(a.z - b.z) });
-			if (d <= worst) return;
-			worst = d;
-			std::snprintf(where, sizeof(where), "%s ball %d: %.0f %.0f %.0f drawn, %.0f %.0f %.0f traced", point,
-				static_cast<int>(ball) + 1, a.x, a.y, a.z, b.x, b.y, b.z);
-		};
-		for (size_t i = 0; i < scene.balls.size(); ++i) {
-			const float x = ball_x(i, scene.balls.size());
-			compare("the middle of", i, x, 0.0f);
-			compare("the top of", i, x, 0.6f);
-			compare("the bottom of", i, x, -0.6f);
-			compare("the left of", i, x - 0.6f, 0.0f);
-			compare("the right of", i, x + 0.6f, 0.0f);
-			if (i + 1 < scene.balls.size()) compare("the sky after", i, x + 0.5f * kSpacing, 0.0f);
+		const Image drawn = draw(scene, camera, eye);
+		bool all = true;
+		for (RaytracerSystem* tracer : tracers) {
+			const Image traced = trace(*tracer, scene, camera, eye);
+			float worst = 0.0f;
+			char where[160] = "";
+			const auto compare = [&](const char* point, size_t ball, float x, float y) {
+				const Vector3 a = level(drawn, x, y, pixels_per_unit), b = level(traced, x, y, pixels_per_unit);
+				const float d = std::max({ std::abs(a.x - b.x), std::abs(a.y - b.y), std::abs(a.z - b.z) });
+				if (d <= worst) return;
+				worst = d;
+				std::snprintf(where, sizeof(where), "%s ball %d: %.0f %.0f %.0f drawn, %.0f %.0f %.0f traced", point,
+					static_cast<int>(ball) + 1, a.x, a.y, a.z, b.x, b.y, b.z);
+			};
+			for (size_t i = 0; i < scene.balls.size(); ++i) {
+				const float x = ball_x(i, scene.balls.size());
+				compare("the middle of", i, x, 0.0f);
+				compare("the top of", i, x, 0.6f);
+				compare("the bottom of", i, x, -0.6f);
+				compare("the left of", i, x - 0.6f, 0.0f);
+				compare("the right of", i, x + 0.6f, 0.0f);
+				if (i + 1 < scene.balls.size()) compare("the sky after", i, x + 0.5f * kSpacing, 0.0f);
+			}
+			UnloadImage(traced);
+			const bool ok = worst <= scene.tolerance;
+			std::printf("%-6s %-22s %-7s %s %4.1f levels apart at most (%.0f allowed)%s%s\n", ok ? "ok" : "FAILED", scene.name,
+				model.handle ? "models" : "spheres", tracer->current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU",
+				worst, scene.tolerance, where[0] ? ", at " : "", where);
+			all = all && ok;
 		}
 		UnloadImage(drawn);
-		UnloadImage(traced);
-		const bool ok = worst <= scene.tolerance;
-		std::printf("%-6s %-22s %4.1f levels apart at most (%.0f allowed)%s%s\n", ok ? "ok" : "FAILED", scene.name, worst,
-			scene.tolerance, where[0] ? ", at " : "", where);
-		return ok;
+		return all;
 	}
 
 }
@@ -207,14 +258,20 @@ int main() {
 	raytrail::vfs::mount("engine", RAYTRAIL_ENGINE_ASSETS);
 	raytrail::render::init();
 
+	const std::string model_file = (std::filesystem::temp_directory_path() / "raytrail_raster_check.obj").string();
 	bool ok = true;
 	{
-		RaytracerSystem tracer;
-		tracer.current_backend = raytrail::systems::RenderBackend::CPU;
-		tracer.on_start(kWidth, kHeight);
-		tracer.accumulate = true;
-		tracer.max_bounces = 4;
-		tracer.firefly_clamp = 0.0f;
+		RaytracerSystem on_cpu, on_gpu;
+		on_cpu.current_backend = raytrail::systems::RenderBackend::CPU;
+		std::vector<RaytracerSystem*> tracers;
+		for (RaytracerSystem* tracer : { &on_cpu, &on_gpu }) {
+			tracer->on_start(kWidth, kHeight);
+			tracer->accumulate = true;
+			tracer->max_bounces = 4;
+			tracer->firefly_clamp = 0.0f;
+			if (tracer == &on_cpu || tracer->gpu_ready()) tracers.push_back(tracer);
+			else std::printf("(without the GPU's tracer: this one can't run it)\n");
+		}
 
 		// Plastics from smooth to matte, metals, and a shape without a material.
 		// The first is black: it shows its highlight alone.
@@ -242,19 +299,31 @@ int main() {
 		map.map = RAYTRAIL_DEMO_SKY;
 		map.rotation = 64.0f;
 
+		// (The sun's highlights on the smooth ones are about as small as a pixel, which the
+		// views take one sample of and the tracer many.)
 		const Scene scenes[] = {
 			{ .name = "a lamp", .balls = all, .light = Scene::Lamp, .from = { 4.0f, 6.0f, 20.0f }, .intensity = 500.0f, .sky = night },
 			{ .name = "a lamp close by", .balls = all, .light = Scene::Lamp, .from = { 1.0f, 0.5f, 2.2f }, .intensity = 2.0f, .sky = night },
-			{ .name = "a sun", .balls = all, .light = Scene::Sun, .from = { -0.3f, 0.4f, 0.85f }, .sky = night, .exposure = 1.2f },
+			{ .name = "a sun", .balls = all, .light = Scene::Sun, .from = { -0.3f, 0.4f, 0.85f }, .sky = night, .exposure = 1.2f, .tolerance = 4.0f },
 			{ .name = "a sun from behind", .balls = dark, .light = Scene::Sun, .from = { 1.0f, 0.2f, -0.35f }, .intensity = 3.0f, .sky = night },
 			{ .name = "surfaces that glow", .balls = glowing, .sky = night, .exposure = 0.4f },
 			{ .name = "the gradient sky", .balls = matte, .sky = gradient },
 			{ .name = "an ambient fill", .balls = matte, .sky = filled, .exposure = 1.0f },
 			{ .name = "an HDR sky and its sun", .balls = matte, .sky = map, .tolerance = 6.0f },
 		};
-		for (const Scene& scene : scenes)
-			ok = agrees(tracer, scene) && ok;
-		tracer.on_stop();
+		const raytrail::assets::ModelId ball = coarse_ball(model_file);
+		if (!ball.handle) {
+			std::printf("FAILED: %s didn't load\n", model_file.c_str());
+			ok = false;
+		}
+		for (const raytrail::assets::ModelId model : { raytrail::assets::ModelId{}, ball })
+			for (const Scene& scene : scenes)
+				ok = agrees(tracers, scene, model) && ok;
+		raytrail::get_registry().clear();
+		raytrail::assets::release(ball);
+		std::error_code ignored;
+		std::filesystem::remove(model_file, ignored);
+		for (RaytracerSystem* tracer : { &on_cpu, &on_gpu }) tracer->on_stop();
 	}
 
 	raytrail::render::shutdown();

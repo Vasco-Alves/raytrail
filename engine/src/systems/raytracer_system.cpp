@@ -1198,7 +1198,7 @@ namespace raytrail::systems {
 			p.transmission = 0.0f;
 			p.roughness = 1.0f;
 		}
-		Vector3 shadow_origin = Vector3Add(p.hit_point, Vector3Scale(p.normal, 0.001f));
+		const Vector3 shadow_origin = Vector3Add(p.hit_point, Vector3Scale(p.own_normal, p.lift));
 		if (record) {
 			PathVertex& v = vertex();
 			v.position = p.hit_point;
@@ -1294,9 +1294,10 @@ namespace raytrail::systems {
 					bounce_dir, Vector3Scale(random_unit_vector(seed), p.roughness)));
 			}
 
-			const Vector3 bounce_origin = Vector3DotProduct(bounce_dir, p.normal) < 0.0f
-				? Vector3Subtract(p.hit_point, Vector3Scale(p.normal, 0.001f))
-				: Vector3Add(p.hit_point, Vector3Scale(p.normal, 0.001f));
+			// On the side it goes on by: the surface's own, whatever a model's mixed
+			// normal says.
+			const float side = Vector3DotProduct(bounce_dir, p.own_normal) < 0.0f ? -RAY_LIFT : RAY_LIFT;
+			const Vector3 bounce_origin = Vector3Add(p.hit_point, Vector3Scale(p.own_normal, side));
 
 			const Vector3 next_throughput = { throughput.x * weight.x, throughput.y * weight.y, throughput.z * weight.z };
 			const float survival = roulette(next_throughput);
@@ -1486,6 +1487,7 @@ namespace raytrail::systems {
 				const auto& tri = blas->m_triangles[blas->m_triangle_indices[j]];
 				raytrail::render::gpu::GPUTriangle g_tri;
 				g_tri.v0 = tri.v0; g_tri.v1 = tri.v1; g_tri.v2 = tri.v2;
+				g_tri.n0 = tri.n0; g_tri.n1 = tri.n1; g_tri.n2 = tri.n2;
 				m_GPUTriangles.push_back(g_tri);
 			}
 		}
@@ -1550,6 +1552,8 @@ namespace raytrail::systems {
 			}
 
 			// --- Setup Material ---
+			// One each, in the primitive's own place: raytracer.comp finds a hit's
+			// primitive by its material.
 			raytrail::render::gpu::GPUMaterial gpu_mat{};
 			if (mat) {
 				gpu_mat.base_color = raytrail::raytracing::to_linear(mat->albedo);

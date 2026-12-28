@@ -83,8 +83,8 @@ namespace editor {
 					d = primitive_hit(shape->type, o, dir);
 				} else if (const auto* blas = raytrail::assets::internal_get_model_bvh(model->model)) {
 					float t_hit = FLT_MAX;
-					Vector3 normal{};
-					if (blas->intersect(o, dir, t_hit, normal)) d = t_hit;
+					uint32_t triangle = 0;
+					if (blas->intersect(o, dir, t_hit, triangle)) d = t_hit;
 				}
 			} else if (reg.try_get_component<LightComponent>(e) || reg.try_get_component<DirectionalLightComponent>(e) ||
 				reg.try_get_component<CameraComponent>(e)) {

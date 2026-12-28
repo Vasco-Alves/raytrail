@@ -1,0 +1,115 @@
+{
+	"title": "El viaje de un vértice",
+	"summary": "Del modelo a la pantalla: tres matrices y una división, lo que se recorta, lo que se descarta, y los dos programas que escribes tú para la tarjeta gráfica.",
+	"steps": [
+		{
+			"title": "De unos ejes a otros",
+			"text": [
+				"Un **vértice** es una esquina de un modelo, con todo lo que trae. Empieza siendo tres números en los ejes del propio modelo, y acaba en un píxel. Aquí está el viaje entero, para el vértice $\\mathbf{Q}$ de una casa.",
+				"Cada etapa es una matriz de *El espacio y las transformaciones*. $M$ lleva a Q de los ejes de la casa a los del mundo (*Coordenadas locales y del mundo*), y $V$, de los del mundo a los de la cámara (*Del espacio a la pantalla*). $P$ lo prepara para dividirlo por su distancia, y después de la división solo queda contar píxeles.",
+				"Todo junto se escribe $$P\\,V\\,M\\,\\mathbf{Q}$$ y se lee de derecha a izquierda: la primera que actúa es $M$. Las tres se pueden multiplicar antes, así que todos los vértices de la casa pasan por una sola matriz."
+			],
+			"try": [
+				"Arrastra la casa, o gírala por la punta de su eje rojo: solo cambia $M$. En la casa, Q no se ha movido.",
+				"Arrastra la cámara: solo cambia $V$. En el mundo no se ha movido nada más que la cámara."
+			]
+		},
+		{
+			"title": "Te toca: la proyección",
+			"text": [
+				"Estos puntos ya están en los ejes de la cámara. La cámara mira hacia $-z$, así que lo que tiene delante tiene una $z$ menor que 0, y está a una distancia $-z$. La división es la de *Del espacio a la pantalla*, a lo ancho y a lo alto: $$x' = \\frac{f\\,x}{-z} \\quad y' = \\frac{f\\,y}{-z}$$",
+				"Eso se cuenta desde el centro de la imagen, y hacia arriba. Los píxeles se cuentan desde su esquina de arriba a la izquierda, y hacia abajo. El centro es la columna 320, fila 180.",
+				"La imagen dibuja las aristas de un cubo, y las baldosas de un suelo, entre los sitios que da tu función."
+			],
+			"try": [
+				"Pon el ratón cerca de un vértice del cubo: verás dónde está en los ejes de la cámara, y a qué píxel va.",
+				"Cuando lo resuelvas, divide entre 5 en las dos líneas, en vez de entre `-P.z`: se acabó la perspectiva, y lo que está lejos sale igual de grande que lo que está cerca.",
+				"Vuelve a poner la división, y escribe `f = 2 * f` antes: eso es un zoom."
+			],
+			"task": "Haz que `project` dé la columna y la fila donde cae $\\mathbf{P}$."
+		},
+		{
+			"title": "Lo que se recorta",
+			"text": [
+				"La división solo sirve para lo que está delante de la cámara. En un vértice que está detrás, la distancia es menor que 0: se dibujaría dado la vuelta, en el lado contrario. Y en uno que está justo al lado del ojo, es una división por 0.",
+				"Por eso, antes de dividir, la tarjeta corta el triángulo por el plano cercano y se queda con la parte de delante. Si se va un vértice, quedan cuatro, y se dibuja como dos triángulos. Si se van dos, queda uno más pequeño.",
+				"Y por eso la matriz $P$ no divide. Deja la distancia en un cuarto número, $w$. La tarjeta recorta primero, y solo después divide $x$, $y$ y $z$ por $w$."
+			],
+			"try": [
+				"Arrastra los vértices al otro lado del plano cercano, de uno en uno, y cuenta los triángulos que quedan.",
+				"Lleva un vértice detrás del ojo: verás dónde lo dibujaría la división."
+			]
+		},
+		{
+			"title": "Te toca: ¿qué caras se dibujan?",
+			"text": [
+				"En un objeto cerrado, más o menos la mitad de los triángulos miran hacia el otro lado, y los demás los tapan de todas formas. Es mejor descartarlos antes de buscar sus píxeles.",
+				"La tarjeta los reconoce por el orden de sus vértices. En un modelo, vistos desde fuera, van en sentido antihorario (*El producto vectorial*). Vistos desde el otro lado, los mismos vértices van en sentido horario. Así que, en la imagen, el signo del área de un triángulo dice qué lado enseña: si es mayor que 0, se dibuja, y si es menor, se descarta.",
+				"Aquí están los seis triángulos de una pirámide, tal como caen en la imagen, con sus vértices en orden."
+			],
+			"task": "Haz clic en los triángulos que se dibujan, y solo en esos."
+		},
+		{
+			"title": "Lo que no se ve no se manda",
+			"text": [
+				"Un modelo puede tener cien mil triángulos. Si está entero fuera de la vista, es mejor averiguarlo de una vez.",
+				"Raytrail mete cada objeto en una caja, y prueba la caja con los seis planos que encierran lo que ve la cámara: el cercano, el lejano y los cuatro lados. Si la caja entera queda en el lado malo de uno de ellos, el objeto no se manda a la tarjeta. Para las sombras hace lo mismo, con lo que alcanza la luz.",
+				"Esto solo puede fallar en un sentido. A veces la caja entra en la vista y el objeto no, y se manda en balde, pero la imagen es la misma. Lo que nunca pasa es que se quede fuera algo que se ve."
+			],
+			"try": [
+				"Gira la cámara por su punto amarillo, y mira cómo entran y salen las cajas de la vista.",
+				"Busca un objeto que se mande en balde."
+			]
+		},
+		{
+			"title": "Dos programas",
+			"text": [
+				"De todo esto, tú escribes dos piezas. El **vertex shader** se ejecuta una vez por vértice, y dice adónde va. El **fragment shader** se ejecuta una vez por cada píxel que cubre un triángulo, y dice de qué color es. Lo que hay entre los dos, y la prueba de profundidad, lo hace la tarjeta sola.",
+				"Este es el vertex shader con el que Raytrail dibuja su escena, entero:",
+				{
+					"glsl": [
+						"in vec3 vertexPosition;",
+						"in vec2 vertexTexCoord;",
+						"in vec3 vertexNormal;",
+						"in vec4 vertexColor;",
+						"",
+						"layout(location = 9)  in mat4 instanceTransform; // M",
+						"layout(location = 13) in vec4 instanceColor;",
+						"layout(location = 14) in vec4 instanceAlbedo;",
+						"layout(location = 15) in vec4 instanceMaterial;",
+						"",
+						"uniform mat4 mvp; // P y V, multiplicadas",
+						"",
+						"out vec3 fragPosition;",
+						"out vec2 fragTexCoord;",
+						"out vec3 fragNormal;",
+						"out vec4 fragColor;",
+						"flat out vec4 fragAlbedo;",
+						"flat out vec4 fragMaterial;",
+						"",
+						"void main()",
+						"{",
+						"    vec4 worldPosition =",
+						"        instanceTransform * vec4(vertexPosition, 1.0);",
+						"",
+						"    fragPosition = worldPosition.xyz;",
+						"    fragTexCoord = vertexTexCoord;",
+						"    fragColor = vertexColor * instanceColor;",
+						"    fragAlbedo = instanceAlbedo;",
+						"    fragMaterial = instanceMaterial;",
+						"    fragNormal = transpose(inverse(",
+						"        mat3(instanceTransform))) * vertexNormal;",
+						"",
+						"    gl_Position = mvp * worldPosition;",
+						"}"
+					],
+					"from": "engine/assets/shaders/lighting.vs"
+				},
+				"Lo que es `in` llega con cada vértice o, en el segundo grupo, con cada objeto: su matriz $M$, su color y su material. Un `uniform` es el mismo para todos. Lo que es `out` es lo que el vértice trae a sus píxeles, y la tarjeta lo mezcla allí (*Dentro de un triángulo*), salvo lo que es `flat`. Y `gl_Position` es adónde va el vértice, todavía sin dividir."
+			],
+			"try": [
+				"Mira qué etapas son tuyas, y cuántas veces hace cada una su trabajo: para 3 vértices, para 1 triángulo, para cada uno de sus píxeles."
+			]
+		}
+	]
+}

@@ -38,9 +38,9 @@ layout(rgba32f, binding = 1) uniform image2D img_accum;
 // MEMORY STRUCTURES (must match gpu_types.hpp exactly)
 // ============================================================================
 struct GPUTriangle {
-    vec3 v0; float pad0;
-    vec3 v1; float pad1;
-    vec3 v2; float pad2;
+    vec3 v0; uint n0; // each vertex with its normal, packed (see unpack_normal)
+    vec3 v1; uint n1;
+    vec3 v2; uint n2;
 };
 struct GPUNode {
     vec3 bounds_min; uint left_child;
@@ -218,12 +218,20 @@ int dbg_primitives = 0;       // shapes and triangles tested (as BvhCost counts)
 
 const float PI     = 3.14159265359;
 const float INV_PI = 0.31830988618;
+// How far off a surface the rays that leave it start, at least: any closer, and
+// rounding could have them meet it again.
+const float RAY_LIFT = 0.001;
 
 // ============================================================================
 // TYPES
 // ============================================================================
 struct Ray { vec3 origin; vec3 direction; };
-struct HitInfo { float t; vec3 normal; int mat_index; bool front_face; };
+// Where a ray meets a surface, t along it, and which way the surface faces there, on
+// the ray's side. normal is the one light sees: a model's is mixed from those of its
+// vertices (triangle_facing), any other shape's its own. own_normal is the surface's:
+// what is inside and what is out of it; and lift, how far along it the rays that leave
+// start.
+struct HitInfo { float t; vec3 normal; vec3 own_normal; float lift; int mat_index; bool front_face; };
 
 // ============================================================================
 // RNG
@@ -407,9 +415,10 @@ bool intersect_sphere(vec3 lo, vec3 ld, out float t, out vec3 n) {
 // reaches (bvh.hpp's PLANE_HALF_EXTENT): the BVH must change what a ray costs, not
 // what it finds. Row i of the inverse model matrix is one over the scale along
 // axis i long: 1000 world units in local ones.
+// It has no back: its normal faces the ray.
 bool intersect_plane(vec3 lo, vec3 ld, mat4 inv_model, out float t, out vec3 n) {
     t = -lo.y / ld.y;
-    n = vec3(0.0, 1.0, 0.0);
+    n = vec3(0.0, ld.y < 0.0 ? 1.0 : -1.0, 0.0);
     vec3 lh = lo + ld * t;
     return abs(ld.y) >= 1e-8 && t >= 0.001
         && abs(lh.x) <= 1000.0 * length(inv_model[0].xyz) && abs(lh.z) <= 1000.0 * length(inv_model[2].xyz);
@@ -444,6 +453,17 @@ bool intersect_cube(vec3 lo, vec3 ld, out float t, out vec3 n) {
     return !missed && t_enter <= t_exit && t >= 0.001;
 }
 
+// The test for a shape of this type.
+bool intersect_shape(int type, mat4 inv_model, vec3 lo, vec3 ld, out float t, out vec3 n) {
+    bool hit = false;
+    t = 0.0;
+    n = vec3(0.0, 1.0, 0.0);
+    if (type == 0) hit = intersect_sphere(lo, ld, t, n);
+    else if (type == 1) hit = intersect_plane(lo, ld, inv_model, t, n);
+    else if (type == 2) hit = intersect_cube(lo, ld, t, n);
+    return hit;
+}
+
 // Möller and Trumbore's test: u and v are where in the triangle the ray crosses
 // its plane, a the determinant (0 when the ray runs along the plane).
 bool intersect_triangle_mt(vec3 ro, vec3 rd, vec3 v0, vec3 v1, vec3 v2, out float t) {
@@ -453,6 +473,60 @@ bool intersect_triangle_mt(vec3 ro, vec3 rd, vec3 v0, vec3 v1, vec3 v2, out floa
     float u = f * dot(s, h), v = f * dot(rd, q);
     t = f * dot(e2, q);
     return abs(a) >= 1e-8 && u >= 0.0 && u <= 1.0 && v >= 0.0 && u + v <= 1.0 && t > 0.001;
+}
+
+// ============================================================================
+// SMOOTH MODELS
+// ============================================================================
+// A model's triangles stand for a smooth surface, and each vertex brings the normal
+// that surface has there (raytracing_math.cpp has the same functions). A unit vector in
+// 32 bits, less than a hundredth of a degree off: folded onto an octahedron, whose
+// faces unfold into a square, and 16 bits for each of its two sides (Cigolle et al.
+// 2014).
+vec3 unpack_normal(uint bits) {
+    vec2 s = unpackSnorm2x16(bits);
+    vec3 n = vec3(s, 1.0 - abs(s.x) - abs(s.y));
+    float fold = max(-n.z, 0.0);
+    n.x += n.x >= 0.0 ? -fold : fold;
+    n.y += n.y >= 0.0 ? -fold : fold;
+    return normalize(n);
+}
+
+// Which way a triangle faces where a ray meets it, at p, all in the model's space: its
+// own normal and the one its vertices' give there, both on the ray's side, and how far
+// over the triangle the smooth surface passes. True when the ray comes from the side
+// its own normal points to.
+bool triangle_facing(GPUTriangle tri, vec3 p, vec3 dir, out vec3 own, out vec3 mixed, out float height) {
+    vec3 e1 = tri.v1 - tri.v0, e2 = tri.v2 - tri.v0, q = p - tri.v0;
+    vec3 n = cross(e1, e2); // as long as twice the triangle's area
+    // Each vertex's weight: the area of the triangle that p makes with the other two,
+    // over the whole one's. The three add up to 1.
+    float w1 = dot(cross(q, e2), n) / dot(n, n);
+    float w2 = dot(cross(e1, q), n) / dot(n, n);
+    float w0 = 1.0 - w1 - w2;
+
+    bool  front = dot(n, dir) < 0.0;
+    float side = front ? 1.0 : -1.0;
+    vec3  n0 = side * unpack_normal(tri.n0);
+    vec3  n1 = side * unpack_normal(tri.n1);
+    vec3  n2 = side * unpack_normal(tri.n2);
+    own   = side * normalize(n);
+    mixed = normalize(w0 * n0 + w1 * n1 + w2 * n2);
+    // Where the smooth surface is convex it bulges over the triangle: half as high as
+    // the planes that touch it at the vertices, which their normals stand on. The rays
+    // that leave p start up there (Hanika 2021): from the triangle itself, those of a
+    // light the mixed normal does see but the triangle doesn't would end on the
+    // triangle, and the shadow's edge would show every one of them.
+    height = 0.5 * (w0 * max(0.0, dot(tri.v0 - p, n0))
+                  + w1 * max(0.0, dot(tri.v1 - p, n1))
+                  + w2 * max(0.0, dot(tri.v2 - p, n2)));
+    return front;
+}
+
+// `normal` as a ray along `dir` can see it. Along a model's edge, the mixed one can face
+// away from the ray that hit it: it's turned back until it's just in sight.
+vec3 in_sight(vec3 normal, vec3 dir) {
+    return normalize(normal - dir * max(dot(normal, dir) + 1e-3, 0.0));
 }
 
 // ============================================================================
@@ -500,9 +574,9 @@ bool blocks(int material, int target) {
 }
 
 // A model's walk, in its own space. best_t comes in as the nearest hit so far and
-// goes out, with the triangle's normal, as the model's if it has a nearer one.
+// goes out, with which triangle it is, as the model's if it has a nearer one.
 // `base`: where its part of the stack starts, over what the scene's walk left.
-bool traverse_blas(vec3 ro, vec3 rd, int blas_root, float stop_t, int base, inout float best_t, inout vec3 best_n) {
+bool traverse_blas(vec3 ro, vec3 rd, int blas_root, float stop_t, int base, inout float best_t, inout int best_tri) {
     vec3 inv_dir = safe_inv_dir(rd);
     float max_t = best_t;
     int top = base;
@@ -525,7 +599,7 @@ bool traverse_blas(vec3 ro, vec3 rd, int blas_root, float stop_t, int base, inou
                 float t;
                 if (intersect_triangle_mt(ro, rd, triangles[i].v0, triangles[i].v1, triangles[i].v2, t) && t < best_t) {
                     best_t = t;
-                    best_n = normalize(cross(triangles[i].v1 - triangles[i].v0, triangles[i].v2 - triangles[i].v0));
+                    best_tri = int(i);
                     if (t < stop_t) { top = base; break; }
                 }
             }
@@ -539,7 +613,8 @@ bool traverse_blas(vec3 ro, vec3 rd, int blas_root, float stop_t, int base, inou
 bool traverse_scene(Ray ray, float max_t, float stop_t, int target, out HitInfo hit) {
     vec3 ro = ray.origin;
     vec3 inv_dir = safe_inv_dir(ray.direction);
-    hit = HitInfo(max_t, vec3(0.0), -1, false);
+    hit = HitInfo(max_t, vec3(0.0), vec3(0.0), RAY_LIFT, -1, false);
+    int tri = -1; // which of a model's triangles, if it was one
     int top = 0;
     walk_stack[top++] = 0;
 
@@ -577,34 +652,56 @@ bool traverse_scene(Ray ray, float max_t, float stop_t, int target, out HitInfo 
                 // A shape is one test; a model counts through its own BVH.
                 int type = primitives[pi].type;
                 float t = hit.t * scale;
-                vec3 n = vec3(0.0);
+                int  model_tri = -1;
                 bool prim_hit = false;
                 if (type == 3) {
                     bool opaque = stop_t > 0.0 && blocks(primitives[pi].material_index, target);
                     if (primitives[pi].blas_root_index >= 0)
-                        prim_hit = traverse_blas(lo, ld, primitives[pi].blas_root_index, opaque ? stop_t * scale : 0.0, top, t, n);
+                        prim_hit = traverse_blas(lo, ld, primitives[pi].blas_root_index, opaque ? stop_t * scale : 0.0, top, t, model_tri);
                 } else {
+                    vec3 n;
                     COUNT_PRIMITIVE();
-                    if (type == 0) prim_hit = intersect_sphere(lo, ld, t, n);
-                    else if (type == 1) prim_hit = intersect_plane(lo, ld, primitives[pi].inverse_model, t, n);
-                    else if (type == 2) prim_hit = intersect_cube(lo, ld, t, n);
+                    prim_hit = intersect_shape(type, primitives[pi].inverse_model, lo, ld, t, n);
                 }
                 t /= scale;
 
                 if (prim_hit && t > 0.001 && t < hit.t) {
                     hit.t = t;
                     hit.mat_index = primitives[pi].material_index;
-                    hit.normal = normalize(rl_transform_dir(primitives[pi].normal_matrix, n));
-                    if (type == 1 && dot(hit.normal, ray.direction) > 0.0) hit.normal = -hit.normal; // a plane has no back
+                    tri = model_tri;
                     if (t < stop_t && blocks(hit.mat_index, target)) { top = 0; break; }
                 }
             }
         }
     }
 
-    hit.front_face = dot(hit.normal, ray.direction) < 0.0;
-    if (!hit.front_face) hit.normal = -hit.normal;
-    return hit.mat_index >= 0;
+    // Which way the surface faces, once the walk is over: for the hit that won, and only
+    // where it matters (not to a shadow ray that ends there). Kept along the walk, it
+    // made the whole kernel 4% slower (measured).
+    bool found = hit.mat_index >= 0;
+    if (found && !(stop_t > 0.0 && blocks(hit.mat_index, target))) {
+        int  s  = hit.mat_index; // each shape has a material of its own, in its own place
+        vec3 lo = rl_transform_point(primitives[s].inverse_model, ray.origin);
+        vec3 ld = rl_transform_dir(primitives[s].inverse_model, ray.direction);
+        vec3 own = vec3(0.0), mixed = vec3(0.0);
+        float height = 0.0;
+        if (tri >= 0) {
+            hit.front_face = triangle_facing(triangles[tri], lo + ld * hit.t, ld, own, mixed, height);
+        } else {
+            float t;
+            intersect_shape(primitives[s].type, primitives[s].inverse_model, lo, ld / length(ld), t, own);
+            hit.front_face = dot(own, ld) < 0.0;
+            if (!hit.front_face) own = -own;
+        }
+        // To the world: a normal, and a height over the triangle.
+        own = rl_transform_dir(primitives[s].normal_matrix, own);
+        float scale = inversesqrt(dot(own, own));
+        hit.own_normal = own * scale;
+        hit.normal = tri < 0 ? hit.own_normal
+            : in_sight(normalize(rl_transform_dir(primitives[s].normal_matrix, mixed)), ray.direction);
+        hit.lift += height * scale;
+    }
+    return found;
 }
 
 // ============================================================================
@@ -1000,13 +1097,13 @@ void scatter_glass(inout Ray ray, HitInfo hit, GPUMaterial glass, inout uint see
     float eta   = hit.front_face ? (1.0/glass.ior) : glass.ior;
     vec3  udir  = normalize(ray.direction);
     float cos_t = min(dot(-udir, hit.normal), 1.0);
-    float sin_t = sqrt(1.0 - cos_t*cos_t);
-    vec3 new_dir = refract(udir, hit.normal, eta);
-    if (eta*sin_t > 1.0 || schlick(cos_t, eta) > random_float(seed)) new_dir = reflect(udir, hit.normal);
+    vec3 new_dir = refract(udir, hit.normal, eta); // 0 when the light can't get out: it all reflects
+    if (new_dir == vec3(0.0) || schlick(cos_t, eta) > random_float(seed)) new_dir = reflect(udir, hit.normal);
     if (glass.roughness > 0.0)
         new_dir = normalize(new_dir + random_unit_vector(seed)*glass.roughness);
-    float bias = dot(new_dir, hit.normal) < 0.0 ? -0.001 : 0.001;
-    ray.origin    = ray.origin + ray.direction * hit.t + hit.normal*bias;
+    // On the side it goes on by: the surface's own, whatever a model's mixed normal says.
+    float side = dot(new_dir, hit.own_normal) < 0.0 ? -RAY_LIFT : RAY_LIFT;
+    ray.origin    = ray.origin + ray.direction * hit.t + hit.own_normal * side;
     ray.direction = normalize(new_dir);
 }
 
@@ -1198,7 +1295,7 @@ void main() {
                 // Opaque: its lights first, from number 0.
                 normal = hit.normal;
                 view = -ray.direction; // rays are unit length
-                shadow_origin = ray.origin + ray.direction * hit.t + hit.normal * 0.001;
+                shadow_origin = ray.origin + ray.direction * hit.t + hit.own_normal * hit.lift;
                 material = hit.mat_index;
                 direct = vec3(0.0);
                 light = 0;

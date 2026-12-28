@@ -1,6 +1,8 @@
 #include "raytrail/render/raytracing_math.hpp"
 #include <rlgl.h>
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <vector>
 
 namespace raytrail::raytracing {
@@ -202,6 +204,91 @@ namespace raytrail::raytracing {
 
 		// Line intersects the triangle plane, but the hit is behind the ray origin.
 		return false;
+	}
+
+	uint32_t pack_normal(const Vector3& n) {
+		const float size = std::abs(n.x) + std::abs(n.y) + std::abs(n.z);
+		if (!(size > 0.0f)) return 0;
+		float x = n.x / size, y = n.y / size;
+		if (n.z < 0.0f) { // the lower half's faces, folded out to the square's corners
+			const float folded = (1.0f - std::abs(y)) * (x >= 0.0f ? 1.0f : -1.0f);
+			y = (1.0f - std::abs(x)) * (y >= 0.0f ? 1.0f : -1.0f);
+			x = folded;
+		}
+		const auto side = [](float v) {
+			return static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f))));
+		};
+		return side(x) | side(y) << 16;
+	}
+
+	Vector3 unpack_normal(uint32_t bits) {
+		const auto side = [bits](int shift) {
+			return std::max(static_cast<float>(static_cast<int16_t>((bits >> shift) & 0xFFFFu)) / 32767.0f, -1.0f);
+		};
+		Vector3 n = { side(0), side(16), 0.0f };
+		n.z = 1.0f - std::abs(n.x) - std::abs(n.y);
+		const float fold = std::max(-n.z, 0.0f);
+		n.x += n.x >= 0.0f ? -fold : fold;
+		n.y += n.y >= 0.0f ? -fold : fold;
+		return Vector3Normalize(n);
+	}
+
+	void Triangle::set_normals(const Vector3* normals) {
+		const Vector3 own = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(v1, v0), Vector3Subtract(v2, v0)));
+		n0 = n1 = n2 = pack_normal(own);
+		if (!normals) return;
+		Vector3 unit[3];
+		int up = 0;        // those straight up: all that raylib gives a file without normals
+		float side = 0.0f; // below 0, they are on the side the triangle turns its back to
+		for (int i = 0; i < 3; ++i) {
+			const Vector3& n = normals[i];
+			const float length = Vector3Length(n);
+			unit[i] = length > 1e-6f && std::isfinite(length) ? Vector3Scale(n, 1.0f / length) : own;
+			side += Vector3DotProduct(unit[i], own);
+			if (n.x == 0.0f && n.y == 1.0f && n.z == 0.0f) ++up;
+		}
+		if (up == 3) return;
+		uint32_t* const packed[3] = { &n0, &n1, &n2 };
+		for (int i = 0; i < 3; ++i) {
+			const Vector3 n = side < 0.0f ? Vector3Scale(unit[i], -1.0f) : unit[i];
+			// (All on its own side: mixed, they never cancel out.)
+			if (Vector3DotProduct(n, own) > 0.0f) *packed[i] = pack_normal(n);
+		}
+	}
+
+	TriangleFacing triangle_facing(const Triangle& tri, const Vector3& point, const Vector3& ray_dir) {
+		const Vector3 e1 = Vector3Subtract(tri.v1, tri.v0), e2 = Vector3Subtract(tri.v2, tri.v0);
+		const Vector3 p = Vector3Subtract(point, tri.v0);
+		const Vector3 n = Vector3CrossProduct(e1, e2); // as long as twice the triangle's area
+		const float   n_n = Vector3DotProduct(n, n);
+		// Each vertex's weight: the area of the triangle that the point makes with the
+		// other two, over the whole one's. The three add up to 1.
+		const float w1 = Vector3DotProduct(Vector3CrossProduct(p, e2), n) / n_n;
+		const float w2 = Vector3DotProduct(Vector3CrossProduct(e1, p), n) / n_n;
+		const float w0 = 1.0f - w1 - w2;
+
+		TriangleFacing f;
+		f.front = Vector3DotProduct(n, ray_dir) < 0.0f;
+		const float   side = f.front ? 1.0f : -1.0f;
+		const Vector3 n0 = Vector3Scale(unpack_normal(tri.n0), side);
+		const Vector3 n1 = Vector3Scale(unpack_normal(tri.n1), side);
+		const Vector3 n2 = Vector3Scale(unpack_normal(tri.n2), side);
+		f.own = Vector3Scale(n, side / std::sqrt(n_n));
+		f.mixed = Vector3Normalize(Vector3Add(Vector3Add(Vector3Scale(n0, w0), Vector3Scale(n1, w1)), Vector3Scale(n2, w2)));
+		// Where the smooth surface is convex it bulges over the triangle: half as high as
+		// the planes that touch it at the vertices, which their normals stand on. The rays
+		// that leave the point start up there (Hanika 2021): from the triangle itself,
+		// those of a light the mixed normal does see but the triangle doesn't would end on
+		// the triangle, and the shadow's edge would show every one of them.
+		f.height = 0.5f * (w0 * std::max(0.0f, Vector3DotProduct(Vector3Subtract(tri.v0, point), n0))
+			+ w1 * std::max(0.0f, Vector3DotProduct(Vector3Subtract(tri.v1, point), n1))
+			+ w2 * std::max(0.0f, Vector3DotProduct(Vector3Subtract(tri.v2, point), n2)));
+		return f;
+	}
+
+	Vector3 in_sight(const Vector3& normal, const Vector3& ray_dir) {
+		const float away = Vector3DotProduct(normal, ray_dir) + 1e-3f; // the ray goes to the surface: 0 or less in sight
+		return away > 0.0f ? Vector3Normalize(Vector3Subtract(normal, Vector3Scale(ray_dir, away))) : normal;
 	}
 
 	Vector3 refract(const Vector3& uv, const Vector3& n, float etai_over_etat) {

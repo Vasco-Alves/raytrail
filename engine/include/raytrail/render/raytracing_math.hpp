@@ -24,11 +24,19 @@ namespace raytrail::raytracing {
 		Vector3 direction;
 	};
 
+	// How far off a surface the rays that leave it start, at least: any closer, and
+	// rounding could have them meet it again.
+	inline constexpr float RAY_LIFT = 0.001f;
+
 	// The result of an intersection
 	struct HitPayload {
 		float   hit_distance;
 		Vector3 hit_point;
+		// Both on the ray's side. The first is the one light sees: a model's is mixed
+		// from those of its vertices (triangle_facing), any other shape's its own.
 		Vector3 normal;
+		Vector3 own_normal; // the surface's: what is inside and what is out of it
+		float   lift;       // how far along own_normal the rays that leave it start
 		Vector3 base_color;
 		float   roughness;
 		float   metallic;
@@ -40,13 +48,40 @@ namespace raytrail::raytracing {
 		uint32_t entity = 0; // the entity that was hit (editor picking); 0 = none
 	};
 
-	// A raw 3D Triangle
+	// A unit vector in 32 bits, less than a hundredth of a degree off: folded onto an
+	// octahedron, whose faces unfold into a square, and 16 bits for each of its two
+	// sides (Cigolle et al. 2014). raytracer.comp unpacks it with unpackSnorm2x16.
+	uint32_t pack_normal(const Vector3& n);
+	Vector3  unpack_normal(uint32_t bits);
+
+	// A model's triangle: its vertices, each with its normal (pack_normal), the one that
+	// the smooth surface the triangles stand for has there. A flat triangle's three are
+	// its own.
 	struct Triangle {
-		Vector3 v0;
-		Vector3 v1;
-		Vector3 v2;
-		// TODO: add normals and UVs here for texturing
+		Vector3  v0;
+		Vector3  v1;
+		Vector3  v2;
+		uint32_t n0 = 0;
+		uint32_t n1 = 0;
+		uint32_t n2 = 0;
+
+		// The normals its vertices came with, or none (nullptr): it's flat then, as
+		// it is where they make no sense.
+		void set_normals(const Vector3* normals);
 	};
+
+	// Which way a triangle faces where a ray meets it, in the triangle's own space.
+	struct TriangleFacing {
+		bool    front;  // the ray comes from the side its own normal points to
+		Vector3 own;    // that normal, turned to the ray's side
+		Vector3 mixed;  // the one its vertices' give there, on the same side
+		float   height; // how far over the triangle the smooth surface passes there
+	};
+	TriangleFacing triangle_facing(const Triangle& tri, const Vector3& point, const Vector3& ray_dir);
+
+	// `normal` as a ray along `ray_dir` can see it. Along a model's edge, the mixed one
+	// can face away from the ray that hit it: it's turned back until it's just in sight.
+	Vector3 in_sight(const Vector3& normal, const Vector3& ray_dir);
 
 	// Axis-Aligned Bounding Box (Used for the BVH)
 	struct AABB {

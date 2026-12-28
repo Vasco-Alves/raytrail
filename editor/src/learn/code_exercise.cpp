@@ -651,7 +651,8 @@ return reader, seen, setmetatable({ nan = 0 / 0, inf = 1 / 0 }, { __index = lib 
 
 		bool near(double a, double b) {
 			if (std::isnan(a) || std::isnan(b)) return std::isnan(a) && std::isnan(b);
-			return a == b || std::abs(a - b) <= 1e-4 * std::max(1.0, std::abs(b));
+			if (std::isinf(a) || std::isinf(b)) return a == b; // no number is near it
+			return std::abs(a - b) <= 1e-4 * std::max(1.0, std::abs(b));
 		}
 
 		bool same(const Value& a, const Value& b) {

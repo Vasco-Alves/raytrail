@@ -1,0 +1,83 @@
+{
+    "title": "What is in front",
+    "summary": "Triangles arrive in any order, and each pixel has to show the nearest. It takes one number for each pixel, and that number is finer near the camera than far away.",
+    "steps": [
+        {
+            "title": "From back to front",
+            "text": [
+                "Two triangles cover the same pixel. Which of them does it show? A ray tracer compared distances along its ray. But here the triangles arrive one after another, and each one is painted as soon as it arrives.",
+                "The simplest thing is to do what a painter does: first what's far away, and what's near on top. That's the **painter's algorithm**, and it works for many scenes.",
+                "But not for all of them. Each of these three triangles covers the far end of another, in a circle: 1 covers 3, 3 covers 2 and 2 covers 1. Whatever the order, some pixels come out wrong. And the same goes for two triangles that cut through each other."
+            ],
+            "try": [
+                "Click the triangles to change the order they're painted in. Some orders come out less wrong than others, but none of the six comes out right.",
+                "Put the mouse over a pixel that two of them cover: at the bottom you'll see how far away each one is."
+            ],
+            "figure": { "kind": "depth_buffer" }
+        },
+        {
+            "title": "A number in each pixel",
+            "text": [
+                "What's wrong is asking about whole triangles, when it can be asked about each pixel. Along with its colour, each pixel keeps a number: how far away what it shows is. To begin with, it's as far as can be. When a triangle arrives, its distance there is mixed from its corners', as in *Inside a triangle*. If it's nearer than what's kept, the pixel is painted and the number changes. If it isn't, nothing does.",
+                "All those numbers together are the **depth buffer**, or z-buffer. It's *The nearest so far* from *Many objects* again. There, one ray went through all the objects and remembered one distance. Here, one triangle goes through all its pixels, and each pixel remembers its own."
+            ],
+            "try": [
+                "Watch it being painted: the crosses are the pixels where the triangle that arrives is behind what's there.",
+                "Click the triangles to change the order. Now it always comes out right."
+            ],
+            "figure": { "kind": "depth_buffer", "show": [ "distance" ] }
+        },
+        {
+            "title": "Your turn: the depth test",
+            "text": [
+                "`cover` is called when a triangle covers a pixel. `pixel.colour` is what the pixel shows, and `pixel.z`, how far away that is. Before anything arrives it's `math.huge`, infinity: whatever comes is nearer than that.",
+                "As it is, the last one to arrive always wins, and the picture shows it: each triangle is painted over the ones before it."
+            ],
+            "try": [
+                "Put the mouse where two triangles cross: you'll see how far away each one is, in the order they arrive, and what the pixel ends up keeping.",
+                "Once it's solved, turn the test round, with `z > pixel.z`: there's nothing left. Nothing is farther away than infinity."
+            ],
+            "task": "Make `cover` paint the pixel only if the triangle is nearer than what the pixel shows, and keep its distance too.",
+            "code": "code/depth_test.lua"
+        },
+        {
+            "title": "Finer near than far",
+            "text": [
+                "A graphics card keeps that number in few bits. The usual 24 give some 16 million different numbers, to share out between two distances: nothing nearer than the **near plane** is drawn, nor anything farther than the **far plane**.",
+                "But they aren't shared out evenly. What's kept isn't the distance $z$, but a number that goes by $1/z$. That one can be mixed in equal parts on the image, and it's finer where it shows most, near the camera. The price is paid far away.",
+                "Here there are only 16 steps, all of them as high as each other. On the distance below, the first ones are very thin, and the last takes up most of it."
+            ],
+            "try": [
+                "Take the near plane towards the camera: the steps crowd together beside it, and the last one takes nearly everything.",
+                "Take it away from the camera: the steps spread out. The far plane, at 20, hasn't moved."
+            ],
+            "figure": { "kind": "depth_steps" }
+        },
+        {
+            "title": "Your turn: tell them apart",
+            "text": [
+                "Two surfaces that fall in the same step have the same number, and nothing says which of them is in front. In some pixels one wins, in others the other, and as the camera moves they swap: they flicker. It's called **z-fighting**.",
+                "It's cured by moving the near plane away from the camera. But not too far: whatever is nearer than it gets cut off, and here there's a ball near the camera."
+            ],
+            "task": "Move the near plane until the two surfaces fall in different steps, without cutting the ball.",
+            "figure": { "kind": "depth_steps", "show": [ "surfaces" ], "goal": { "apart": "random" } }
+        },
+        {
+            "title": "In Raytrail",
+            "text": [
+                "Raytrail's real-time view has its planes at 0.05 and 4000, and 24 bits. A step that starts at a distance $z$ is more or less this long: $$\\Delta z \\approx \\frac{z^2}{0.05 \\cdot 2^{24}}$$",
+                "At 10 units it's a ten-thousandth. At 100, a hundredth. At 1000, 1.2 units: two surfaces closer together than that can flicker. The distance is squared, so ten times farther away means a step a hundred times longer.",
+                "The far plane isn't in the formula, because it hardly matters: what costs is having the near one so close. At 0.5 every step would be ten times shorter, but the camera would cut off whatever was within half a unit of it. The path tracer keeps no such numbers: each ray looks for its nearest surface, and this doesn't happen to it."
+            ],
+            "try": [
+                "In Create, flatten two cubes and put one a hundredth of a unit in front of the other. By the formula, they can be told apart up to some 90 units away. Fly away past 100, and they flicker as you move."
+            ],
+            "image": { "file": "images/z_fighting.png", "caption": "A small orange plate half a unit in front of a blue one, seen from 1000 units away and enlarged: by the real-time view, and by the path tracer." }
+        }
+    ],
+    "references": [
+        { "title": "Hidden faces removal (tinyrenderer)", "by": "Dmitry V. Sokolov", "url": "https://haqr.eu/tinyrenderer/z-buffer/" },
+        { "title": "Depth Precision Visualized", "by": "Nathan Reed", "url": "https://www.reedbeta.com/blog/depth-precision-visualized/" },
+        { "title": "Depth testing", "by": "LearnOpenGL", "url": "https://learnopengl.com/Advanced-OpenGL/Depth-testing" }
+    ]
+}

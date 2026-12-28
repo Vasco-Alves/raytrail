@@ -234,6 +234,14 @@ namespace editor::lessons {
 			{ "box_chance", Figure::Kind::BoxChance, {}, { { "chance", 1, "a number" } } },
 			{ "cut", Figure::Kind::Cut, { "cost" }, { { "cheapest", 1, "a number" } } },
 			{ "copies", Figure::Kind::Copies, {}, { { "take", 1, "a number" } } },
+			{ "coverage", Figure::Kind::Coverage, { "sides", "box", "shared" }, { { "cover", 1, "a number" } } },
+			{ "barycentric", Figure::Kind::Barycentric, { "mix" }, { { "weigh", 3, "[a, b, c]" } } },
+			{ "perspective_mix", Figure::Kind::PerspectiveMix, {}, {} },
+			{ "depth_buffer", Figure::Kind::DepthBuffer, { "distance" }, {} },
+			{ "depth_steps", Figure::Kind::DepthSteps, { "surfaces" }, { { "apart", 1, "a number" } } },
+			{ "journey", Figure::Kind::Journey, { "programs" }, {} },
+			{ "clip", Figure::Kind::Clip, { "boxes" }, {} },
+			{ "faces", Figure::Kind::Faces, {}, { { "front", 1, "a number" } } },
 		};
 
 		// "a", "a or b", "a, b or c".

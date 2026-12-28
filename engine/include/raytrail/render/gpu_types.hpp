@@ -4,14 +4,15 @@
 
 namespace raytrail::render::gpu {
 
-	// 1. The GPU Triangle (Aligned to 16-byte boundaries)
+	// 1. The GPU Triangle: its vertices, each with its normal (raytracing::pack_normal)
+	// in the 4 bytes that std430 leaves after a vector of three.
 	struct GPUTriangle {
-		Vector3 v0;
-		float   pad0; // GPU forces 16 bytes per vector
-		Vector3 v1;
-		float   pad1;
-		Vector3 v2;
-		float   pad2;
+		Vector3  v0;
+		uint32_t n0;
+		Vector3  v1;
+		uint32_t n1;
+		Vector3  v2;
+		uint32_t n2;
 	};
 
 	// 2. The GPU BVH Node (32 bytes total per node)
@@ -42,7 +43,7 @@ namespace raytrail::render::gpu {
 	// 4. The GPU Primitive (For Spheres, Planes, and linking Models)
 	struct GPUPrimitive {
 		int type;             // 0=Sphere, 1=Plane, 2=Cube, 3=Model
-		int material_index;   // Index into the GPUMaterial array
+		int material_index;   // Index into the GPUMaterial array: its own place among the primitives
 		int blas_root_index;  // If Model: where does its BVH tree start in the Node Array?
 		float pad0;
 

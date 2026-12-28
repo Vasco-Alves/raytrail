@@ -223,6 +223,70 @@ namespace editor {
 			label(c, ImVec2(c.p0.x + 14.0f * c.s, c.p0.y + 12.0f * c.s + c.fs * (1.0f + 1.6f * line)), latex, c.fs, colour, alpha);
 		}
 
+		// A sentence at the figure's top left, `line` lines down, or on its last line (-1), as
+		// big as fits in one.
+		inline void sentence(const FigureCanvas& c, int line, const std::string& text, ImU32 colour) {
+			const float room = c.p1.x - c.p0.x - 28.0f * c.s;
+			const float full = ImGui::GetFont()->CalcTextSizeA(c.fs, FLT_MAX, 0.0f, text.c_str()).x;
+			const float size = c.fs * std::min(1.0f, room / std::max(full, 1.0f)), pad = 4.0f * c.s;
+			const ImVec2 at(c.p0.x + 14.0f * c.s, line < 0 ? c.p1.y - 11.0f * c.s - c.fs : c.p0.y + 11.0f * c.s + c.fs * 1.45f * static_cast<float>(line));
+			c.dl->AddRectFilled(ImVec2(at.x - pad, at.y - pad * 0.5f), ImVec2(at.x + full * size / c.fs + pad, at.y + size + pad * 0.5f),
+				rgba(col::chrome, 0.8f), pad);
+			c.dl->AddText(ImGui::GetFont(), size, at, colour, text.c_str());
+		}
+		// A formula, centred on a point of the screen up and down, and across too, or from it
+		// (`along` 0: it starts there, 0.5: centred, 1: it ends there).
+		inline void formula(const FigureCanvas& c, ImVec2 at, const std::string& latex, float size, ImU32 colour, float along = 0.5f) {
+			const ui::FormulaBox box = ui::formula_box(latex.c_str(), size);
+			ui::formula_at(c.dl, ImVec2(at.x - box.width * along, at.y + (box.ascent - box.descent) * 0.5f), latex.c_str(), size, colour);
+		}
+		// The same in pieces, each in its own colour, at the figure's top left.
+		struct Piece {
+			std::string latex;
+			ImVec4 colour;
+		};
+		inline void pieces(const FigureCanvas& c, const std::vector<Piece>& list, float alpha) {
+			ImVec2 at(c.p0.x + 14.0f * c.s, c.p0.y + 12.0f * c.s + c.fs);
+			for (const Piece& p : list) {
+				ui::formula_at(c.dl, at, p.latex.c_str(), c.fs, rgba(p.colour, alpha));
+				at.x += ui::formula_size(p.latex.c_str(), c.fs).x;
+			}
+		}
+		// Small words over a plate, from a point of the screen.
+		inline void plate_words(const FigureCanvas& c, ImVec2 at, const char* text, ImU32 colour, float alpha) {
+			ImGui::PushFont(nullptr, ui::kFontSizeSmall);
+			const ImVec2 size = ImGui::CalcTextSize(text);
+			ImGui::PopFont();
+			c.dl->AddRectFilled(ImVec2(at.x - 4.0f * c.s, at.y - 1.0f * c.s), ImVec2(at.x + size.x + 4.0f * c.s, at.y + size.y + 1.0f * c.s), rgba(col::chrome, alpha));
+			small_words(c, at, text, colour);
+		}
+		// A number to three places, for a direction: two aren't enough to divide by.
+		inline std::string fine(float v) {
+			std::string t = fmt("%.3f", v);
+			while (t.back() == '0') t.pop_back();
+			if (t.back() == '.') t.pop_back();
+			return t == "-0" ? "0" : t;
+		}
+		// A part of the figure with units of its own, on a panel with its name: the plane, with
+		// its axes, or nothing on it yet.
+		inline FigureCanvas panel(const FigureCanvas& c, ImVec2 lo, ImVec2 hi, float unit, const char* name, bool axes = true) {
+			FigureCanvas p = c;
+			p.p0 = c.screen({ lo.x, hi.y });
+			p.p1 = c.screen({ hi.x, lo.y });
+			p.centre = mul(add(p.p0, p.p1), 0.5f);
+			p.scale = c.scale * unit;
+			const bool over = c.mouse.x >= p.p0.x && c.mouse.x <= p.p1.x && c.mouse.y >= p.p0.y && c.mouse.y <= p.p1.y;
+			p.hovered = c.hovered && over;
+			p.pressed = c.pressed && over;
+			c.dl->PushClipRect(p.p0, p.p1, true);
+			c.dl->AddRectFilled(p.p0, p.p1, rgba(col::field, 0.45f), 6.0f * c.s);
+			if (axes) grid(p, true);
+			c.dl->PopClipRect();
+			c.dl->AddRect(p.p0, p.p1, rgba(col::border, 1.0f), 6.0f * c.s);
+			plate_words(c, add(p.p0, ImVec2(9.0f * c.s, 5.0f * c.s)), name, rgba(col::text_dim, 1.0f), 0.8f);
+			return p;
+		}
+
 		// An arc around `at` from direction `a` to direction `b` (the smaller way round), `r` pixels out.
 		inline void angle_arc(const FigureCanvas& c, ImVec2 at_w, ImVec2 a, ImVec2 b, float r, ImU32 colour) {
 			float a0 = -std::atan2(a.y, a.x), a1 = -std::atan2(b.y, b.x); // on the screen, y down

@@ -40,8 +40,10 @@ void main()
     fragMaterial = instanceMaterial;
 
     // Normals through the inverse transpose, so uneven scale keeps them
-    // perpendicular to the surface
-    fragNormal = normalize(transpose(inverse(mat3(instanceTransform))) * vertexNormal);
+    // perpendicular to the surface. Not made of length 1 here: the GPU mixes
+    // a triangle's three first, which gives a stretched ball its true ones,
+    // as in the path tracer; lighting.fs does, with the mix
+    fragNormal = transpose(inverse(mat3(instanceTransform))) * vertexNormal;
 
     // Calculate final vertex position
     gl_Position = mvp * worldPosition;

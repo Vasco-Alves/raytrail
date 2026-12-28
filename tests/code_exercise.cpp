@@ -179,6 +179,12 @@ half(0) --> 0
 		const CodeRun close(ex, "function half(x) return x * 0.500001 end");
 		check(close.passed() == 2, "an answer is right to four decimals");
 
+		const CodeExercise endless = exercise("--- start\nx = 1\n--- solution\nx = 2\n--- checks\n-- No end\nf() --> inf\n-- if -inf: The other one.\n\n"
+			"-- Five\nf() --> 5\n-- if inf: Too much.\n-- else: No.\n");
+		const CodeRun huge(endless, "function f() return math.huge end"), seven(endless, "function f() return 7 end");
+		check(huge.passed() == 1 && huge.results()[1].hint == "Too much.", "infinity is an answer, right or wrong");
+		check(seven.passed() == 0 && seven.results()[0].hint.empty() && seven.results()[1].hint == "No.", "and no number is taken for it");
+
 		const CodeExercise forms = exercise("--- start\nx = 1\n--- solution\nx = 2\n--- checks\n"
 			"-- A vector\nv() --> vec3(0, 1.5, -2)\n\n-- Two values\ntwo() --> 1, true\n\n-- Nothing\nnone() --> nil\n\n-- A text\ntext() --> \"yes\"\n");
 		const CodeRun right(forms, "function v() return vec3(0, 1, -2) + vec3(0, 0.5, 0) end\nfunction two() return 1, true end\n"

@@ -1,0 +1,84 @@
+{
+    "title": "From triangles to pixels",
+    "summary": "The question turned round: not what each pixel sees, but which pixels each triangle covers. It's how games draw, and Raytrail's own view while you edit.",
+    "steps": [
+        {
+            "title": "The question turned round",
+            "text": [
+                "Your ray tracer went pixel by pixel, and asked at each one which object was there. There's another way to draw: go triangle by triangle, and ask of each one which pixels it covers. That's **rasterizing** (*From space to the screen*). Games draw like this, and so does Raytrail's view while you edit a scene.",
+                "With its three corners already on the image, what's left of a triangle is a flat question: which pixels are inside? And a pixel answers with a single point, its **centre**. If the centre is inside, the whole pixel is painted; if it isn't, none of it is."
+            ],
+            "try": [
+                "Drag a corner slowly: the pixels come and go one by one, as an edge passes over their centres.",
+                "Make the triangle as thin as a needle: it leaves loose pixels, with gaps between them. Where it passes between two centres, no pixel sees it."
+            ],
+            "figure": { "kind": "coverage" }
+        },
+        {
+            "title": "Which side?, three times",
+            "text": [
+                "Each **edge** of the triangle cuts the image in two. A point is inside when it's on the triangle's side of all three.",
+                "Which side it's on, a cross product tells (*The cross product*). The vector from $\\mathbf{A}$ to $\\mathbf{B}$ and the one from $\\mathbf{A}$ to $\\mathbf{P}$ both lie flat on the image, so theirs has only one component, the one that comes straight out of it: $$(B_x - A_x)\\,(P_y - A_y) - (B_y - A_y)\\,(P_x - A_x)$$ It's above 0 if $\\mathbf{P}$ is to the left as you go from $\\mathbf{A}$ to $\\mathbf{B}$, below 0 if it's to the right, and 0 right on the edge.",
+                "So go round the triangle, from A to B, from B to C and from C back to A, and you get three numbers. If they have the same sign, P is inside. Which way round the corners go doesn't matter: anticlockwise, the three are above 0, and clockwise, below it."
+            ],
+            "try": [
+                "Take P out across an edge: that edge's number changes sign as the centre goes over to the other side.",
+                "Take a corner across the triangle, past the opposite edge: the corners go round the other way, and inside, now, the three are below 0."
+            ],
+            "figure": { "kind": "coverage", "show": [ "sides" ] }
+        },
+        {
+            "title": "Your turn: cover so many pixels",
+            "text": [
+                "How many pixels a triangle covers depends on which centres it catches, so there's no formula for it. But its area is a good guess: half of its base times its height, counted in pixels.",
+                "Start with that, and then move a corner a little at a time until the count is exact."
+            ],
+            "task": "Move the corners until the triangle covers exactly {k} pixels.",
+            "figure": { "kind": "coverage", "goal": { "cover": "random" } }
+        },
+        {
+            "title": "Your turn: inside or outside",
+            "text": [
+                "Now in code. The first function, `side`, says which side of an edge a point is on. The points are `vec3` with their $z$ at 0, so the cross product, `cross(u, v)`, has everything in its last component, `.z`.",
+                "The second, `inside`, has the three numbers already. The picture calls it once for each pixel, with the pixel's centre. As soon as `side` works, the background lights up: each edge of the blue triangle tints what it has to its left.",
+                "The blue triangle's corners go anticlockwise, and the red one's, clockwise. Both have to be painted."
+            ],
+            "try": [
+                "Put the mouse over a pixel beside an edge: you'll see its three numbers, and which of them has another sign.",
+                "Once it's solved, take away the case with the three below 0: the red triangle disappears. That will be of use later, to leave out the triangles that face away."
+            ],
+            "task": "Make `side` give the $z$ of the cross product of $\\mathbf{B} - \\mathbf{A}$ and $\\mathbf{P} - \\mathbf{A}$, and `inside` say whether the point is in the triangle.",
+            "code": "code/inside.lua"
+        },
+        {
+            "title": "Only its box",
+            "text": [
+                "It isn't much to ask of one pixel. But a screen has two million, and a scene can have a million triangles: asking them all about them all would never end.",
+                "It doesn't take that. A triangle covers no pixel to the left of its leftmost corner, nor above its highest, so only the ones in its **box** are tested: the rectangle that just fits round it.",
+                "Of that box a triangle never fills more than half, so at least the other half is tested for nothing; and with a long thin one across the image, nearly all of it. That's why graphics cards ask about whole blocks of pixels first, and skip at one go those that have an edge's wrong side all to themselves."
+            ],
+            "try": [
+                "Stretch the triangle into a long sliver from one corner of the image to the other: nearly everything it tests is for nothing.",
+                "Now give it one flat edge and one upright, along the sides of its box: it doesn't get better than this."
+            ],
+            "figure": { "kind": "coverage", "show": [ "box" ] }
+        },
+        {
+            "title": "No gaps, none twice",
+            "text": [
+                "A surface is many triangles that share their edges. And what if a pixel's centre falls right on an edge they share? If the edge counts for both, the pixel is painted twice, and on something see-through it would show. If it counts for neither, there's a hole.",
+                "So there's a rule, always the same, that gives it to just one of them. The usual one is the **top-left rule**: a pixel right on an edge is painted if that edge is one of the triangle's top or left ones. The edge that is on the left of one triangle is on the right of its neighbour, so only one of the two paints it.",
+                "In Raytrail, the graphics card sees to all this. The view asks one point of each pixel, its centre, and that's why its edges have steps while you edit. The path tracer has none: it sends many rays through each pixel, as in *Antialiasing*."
+            ],
+            "try": [
+                "Drag the corners of the edge they share. They go from centre to centre, and even so there are places where the edge meets no centre in between."
+            ],
+            "figure": { "kind": "coverage", "show": [ "shared" ] }
+        }
+    ],
+    "references": [
+        { "title": "Triangle rasterization (tinyrenderer)", "by": "Dmitry V. Sokolov", "url": "https://haqr.eu/tinyrenderer/rasterization/" },
+        { "title": "A trip through the Graphics Pipeline 2011, part 6", "by": "Fabian Giesen", "url": "https://fgiesen.wordpress.com/2011/07/06/a-trip-through-the-graphics-pipeline-2011-part-6/" },
+        { "title": "The Rasterization Stage", "by": "Scratchapixel", "url": "https://www.scratchapixel.com/lessons/3d-basic-rendering/rasterization-practical-implementation/rasterization-stage.html" }
+    ]
+}

@@ -1362,7 +1362,7 @@ namespace editor {
 	// changing any of that has to be named, in moves_unseen: a picture's contents. One
 	// forgotten there goes at ten frames a second when nobody touches anything.
 	void EditorApp::update_idle(float dt) {
-		constexpr float kIdleAfter = 6.0f;  // seconds; more than a figure rests between two rounds
+		constexpr float kIdleAfter = 6.0f;  // seconds; more than most figures rest between two rounds
 		constexpr float kIdleWait = 0.1f;   // seconds between frames; fewer frames save nothing more
 		constexpr float kLookEvery = 0.1f;
 		constexpr float kCaretAfter = 5.0f; // Windows' own text cursor stops blinking after as long

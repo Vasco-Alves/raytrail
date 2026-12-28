@@ -225,8 +225,8 @@ namespace {
 		RaySet rays = make_rays(b.centroid(), 0.55f * std::max(size.x, size.y), 2.5f * std::max({ size.x, size.y, size.z }), 128);
 
 		auto trace = [&](const TriangleBVH& tree, size_t i, float& t) {
-			Vector3 normal;
-			return tree.intersect(rays.origins[i], rays.dirs[i], t, normal);
+			uint32_t triangle;
+			return tree.intersect(rays.origins[i], rays.dirs[i], t, triangle);
 		};
 
 		std::vector<size_t> all(rays.size());

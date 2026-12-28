@@ -32,11 +32,11 @@
 			"text": [
 				"Un punto está en sombra cuando hay algo entre él y la lámpara. Y ya tienes lo que encuentra cosas en una dirección, `nearest`. Solo hace falta otro rayo, de $\\mathbf{P}$ a la lámpara: un **rayo de sombra** (*Sombras y luz directa*).",
 				"Dale como dirección el camino entero, $\\mathbf{L} - \\mathbf{P}$, y en $t = 1$ está en la lámpara. Así que un choque antes de 1 está en medio, y uno después queda detrás de la lámpara.",
-				"Cuidado con su propia superficie. $\\mathbf{P}$ está redondeado, y la mitad de las veces queda un pelo por debajo de la superficie: desde ahí, con lo primero que choca el rayo es con la superficie de la que sale (*Superficies difusas*). Por eso empieza una milésima más afuera, en `P + 0.001 * n`. El path tracer de Raytrail también lo hace:",
+				"Cuidado con su propia superficie. $\\mathbf{P}$ está redondeado, y la mitad de las veces queda un pelo por debajo de la superficie: desde ahí, con lo primero que choca el rayo es con la superficie de la que sale (*Superficies difusas*). Por eso empieza una milésima más afuera, en `P + 0.001 * n`. El path tracer de Raytrail también lo hace: su `hit.lift` es esa milésima, y algo más donde un modelo es curvo.",
 				{
 					"glsl": [
 						"shadow_origin = ray.origin + ray.direction * hit.t",
-						"              + hit.normal * 0.001;"
+						"              + hit.own_normal * hit.lift;"
 					],
 					"from": "engine/assets/shaders/raytracer.comp"
 				}
