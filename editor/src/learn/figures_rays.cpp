@@ -24,7 +24,7 @@ namespace editor {
 
 	namespace {
 
-		// As Raytrail's path tracer: a hit nearer than this doesn't count.
+		// As the book's path tracer: a hit nearer than this doesn't count.
 		constexpr float kTMin = 0.001f;
 
 		ImVec2 snap(ImVec2 p, float step) { return { std::round(p.x / step) * step, std::round(p.y / step) * step }; }

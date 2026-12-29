@@ -182,7 +182,7 @@ namespace raytrail::raytracing {
 					e.hi = p.blas->local_bounds.max;
 					// The ray in the model's space, as BVH::test_primitive takes it.
 					const Vector3 lo = Vector3Transform(m_Walk.origin, p.inv_world);
-					const Vector3 ld = Vector3Subtract(Vector3Transform(Vector3Add(m_Walk.origin, m_Walk.direction), p.inv_world), lo);
+					const Vector3 ld = transform_direction(m_Walk.direction, p.inv_world);
 					m_Scale = Vector3Length(ld);
 					m_LocalOrigin = lo;
 					m_LocalInv = inverse_direction(m_Scale > 0.0f ? Vector3Scale(ld, 1.0f / m_Scale) : ld);
@@ -232,8 +232,8 @@ namespace raytrail::raytracing {
 				e.entity = p.entity;
 				e.parent = m_Model.entered;
 				e.depth = m_Model.entered >= 0 ? m_Walk.events[static_cast<size_t>(m_Model.entered)].depth + 1 : 0;
-				// A crossing behind the ray's start (or on it) is no hit at all.
-				e.t = t == FLT_MAX || t <= 0.001f || m_Scale <= 0.0f ? FLT_MAX : t / m_Scale;
+				// A crossing behind the ray's start (or on it) is no hit at all: FLT_MAX already.
+				e.t = t == FLT_MAX || m_Scale <= 0.0f ? FLT_MAX : t / m_Scale;
 				e.hit = hit;
 				e.best = m_ModelBest;
 				e.frame = p.world;

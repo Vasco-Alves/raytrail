@@ -1,4 +1,5 @@
 #include "raytrail/systems/raytracer_system.hpp"
+#include "raytrail/render/outline.hpp"
 #include "raytrail/render/raytracing_math.hpp"
 
 #include <raytrail/core/logger.hpp>
@@ -34,6 +35,122 @@ namespace raytrail::systems {
 				Vector3Add(Vector3Scale(u, std::cos(phi) * sin_t), Vector3Scale(v, std::sin(phi) * sin_t)),
 				Vector3Scale(dir, cos_t));
 			return Vector3Normalize(s);
+		}
+
+		// --- Glowing planes ---
+		// How light sampling draws a direction toward a plane, by rows parallel to
+		// its longer side: raytracer.comp has the same functions, and tells why.
+		using raytrail::render::gpu::GPUEmitter;
+
+		// A plane's axes and sizes in the world, from its matrix, which takes the square
+		// from -1 to 1 in x and z to two half sides: square to each other or, under a
+		// parent that skews them, not. With no area, half_width isn't over 0.
+		void set_plane_axes(GPUEmitter& em, const Matrix& m) {
+			Vector3 side = { m.m0, m.m1, m.m2 }, other = { m.m8, m.m9, m.m10 };
+			if (Vector3LengthSqr(other) > Vector3LengthSqr(side)) std::swap(side, other);
+			em.position = { m.m12, m.m13, m.m14 };
+			em.half_length = Vector3Length(side);
+			em.along = Vector3Scale(side, 1.0f / em.half_length);
+			const Vector3 normal = Vector3CrossProduct(em.along, other);
+			em.half_width = Vector3Length(normal);
+			em.up = Vector3Scale(normal, 1.0f / em.half_width);
+			em.across = Vector3CrossProduct(em.up, em.along);
+			em.slant = Vector3DotProduct(other, em.along) / em.half_width;
+		}
+
+		// The tangent of half the angle between the perpendicular to the plane, `h`
+		// long, and the way to the row `y` across from its foot.
+		float half_tangent(float y, float h) {
+			return y / (h + std::sqrt(h * h + y * y));
+		}
+
+		// A vector in the plane's axes: along its longer side, across it, and up.
+		Vector3 in_plane_axes(const GPUEmitter& em, const Vector3& v) {
+			return { Vector3DotProduct(v, em.along), Vector3DotProduct(v, em.across), Vector3DotProduct(v, em.up) };
+		}
+
+		// The row `v` across from the point the plane is seen from, whose centre is at
+		// `to` in the plane's axes. spread: from the plane's near side to its far one,
+		// in half tangents.
+		struct PlaneRow {
+			float start, end; // the sines of the latitudes where it starts and ends
+			float omega;      // one over the density of the directions toward it
+		};
+		PlaneRow plane_row(const GPUEmitter& em, const Vector3& to, float v, float spread) {
+			const float d2 = to.z * to.z + v * v;
+			const float middle = to.x + em.slant * (v - to.y);
+			const float a = middle - em.half_length, b = middle + em.half_length;
+			const float start = a / std::sqrt(a * a + d2), end = b / std::sqrt(b * b + d2);
+			return { start, end, spread * (1.0f + std::abs(to.z) / std::sqrt(d2)) * (end - start) };
+		}
+
+		// With multiple importance sampling, a plane that fills nearly all a point
+		// sees on its side, as a glowing floor does under what stands on it, is left
+		// to the bounces: they find it anyway, and one more shadow ray takes a third
+		// more time for a fifth less noise at best (measured). It does from this
+		// spread on, 2 being all.
+		constexpr float FILLS_VIEW = 1.95f;
+
+		// A direction toward a glowing plane whose centre is at `lvec`: comes in as
+		// the centre's, which hard shadows keep, with its distance, and goes out as
+		// the drawn one's, with one over its density in omega. False when the plane
+		// isn't sampled: from its own plane it's a line, and see FILLS_VIEW.
+		bool sample_plane(const GPUEmitter& em, const Vector3& lvec, bool soft, bool mis, uint32_t& seed,
+			Vector3& dir, float& dist, float& omega) {
+			using raytrail::raytracing::random_float;
+			const Vector3 to = in_plane_axes(em, lvec);
+			const float h = std::abs(to.z), y0 = to.y - em.half_width, y1 = to.y + em.half_width;
+			const float t0 = half_tangent(y0, h), t1 = half_tangent(y1, h);
+			if (h < 1e-4f || (mis && t1 - t0 > FILLS_VIEW)) return false;
+			float v = to.y;
+			if (soft) {
+				const float t = Lerp(t0, t1, random_float(seed));
+				v = std::clamp(2.0f * t * h / std::max(1.0f - t * t, 1e-12f), y0, y1);
+			}
+			const PlaneRow row = plane_row(em, to, v, t1 - t0);
+			omega = row.omega;
+			if (soft) {
+				const float s = Lerp(row.start, row.end, random_float(seed));
+				const float k = std::sqrt(std::max(1.0f - s * s, 1e-12f)) / std::sqrt(h * h + v * v);
+				dir = Vector3Add(Vector3Scale(em.along, s),
+					Vector3Scale(Vector3Add(Vector3Scale(em.across, v), Vector3Scale(em.up, to.z)), k));
+				dist = 1.0f / k;
+			}
+			return omega > 0.0f;
+		}
+
+		// The density sample_plane draws `dir`, a ray that hits the plane, with.
+		float plane_pdf(const GPUEmitter& em, const Vector3& lvec, const Vector3& dir) {
+			const Vector3 to = in_plane_axes(em, lvec), d = in_plane_axes(em, dir);
+			const float h = std::abs(to.z), y0 = to.y - em.half_width, y1 = to.y + em.half_width;
+			const float spread = half_tangent(y1, h) - half_tangent(y0, h);
+			if (h < 1e-4f || spread > FILLS_VIEW) return 0.0f;
+			return 1.0f / plane_row(em, to, std::clamp(h * d.y / std::abs(d.z), y0, y1), spread).omega;
+		}
+
+		// --- Hard shadows of what glows ---
+		// One ray, toward its centre, stands for all of an emitter: its light is then by how
+		// big it looks itself, the area of its outline as seen from afar, which this gives
+		// over pi and times the distance. raytracer.comp has the same function, and tells
+		// how it goes.
+		float outline(const GPUEmitter& em, const Vector3& lvec) {
+			const auto side = [&](const Vector3& area) { return std::max(std::abs(Vector3DotProduct(lvec, area)), em.half_width); };
+			const float a = side(em.along), b = side(em.across), c = side(em.up), sum = a + b + c;
+			return std::sqrt(Lerp(a * a + b * b + c * c, sum * sum, em.slant));
+		}
+
+		// What it needs to know of a ball, a cube or a model that its matrix takes to the
+		// world. In its own space, `areas` has those of its outline (as measure_outline
+		// gives them), and `half` half its size along each axis.
+		void set_outline(GPUEmitter& em, const Matrix& m, const Vector4& areas, const Vector3& half) {
+			const Vector3 x = { m.m0, m.m1, m.m2 }, y = { m.m4, m.m5, m.m6 }, z = { m.m8, m.m9, m.m10 };
+			em.along = Vector3Scale(Vector3CrossProduct(y, z), areas.x);
+			em.across = Vector3Scale(Vector3CrossProduct(z, x), areas.y);
+			em.up = Vector3Scale(Vector3CrossProduct(x, y), areas.z);
+			em.slant = areas.w;
+			// Each side of a box as seen from level with it: they are the same, all three.
+			const float volume = std::abs(Vector3DotProduct(x, Vector3CrossProduct(y, z)));
+			em.half_width = volume * std::max(areas.w, 0.0f) * std::min({ areas.x * half.x, areas.y * half.y, areas.z * half.z });
 		}
 
 		// PCG hash (same as pcg_hash in raytracer.comp). Seeds hash the frame
@@ -289,6 +406,7 @@ namespace raytrail::systems {
 		// rebuilds and uploads it.
 		m_BlasModels.clear();
 		m_BlasRoots.clear();
+		m_ModelOutlines.clear();
 		m_GPUBlasNodes.clear();
 		m_GPUTriangles.clear();
 		m_BlasDirty = true;
@@ -882,9 +1000,9 @@ namespace raytrail::systems {
 
 			if (std::max({ trans.x, trans.y, trans.z }) < 0.01f) return { 0.0f, 0.0f, 0.0f };
 
-			remaining -= (hit->hit_distance + 0.001f);
+			remaining -= (hit->hit_distance + hit->lift);
 			if (remaining <= 0.001f) break;
-			o = Vector3Add(hit->hit_point, Vector3Scale(dir, 0.001f));
+			o = Vector3Add(hit->hit_point, Vector3Scale(dir, hit->lift));
 		}
 		return trans;
 	}
@@ -906,7 +1024,13 @@ namespace raytrail::systems {
 		float travelled = 0.0f;
 		for (int k = 0; k < 8; ++k) {
 			auto hit = bvh ? m_BVH.traverse(o, dir, inv, max_t - travelled) : m_BVH.traverse_all(o, dir, max_t - travelled);
-			if (!hit) break; // it passed the emitter by
+			if (!hit) {
+				if (enable_soft_shadows) break; // it passed the emitter by
+				// With hard shadows it's at the centre, which in a ring has nothing
+				// around, and all of the emitter counts from there.
+				if (reached) *reached = max_t;
+				return trans;
+			}
 			if (hit->entity == target) {
 				if (reached) *reached = travelled + hit->hit_distance;
 				return trans;
@@ -925,9 +1049,9 @@ namespace raytrail::systems {
 			}
 			if (std::max({ trans.x, trans.y, trans.z }) < 0.01f) return { 0.0f, 0.0f, 0.0f };
 
-			travelled += hit->hit_distance + 0.001f;
+			travelled += hit->hit_distance + hit->lift;
 			if (travelled >= max_t) break;
-			o = Vector3Add(hit->hit_point, Vector3Scale(dir, 0.001f));
+			o = Vector3Add(hit->hit_point, Vector3Scale(dir, hit->lift));
 		}
 		return { 0.0f, 0.0f, 0.0f };
 	}
@@ -935,6 +1059,7 @@ namespace raytrail::systems {
 	float RaytracerSystem::emitter_pdf(int index, const Vector3& from, const Vector3& dir) const {
 		const auto& em = m_GPUEmitters[index];
 		const Vector3 lvec = Vector3Subtract(em.position, from);
+		if (em.half_length > 0.0f) return plane_pdf(em, lvec, dir);
 		const float dist = Vector3Length(lvec);
 		if (dist < 1e-4f) return 0.0f; // direct_light leaves it out
 		const float sin2 = std::min((em.radius * em.radius) / (dist * dist), 0.9999f);
@@ -1052,7 +1177,8 @@ namespace raytrail::systems {
 		// The ray aims at a random direction of that cone (its density is one over
 		// the cone's solid angle; with hard shadows, at the centre) and finds the
 		// emitter's radiance if it reaches the emitter itself: a cube or a model
-		// fills less than its sphere, and the rest of the cone brings no light.
+		// fills less than its sphere, and the rest of the cone brings no light. A
+		// plane's directions are all toward the plane (sample_plane).
 		// With multiple importance sampling, each lobe of the BRDF keeps the
 		// share of this light that the power heuristic gives the shadow ray over
 		// the bounce drawing the same direction, which counts the rest when it
@@ -1063,32 +1189,42 @@ namespace raytrail::systems {
 			Vector3 lvec = Vector3Subtract(em.position, shadow_origin);
 			float   dist = Vector3Length(lvec);
 			if (dist < 1e-4f) continue;
-			Vector3 ldir_c = Vector3Scale(lvec, 1.0f / dist);
-
-			// Solid angle subtended by a sphere of radius R seen from `dist`.
-			float sin2 = std::min((em.radius * em.radius) / (dist * dist), 0.9999f);
-			float cos_max = std::sqrt(1.0f - sin2);
-			// 1 - cos_max as sin2 / (1 + cos_max): the same, but a small distant
-			// emitter keeps its solid angle instead of rounding to none.
-			float omega = 2.0f * PI * sin2 / (1.0f + cos_max);
-
-			// Soft: aim at a random point inside the emitter's cone so the penumbra
-			// softens as samples accumulate. Hard: aim at the center (no noise).
-			Vector3 ldir = enable_soft_shadows ? sample_cone(ldir_c, cos_max, seed) : ldir_c;
+			// Hard: aim at the center (no noise). Soft: aim at a random point, inside the
+			// emitter's cone or of the plane, so the penumbra softens as samples accumulate.
+			Vector3 ldir = Vector3Scale(lvec, 1.0f / dist);
+			float   omega = 0.0f;               // one over the density of that direction
+			float   reach = 0.0f, range = 0.0f; // how far the emitter is, at least, and at most
+			if (em.half_length > 0.0f) {
+				if (!sample_plane(em, lvec, enable_soft_shadows, mis, seed, ldir, dist, omega)) continue;
+				reach = dist;
+				range = enable_soft_shadows ? 1.01f * dist : dist; // but for the rounding, there
+			} else {
+				// Solid angle subtended by a sphere of radius R seen from `dist`. With hard
+				// shadows it's a ball that looks as big as the emitter, and what a surface
+				// that faces it gets from it: each direction by its cosine, pi sin2 in all.
+				const float r2 = enable_soft_shadows ? em.radius * em.radius : outline(em, lvec) / dist;
+				float sin2 = std::min(r2 / (dist * dist), 0.9999f);
+				float cos_max = enable_soft_shadows ? std::sqrt(1.0f - sin2) : 1.0f;
+				// 1 - cos_max as sin2 / (1 + cos_max): the same, but a small distant
+				// emitter keeps its solid angle instead of rounding to none.
+				omega = 2.0f * PI * sin2 / (1.0f + cos_max);
+				if (enable_soft_shadows) ldir = sample_cone(ldir, cos_max, seed);
+				// The emitter lies inside its bounding sphere, so it is reached before
+				// the sphere's far side if at all. A hard shadow's ray ends at the centre.
+				reach = std::max(dist - em.radius, 0.0f);
+				range = enable_soft_shadows ? dist + em.radius : dist;
+			}
 			float   ndotl = std::max(0.0f, Vector3DotProduct(s.n, ldir));
 			if (ndotl <= 0.0f) continue;
 			float share = 1.0f;
 			const Vector3 f = hit_light_brdf(ldir, 1.0f / omega, share);
 			if (f.x + f.y + f.z <= 0.0f) continue;
 
-			// The emitter lies inside its bounding sphere, so it is reached before
-			// the sphere's far side if at all.
-			float reach = std::max(dist - em.radius, 0.0f);
-			Vector3 vis = emitter_transmittance(shadow_origin, ldir, dist + em.radius, light_index, &reach, bvh);
+			Vector3 vis = emitter_transmittance(shadow_origin, ldir, range, light_index, &reach, bvh);
 
-			// Radiance times the cone's solid angle: the cone sample's 1 / pdf.
+			// The radiance over the direction's density: for a cone, times its solid angle.
 			float w = ndotl * omega;
-			add(ShadowSample::Light::Emitter, light_index, ldir, reach, dist + em.radius, vis,
+			add(ShadowSample::Light::Emitter, light_index, ldir, reach, range, vis,
 				{ vis.x * em.emission.x * f.x * w, vis.y * em.emission.y * f.y * w, vis.z * em.emission.z * f.z * w }, share);
 		}
 
@@ -1144,7 +1280,7 @@ namespace raytrail::systems {
 	}
 
 	Vector3 RaytracerSystem::trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, const Techniques& tech,
-		float bounce_pdf, Vector3 throughput, raytrail::raytracing::PathRecord* record, int* rays) {
+		float bounce_pdf, Vector3 throughput, raytrail::raytracing::PathRecord* record, int* rays, const Vector3* left_from) {
 		using namespace raytrail::raytracing;
 
 		// Hits 0..max_bounces are shaded, as in the GPU loop (bounce <= max_bounces):
@@ -1186,7 +1322,7 @@ namespace raytrail::systems {
 			: m_BVH.traverse_all(ray.origin, ray.direction, FLT_MAX);
 
 		if (!hit) {
-			// A sky whose map the previous vertex's light sampling drew a shadow ray
+			// A sky whose map the last surface's light sampling drew a shadow ray
 			// from (bounce_pdf as for an emitter): that ray took all of this light
 			// (bounce_pdf < 0) or, with multiple importance sampling, a share, and
 			// this ray counts the rest, by its density against the map's. The
@@ -1213,7 +1349,7 @@ namespace raytrail::systems {
 			p.transmission = 0.0f;
 			p.roughness = 1.0f;
 		}
-		const Vector3 shadow_origin = Vector3Add(p.hit_point, Vector3Scale(p.own_normal, p.lift));
+		const Vector3 shadow_origin = p.leave(ray);
 		if (record) {
 			PathVertex& v = vertex();
 			v.position = p.hit_point;
@@ -1229,18 +1365,20 @@ namespace raytrail::systems {
 		// ==========================================
 		// 2. EMISSION — early out for light sources
 		// ==========================================
-		// Camera rays and mirror or glass bounces "see" the emitter and show it
-		// glowing. After a bounce drawn from the BRDF, the light sampling at the
-		// previous surface aimed a shadow ray at this emitter too: that ray took
-		// all of its light (bounce_pdf < 0), or, with multiple importance
-		// sampling, a share; this ray counts the rest, the power heuristic's
-		// share for its own density against the shadow ray's.
+		// Camera rays and mirror bounces "see" the emitter and show it glowing.
+		// After a bounce drawn from the BRDF, the light sampling at that surface
+		// aimed a shadow ray at this emitter too, through any glass in between:
+		// that ray took all of its light (bounce_pdf < 0), or, with multiple
+		// importance sampling, a share; this ray counts the rest, the power
+		// heuristic's share for its own density against the shadow ray's, had it
+		// been aimed at this point.
 		if ((p.emission.x + p.emission.y + p.emission.z) > 0.0f) {
 			float share = bounce_pdf < 0.0f ? 0.0f : 1.0f;
 			if (bounce_pdf > 0.0f) {
 				const auto it = m_EmitterOfEntity.find(p.entity);
 				const float p_light = it == m_EmitterOfEntity.end() ? 0.0f
-					: emitter_pdf(it->second, ray.origin, Vector3Normalize(ray.direction));
+					: emitter_pdf(it->second, left_from ? *left_from : ray.origin,
+						Vector3Normalize(left_from ? Vector3Subtract(p.hit_point, *left_from) : ray.direction));
 				share = mis_weight(bounce_pdf, p_light);
 			}
 			const Vector3 e = Vector3Scale(p.emission, share);
@@ -1311,7 +1449,7 @@ namespace raytrail::systems {
 
 			// On the side it goes on by: the surface's own, whatever a model's mixed
 			// normal says.
-			const float side = Vector3DotProduct(bounce_dir, p.own_normal) < 0.0f ? -RAY_LIFT : RAY_LIFT;
+			const float side = Vector3DotProduct(bounce_dir, p.own_normal) < 0.0f ? -p.lift : p.lift;
 			const Vector3 bounce_origin = Vector3Add(p.hit_point, Vector3Scale(p.own_normal, side));
 
 			const Vector3 next_throughput = { throughput.x * weight.x, throughput.y * weight.y, throughput.z * weight.z };
@@ -1326,9 +1464,10 @@ namespace raytrail::systems {
 			}
 			if (survival == 0.0f) return { 0.0f, 0.0f, 0.0f };
 
-			// Glass is specular: emitters seen through it or reflected in it count.
-			Vector3 found = trace_ray({ bounce_origin, bounce_dir }, depth + 1, seed, tech, 0.0f,
-				Vector3Scale(next_throughput, survival), record, rays);
+			// A shadow ray crosses glass too, so what it took of a light it still
+			// took (bounce_pdf); but only this ray finds the light glass reflects.
+			Vector3 found = trace_ray({ bounce_origin, bounce_dir }, depth + 1, seed, tech, reflected ? 0.0f : bounce_pdf,
+				Vector3Scale(next_throughput, survival), record, rays, left_from ? left_from : &ray.origin);
 			return { found.x * weight.x * survival, found.y * weight.y * survival, found.z * weight.z * survival };
 		}
 
@@ -1482,6 +1621,7 @@ namespace raytrail::systems {
 		m_GPUBlasNodes.clear();
 		m_GPUTriangles.clear();
 		m_BlasRoots.clear();
+		m_ModelOutlines.clear();
 		for (const auto& [handle, ptr] : models) {
 			const auto* blas = static_cast<const raytrail::raytracing::TriangleBVH*>(ptr);
 			const int root = static_cast<int>(m_GPUBlasNodes.size());
@@ -1592,26 +1732,38 @@ namespace raytrail::systems {
 			m_GPUMaterials.push_back(gpu_mat);
 
 			// --- Collect emissive area lights (for Next Event Estimation) ---
-			// Any object with a non-zero emission becomes a sphere light so it can
-			// illuminate the rest of the scene. Planes are skipped: a floor's
-			// bounding sphere would be enormous and behave like a sky-sized light.
+			// Any object with a non-zero emission becomes a light that shadow rays aim
+			// at, so it can illuminate the rest of the scene. (Not a plane with no area,
+			// which no ray can hit.)
 			if (gpu_mat.emission > 0.0f && t) {
-				bool is_plane = shape && shape->type == raytrail::components::Shape3DComponent::Plane;
-				if (!is_plane) {
-					raytrail::render::gpu::GPUEmitter em{};
-					const auto& box = cpu_prim.aabb;
-					em.position = box.centroid();
+				const bool is_plane = shape && shape->type == raytrail::components::Shape3DComponent::Plane;
+				raytrail::render::gpu::GPUEmitter em{};
+				const auto& box = cpu_prim.aabb;
+				em.position = box.centroid();
 
-					if (shape && shape->type == raytrail::components::Shape3DComponent::Sphere) {
-						// Exact radius from the world box (the sphere's own scale would
-						// miss a parent's); for an ellipsoid, its largest semi-axis.
-						em.radius = 0.5f * std::max({ box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z });
-					} else {
-						// Cube / Model: bounding-sphere radius = half the AABB diagonal.
-						Vector3 d = Vector3Subtract(box.max, box.min);
-						em.radius = 0.5f * Vector3Length(d);
-					}
+				if (shape && shape->type == raytrail::components::Shape3DComponent::Sphere) {
+					// Exact radius from the world box (the sphere's own scale would
+					// miss a parent's); for an ellipsoid, its largest semi-axis.
+					em.radius = 0.5f * std::max({ box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z });
+				} else {
+					// Cube / Model: bounding-sphere radius = half the AABB diagonal.
+					Vector3 d = Vector3Subtract(box.max, box.min);
+					em.radius = 0.5f * Vector3Length(d);
+				}
+				if (is_plane) {
+					set_plane_axes(em, t->model_matrix);
+				} else if (shape) {
+					const bool ball = shape->type == raytrail::components::Shape3DComponent::Sphere;
+					const float side = ball ? 1.0f : 4.0f / PI;
+					set_outline(em, t->model_matrix, { side, side, side, ball ? 0.0f : 1.0f }, { 1.0f, 1.0f, 1.0f });
+				} else if (model && cpu_prim.blas) {
+					const auto [measured, first] = m_ModelOutlines.try_emplace(model->model.handle);
+					if (first) measured->second = raytrail::raytracing::measure_outline(*cpu_prim.blas);
+					const auto& bounds = cpu_prim.blas->local_bounds;
+					set_outline(em, t->model_matrix, measured->second, Vector3Scale(Vector3Subtract(bounds.max, bounds.min), 0.5f));
+				}
 
+				if (!is_plane || em.half_width > 0.0f) {
 					// Le = linear base color * emission power (already in gpu_mat).
 					em.emission = {
 						gpu_mat.base_color.x * gpu_mat.emission,
@@ -1619,8 +1771,8 @@ namespace raytrail::systems {
 						gpu_mat.base_color.z * gpu_mat.emission
 					};
 					// Linked both ways: the shadow ray must reach the emitter's own
-					// surface, and a bounce ray that hits it finds its cone for the
-					// multiple importance sampling weight (floats: exact to 2^24).
+					// surface, and a bounce ray that hits it finds its cone, or its plane,
+					// for the multiple importance sampling weight (floats: exact to 2^24).
 					const int index = static_cast<int>(m_GPUEmitters.size());
 					em.material = static_cast<float>(gpu_prim.material_index);
 					m_GPUMaterials[gpu_prim.material_index].emitter = static_cast<float>(index + 1);

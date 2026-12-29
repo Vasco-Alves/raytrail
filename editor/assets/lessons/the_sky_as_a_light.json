@@ -63,7 +63,8 @@
                 "That is **importance sampling**, the subject of the next part, *Less noise*. The view is split again: the left side aims shadow rays at the sky this way, as it does at lights; the right side waits for bounces to find the sky."
             ],
             "try": [
-                "Drag the line in the view to move the split."
+                "Drag the line in the view to move the split.",
+                "Leave the glass sphere on the right of the line, the side without shadow rays. On the ground, at its foot, there's a small bright streak, where the glass gathers the sun's light as a magnifying glass does. Shadow rays don't bend in glass: on the left side, the sphere leaves only a light shadow."
             ],
             "figure": { "kind": "sky_map", "show": [ "sun", "samples" ] },
             "setup": {

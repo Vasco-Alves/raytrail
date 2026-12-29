@@ -46,18 +46,20 @@
 					"glsl": [
 						"bool intersect_sphere(vec3 lo, vec3 ld,",
 						"                      out float t, out vec3 n) {",
-						"    float b = 2.0 * dot(lo, ld), c = dot(lo, lo) - 1.0;",
-						"    float disc = b*b - 4.0*c;",
+						"    float b = 2.0 * dot(lo, ld);",
+						"    vec3  p = lo - ld * (0.5 * b); // lo más cerca del centro",
+						"    float disc = 4.0 - 4.0 * dot(p, p);",
 						"    float sq = sqrt(max(disc, 0.0));",
 						"    t = (-b - sq) * 0.5;",
-						"    if (t < 0.001) t = (-b + sq) * 0.5; // desde dentro",
+						"    if (t <= 0.0) t = (-b + sq) * 0.5; // desde dentro",
 						"    n = lo + ld * t;",
-						"    return disc >= 0.0 && t >= 0.001;",
+						"    return disc >= 0.0 && t > 0.0;",
 						"}"
 					],
 					"from": "engine/assets/shaders/raytracer.comp"
 				},
-				"Hace lo mismo que el tuyo, y es más corto porque trabaja en el espacio propio de la esfera (*Coordenadas locales y del mundo*). Ahí el centro siempre es 0 y el radio, 1, y el rayo llega con una dirección que mide 1: $a$ vale 1, y la normal es el propio punto."
+				"Hace lo mismo que el tuyo, y es más corto porque trabaja en el espacio propio de la esfera (*Coordenadas locales y del mundo*). Ahí el centro siempre es 0 y el radio, 1, y el rayo llega con una dirección que mide 1: $a$ vale 1, y la normal es el propio punto.",
+				"Su `disc` también es $b^2 - 4ac$, pero sale de `p`, el punto del rayo más cercano al centro. Cuando el rayo viene de muy lejos, $b^2$ y $4ac$ son dos números enormes y casi iguales, y un `float` solo guarda unas siete cifras de cada uno: de su diferencia queda poco."
 			],
 			"try": [
 				"Devuelve `n` tal cual, sin sumarle 1 ni dividirla entre dos: lo que queda por debajo de cero se pierde, y un cuarto de la bola sale solo azul.",

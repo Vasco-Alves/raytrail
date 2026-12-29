@@ -17,7 +17,10 @@ int main() {
 
 	editor::EditorApp app;
 	app.restore_window(config);
-	raytrail::run(app, config);
+	if (!raytrail::run(app, config)) {
+		app.explain_no_window();
+		return 1;
+	}
 
 	return 0;
 }

@@ -53,7 +53,8 @@
 				"Eso es el **muestreo por importancia**, el tema de la parte siguiente, *Menos ruido*. La vista vuelve a estar dividida: el lado izquierdo apunta así los rayos de sombra al cielo, como hace con las luces; el derecho espera a que los rebotes encuentren el cielo."
 			],
 			"try": [
-				"Arrastra la línea de la vista para mover la división."
+				"Arrastra la línea de la vista para mover la división.",
+				"Deja la esfera de vidrio a la derecha de la línea, en el lado sin rayos de sombra. En el suelo, a su pie, hay una pequeña mancha brillante, donde el vidrio concentra la luz del sol como una lupa. Los rayos de sombra no se desvían en el vidrio: en el lado izquierdo, la esfera solo deja una sombra clara."
 			]
 		}
 	]

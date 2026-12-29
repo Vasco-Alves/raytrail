@@ -36,7 +36,7 @@
 			"title": "Sin chocar con su propia superficie",
 			"text": [
 				"Un rebote empieza donde cayó el rayo anterior, en la superficie. Pero $\\mathbf{P}$ se calcula con números redondeados a unas siete cifras, así que queda un pelo fuera de la superficie, tan a menudo por debajo como por encima. Desde debajo, el rebote choca enseguida con la superficie de la que sale, a un $t$ diminuto, y el punto parece estar en sombra. En toda una superficie, se ve como motas oscuras: el **acné de sombra**.",
-				"El remedio es ignorar los impactos tan cercanos: un rayo solo cuenta los impactos a partir de $t_{min} = 0.001$. Así lo hace el libro, y también el path tracer de Raytrail, que además empieza cada rayo nuevo una milésima de unidad hacia fuera, a lo largo de la normal."
+				"El remedio es ignorar los impactos tan cercanos: un rayo solo cuenta los impactos a partir de $t_{min} = 0.001$. Así lo hace el libro. El path tracer de Raytrail cuenta todos los impactos y, en cambio, empieza cada rayo nuevo a una milésima de unidad de la superficie: en la esquina de una habitación, la otra pared puede estar más cerca que $t_{min}$, y un rayo que la ignora la atraviesa."
 			],
 			"try": [
 				"La figura se acerca cuatrocientas veces más y, aun así, el error está dibujado mucho más grande de lo que es: uno de verdad mide más o menos una diezmillonésima del tamaño de la escena, pero es igual de capaz de dejar un punto en el lado equivocado."

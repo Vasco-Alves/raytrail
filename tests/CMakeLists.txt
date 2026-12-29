@@ -45,6 +45,40 @@ target_link_libraries(path_record_test PRIVATE engine raylib Jolt)
 
 add_test(NAME path_record COMMAND path_record_test)
 
+# Headless tests for planes that glow, which light sampling aims at: a panel's light at
+# a point against its exact formula, and in any pose (turned, mirrored, skewed by its
+# parent, from behind) against a fine grid over it; its shadow rays end on it; and next
+# to it nothing breaks (CPU tracer, no window or GPU).
+add_executable(plane_lights_test plane_lights.cpp)
+target_link_libraries(plane_lights_test PRIVATE engine raylib Jolt)
+
+add_test(NAME plane_lights COMMAND plane_lights_test)
+
+# Headless tests for where the rays that leave a surface start: closed rooms are black
+# inside under a bright sky, no shape hides the light from itself, and a scene looks the
+# same at any size (CPU tracer, no window or GPU; raster_check asks the GPU's the same).
+add_executable(ray_starts_test ray_starts.cpp)
+target_link_libraries(ray_starts_test PRIVATE engine raylib Jolt)
+
+add_test(NAME ray_starts COMMAND ray_starts_test)
+
+# Headless tests for the light of what glows with hard shadows: by how big the shape itself
+# looks, near what soft shadows give (CPU tracer, no window or GPU; raster_check asks the
+# GPU's the same, and of models).
+add_executable(hard_shadows_test hard_shadows.cpp)
+target_link_libraries(hard_shadows_test PRIVATE engine raylib Jolt)
+
+add_test(NAME hard_shadows COMMAND hard_shadows_test)
+
+# Headless tests for the light that comes through glass from what glows and from the sky's
+# map: behind a pane it counts once, as by the bounces alone, with every technique; and a
+# ball's shadow is light, with no bright spot in it (CPU tracer, no window or GPU;
+# raster_check compares the GPU's with it).
+add_executable(glass_lights_test glass_lights.cpp)
+target_link_libraries(glass_lights_test PRIVATE engine raylib Jolt)
+
+add_test(NAME glass_lights COMMAND glass_lights_test)
+
 # Headless tests for the debug views: the heat scale, the BVH's counted query
 # and probe_pixel's normals, colours, costs and bounces (CPU tracer, no window).
 add_executable(debug_views_test debug_views.cpp)
@@ -74,8 +108,8 @@ add_test(NAME bvh_walk COMMAND bvh_walk_test)
 # Headless tests for a model's smooth normals in the path tracer (raytracing_math.hpp):
 # how they are packed, which ones a triangle keeps, and what a ray that meets a coarse
 # ball finds there: the round ball's normal, and where the rays that leave it start.
-# And which models are closed, which is what lets the real-time views draw them from
-# outside alone.
+# That it finds the same whatever units the model's file counts in. And which models are
+# closed, which is what lets the real-time views draw them from outside alone.
 add_executable(smooth_normals_test smooth_normals.cpp)
 target_link_libraries(smooth_normals_test PRIVATE engine raylib Jolt)
 
@@ -130,6 +164,20 @@ target_compile_definitions(i18n_test PRIVATE RAYTRAIL_EDITOR_DIR="${CMAKE_SOURCE
 target_link_libraries(i18n_test PRIVATE engine imgui raylib Jolt)
 
 add_test(NAME i18n COMMAND i18n_test)
+
+# Headless tests for a window that can't open (core/window_error.hpp): init() and run()
+# give false before the application starts, and why is told in English and in the editor's
+# languages. On Linux, the editor and the game run too, with no screen to open one on.
+add_executable(window_error_test window_error.cpp "${CMAKE_SOURCE_DIR}/editor/src/ui/i18n.cpp")
+target_include_directories(window_error_test PRIVATE "${CMAKE_SOURCE_DIR}/editor/include")
+target_compile_definitions(window_error_test PRIVATE RAYTRAIL_EDITOR_DIR="${CMAKE_SOURCE_DIR}/editor")
+target_link_libraries(window_error_test PRIVATE engine raylib Jolt)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_dependencies(window_error_test editor game)
+    add_test(NAME window_error COMMAND window_error_test "$<TARGET_FILE:editor>" "$<TARGET_FILE:game>")
+else()
+    add_test(NAME window_error COMMAND window_error_test)
+endif()
 
 # Dev tool: regenerates the specular albedo table in raytracing_math.cpp from
 # the GGX lobe itself; run it after changing the BRDF or its sampling

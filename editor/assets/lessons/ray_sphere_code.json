@@ -49,18 +49,20 @@
                     "glsl": [
                         "bool intersect_sphere(vec3 lo, vec3 ld,",
                         "                      out float t, out vec3 n) {",
-                        "    float b = 2.0 * dot(lo, ld), c = dot(lo, lo) - 1.0;",
-                        "    float disc = b*b - 4.0*c;",
+                        "    float b = 2.0 * dot(lo, ld);",
+                        "    vec3  p = lo - ld * (0.5 * b); // nearest the centre",
+                        "    float disc = 4.0 - 4.0 * dot(p, p);",
                         "    float sq = sqrt(max(disc, 0.0));",
                         "    t = (-b - sq) * 0.5;",
-                        "    if (t < 0.001) t = (-b + sq) * 0.5; // from inside",
+                        "    if (t <= 0.0) t = (-b + sq) * 0.5; // from inside",
                         "    n = lo + ld * t;",
-                        "    return disc >= 0.0 && t >= 0.001;",
+                        "    return disc >= 0.0 && t > 0.0;",
                         "}"
                     ],
                     "from": "engine/assets/shaders/raytracer.comp"
                 },
-                "It does the same as yours, and it's shorter because it works in the sphere's own space (*Local and world*). There the centre is always 0 and the radius 1, and the ray comes with a direction 1 long: $a$ is 1, and the normal is the point itself."
+                "It does the same as yours, and it's shorter because it works in the sphere's own space (*Local and world*). There the centre is always 0 and the radius 1, and the ray comes with a direction 1 long: $a$ is 1, and the normal is the point itself.",
+                "Its `disc` is $b^2 - 4ac$ too, worked out from `p`, the point of the ray nearest to the centre. When the ray comes from far away, $b^2$ and $4ac$ are two huge numbers, almost the same, and a `float` keeps only some seven digits of each: not much is left of their difference."
             ],
             "try": [
                 "Return `n` as it is, without adding 1 or halving it: what is below zero is lost, and a quarter of the ball is plain blue.",

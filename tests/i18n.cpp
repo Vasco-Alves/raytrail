@@ -1,7 +1,8 @@
 // Headless tests for the editor's languages (editor/ui/i18n.hpp). Every language file in
 // editor/assets/lang reads, names itself, and each of its translations keeps its English
 // key's printf conversions, in their order. The words the editor shows through tr(),
-// N_(), window_title() and tex_words(), found by reading its sources, each have a
+// N_(), window_title() and tex_words(), found by reading its sources (and the engine's
+// window_error.cpp, whose words go through the editor's tr() too), each have a
 // translation in every language, and no language keeps words the editor no longer
 // shows. tr() changes only the words before an ImGui ID and keeps in English what a
 // language lacks; and window_title() keeps each window's ID in every language: the ID
@@ -209,6 +210,9 @@ namespace {
 				read_calls(strip_comments(read_file(entry.path())), fs::relative(entry.path(), editor_dir).generic_string(), shown);
 			}
 		}
+		// The engine's words for a window that can't open: the editor gives them its tr().
+		const std::string words = "engine/src/core/window_error.cpp";
+		read_calls(strip_comments(read_file(editor_dir.parent_path() / words)), words, shown);
 		return shown;
 	}
 
@@ -222,6 +226,7 @@ namespace {
 		check(shown.words.count("a point:") > 0, "Found: words in a formula, tex_words(\"a point:\")");
 		check(shown.words.count("Step %d of %d") > 0, "Found: a format, tr(\"Step %d of %d\")");
 		check(shown.words.count("%.1f\xC2\xB0 from the normal  (cos %.3f)") > 0, "Found: words with an escaped character (\\xC2\\xB0, a degree sign)");
+		check(shown.words.count("%s can't open its window.") > 0, "Found: the engine's words, for a window that can't open");
 	}
 
 	// A window's title changes with the language, its ID doesn't: it's the ID its English

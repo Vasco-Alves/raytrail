@@ -13,15 +13,17 @@ namespace raytrail::raytracing {
 	// Local EPSILON for intersection tests.
 	// Using a named constant avoids relying on any macro from raylib or elsewhere.
 	static constexpr float RT_EPSILON = 1e-8f;
-	// Minimum hit distance — keeps self-intersection acne off surfaces.
-	static constexpr float RAY_TMIN = 0.001f;
 
 	bool intersect_sphere(const Vector3& ray_origin, const Vector3& ray_dir, const Vector3& center, float radius, float& out_t) {
 		Vector3 oc = Vector3Subtract(ray_origin, center);
 		float a = Vector3DotProduct(ray_dir, ray_dir);
 		float b = 2.0f * Vector3DotProduct(oc, ray_dir);
-		float c = Vector3DotProduct(oc, oc) - (radius * radius);
-		float discriminant = (b * b) - (4.0f * a * c);
+		// b² - 4ac, by how near the centre the ray passes. The difference itself, of two
+		// numbers that grow with the distance squared, loses its last digits when the ray
+		// comes from afar, and the hit is then off the sphere (Haines and others,
+		// Precision Improvements for Ray/Sphere Intersection, Ray Tracing Gems, 2019).
+		Vector3 nearest = Vector3Subtract(oc, Vector3Scale(ray_dir, b / (2.0f * a)));
+		float discriminant = 4.0f * a * (radius * radius - Vector3DotProduct(nearest, nearest));
 
 		if (discriminant > 0.0f) {
 			float sqrt_d = std::sqrt(discriminant);
@@ -30,10 +32,10 @@ namespace raytrail::raytracing {
 			// Try the near hit first; fall through to the far hit when the ray
 			// origin is inside the sphere (near hit is behind us).
 			float t = (-b - sqrt_d) * inv2a;
-			if (t < RAY_TMIN)
+			if (t <= 0.0f)
 				t = (-b + sqrt_d) * inv2a; // far hit (exit point)
 
-			if (t > RAY_TMIN) {
+			if (t > 0.0f) {
 				out_t = t;
 				return true;
 			}
@@ -46,7 +48,7 @@ namespace raytrail::raytracing {
 		if (std::abs(denom) > RT_EPSILON) {
 			Vector3 oc = Vector3Subtract(center, ray_origin);
 			float t = Vector3DotProduct(oc, normal) / denom;
-			if (t > RAY_TMIN) {
+			if (t > 0.0f) {
 				out_t = t;
 				return true;
 			}
@@ -54,20 +56,15 @@ namespace raytrail::raytracing {
 		return false;
 	}
 
-	bool intersect_obb(const Vector3& ray_origin, const Vector3& ray_dir, const Matrix& model_matrix, float& out_t, Vector3& out_normal) {
-		return intersect_obb(ray_origin, ray_dir, model_matrix, MatrixInvert(model_matrix), out_t, out_normal);
-	}
-
-	bool intersect_obb(const Vector3& ray_origin, const Vector3& ray_dir, const Matrix& model_matrix, const Matrix& inv_model,
-		float& out_t, Vector3& out_normal) {
+	bool intersect_obb(const Vector3& ray_origin, const Vector3& ray_dir, const Matrix& inv_model, float& out_t, Vector3& out_normal,
+		float& out_size) {
+		// The ray in the cube's own space, its direction of length 1 there too: the
+		// slab test's t values are in that space's units, `scale` for each of the world's.
 		Vector3 local_origin = Vector3Transform(ray_origin, inv_model);
-		Vector3 local_target = Vector3Transform(Vector3Add(ray_origin, ray_dir), inv_model);
-
-		// IMPORTANT: local_dir must be normalized so that t values from the slab
-		// test are in local-space units. We later convert the hit point back to
-		// world space to get the correct physical distance, exactly like the
-		// Model3D path in bvh.hpp does.
-		Vector3 local_dir = Vector3Normalize(Vector3Subtract(local_target, local_origin));
+		Vector3 local_dir = transform_direction(ray_dir, inv_model);
+		const float scale = Vector3Length(local_dir);
+		if (scale <= 0.0f) return false;
+		local_dir = Vector3Scale(local_dir, 1.0f / scale);
 
 		float t_min = -FLT_MAX;
 		float t_max = FLT_MAX;
@@ -113,18 +110,13 @@ namespace raytrail::raytracing {
 		float t_local = t_min;
 		int   face_axis = hit_axis;
 		float face_sign = hit_sign;
-		if (t_min < RAY_TMIN) {
+		if (t_min <= 0.0f) {
 			t_local = t_max;
 			face_axis = exit_axis;
 			face_sign = exit_sign;
 		}
-		if (t_local < RAY_TMIN || face_axis < 0) return false;
-
-		// Convert the local-space hit distance back to world-space distance.
-		// We reconstruct the world hit point and measure it from the ray origin.
-		Vector3 local_hit = Vector3Add(local_origin, Vector3Scale(local_dir, t_local));
-		Vector3 world_hit = Vector3Transform(local_hit, model_matrix);
-		out_t = Vector3Distance(ray_origin, world_hit);
+		if (t_local <= 0.0f || face_axis < 0) return false;
+		out_t = t_local / scale;
 
 		// Build the local normal and transform it to world space via the
 		// normal matrix (transpose of the inverse model matrix).
@@ -137,7 +129,8 @@ namespace raytrail::raytracing {
 		out_normal.x = local_normal.x * normal_matrix.m0 + local_normal.y * normal_matrix.m4 + local_normal.z * normal_matrix.m8;
 		out_normal.y = local_normal.x * normal_matrix.m1 + local_normal.y * normal_matrix.m5 + local_normal.z * normal_matrix.m9;
 		out_normal.z = local_normal.x * normal_matrix.m2 + local_normal.y * normal_matrix.m6 + local_normal.z * normal_matrix.m10;
-		out_normal = Vector3Normalize(out_normal);
+		out_size = 1.0f / Vector3Length(out_normal);
+		out_normal = Vector3Scale(out_normal, out_size);
 
 		return true;
 	}
@@ -177,28 +170,30 @@ namespace raytrail::raytracing {
 		const Vector3& v0, const Vector3& v1, const Vector3& v2,
 		float& out_t, float& out_u, float& out_v) {
 
-		// Möller–Trumbore algorithm.
+		// Möller–Trumbore algorithm. The triangle reaches past its sides by what rounding
+		// could take from it: no ray gets in between two that share one.
 
 		Vector3 edge1 = Vector3Subtract(v1, v0);
 		Vector3 edge2 = Vector3Subtract(v2, v0);
 
+		// Twice the area that the ray sees of the triangle: 0 when it runs along the plane,
+		// and only then there's no crossing. (Any limit over that would be too much for some
+		// triangles, a small model's or a detailed one's, and rays would go through them.)
 		Vector3 h = Vector3CrossProduct(ray_dir, edge2);
 		float   a = Vector3DotProduct(edge1, h);
-
-		// Ray is parallel to the triangle plane — no intersection.
-		if (a > -EPSILON && a < EPSILON) return false;
+		if (a == 0.0f) return false;
 
 		float   f = 1.0f / a;
 		Vector3 s = Vector3Subtract(ray_origin, v0);
 		float   u = f * Vector3DotProduct(s, h);
-		if (u < 0.0f || u > 1.0f) return false;
+		if (u < -RAY_ROUNDING || u > 1.0f + RAY_ROUNDING) return false;
 
 		Vector3 q = Vector3CrossProduct(s, edge1);
 		float   v = f * Vector3DotProduct(ray_dir, q);
-		if (v < 0.0f || u + v > 1.0f) return false;
+		if (v < -RAY_ROUNDING || u + v > 1.0f + RAY_ROUNDING) return false;
 
 		float t = f * Vector3DotProduct(edge2, q);
-		if (t > EPSILON) {
+		if (t > 0.0f) {
 			out_t = t;
 			out_u = u;
 			out_v = v;

@@ -3,6 +3,7 @@
 #include <memory>
 #include <utility>
 #include <raylib.h>
+#include <rlgl.h>
 #include "raytrail/input/input.hpp" 
 #include "raytrail/input/input_defaults.hpp"
 #include "raytrail/audio/audio.hpp" 
@@ -18,9 +19,11 @@
 #include "raytrail/ecs/audio_components.hpp"
 #include "raytrail/ecs/component_registry.hpp"
 
-// GLFW's, which raylib is built with and doesn't offer: it handles the window's events
-// as they come, waiting `timeout` seconds at most for the first.
+// GLFW's, which raylib is built with and doesn't offer: one handles the window's events
+// as they come, waiting `timeout` seconds at most for the first, and the other gives the
+// last error there was, with its words.
 extern "C" void glfwWaitEventsTimeout(double timeout);
+extern "C" int glfwGetError(const char** description);
 
 namespace raytrail {
 
@@ -32,6 +35,7 @@ namespace raytrail {
 		bool is_paused = false;
 		int step_frames = 0;
 		double idle_wait = 0.0;
+		WindowError window_error;
 	};
 
 	static EngineState s_State;
@@ -77,6 +81,27 @@ namespace raytrail {
 			(int)width, (int)height, at.x, at.y, w, h);
 	}
 
+	// Why InitWindow opened no window: raylib only says so in its log, but GLFW keeps its
+	// last error (the codes are glfw3.h's).
+	static WindowError why_no_window() {
+		WindowError error;
+		error.opengl = rlGetVersion() == RL_OPENGL_43 ? "4.3" : "3.3"; // what raylib is built to ask for
+		const char* details = nullptr;
+		switch (glfwGetError(&details)) {
+		case 0x00010006: // GLFW_API_UNAVAILABLE
+		case 0x00010007: // GLFW_VERSION_UNAVAILABLE
+		case 0x00010009: // GLFW_FORMAT_UNAVAILABLE
+			error.cause = WindowError::Cause::NoOpenGL;
+			break;
+		case 0x0001000E: // GLFW_PLATFORM_UNAVAILABLE
+		case 0:          // no error of GLFW's: raylib found no monitor to open it on
+			error.cause = WindowError::Cause::NoScreen;
+			break;
+		}
+		if (details) error.details = details;
+		return error;
+	}
+
 	bool init(const AppConfig& config) {
 		s_State.config = config;
 
@@ -88,6 +113,11 @@ namespace raytrail {
 		SetConfigFlags(FLAG_WINDOW_HIDDEN);
 
 		InitWindow(config.width, config.height, config.title.c_str());
+		// Before anything else: with no window there is no OpenGL, and calling it crashes.
+		if (!IsWindowReady()) {
+			s_State.window_error = why_no_window();
+			return false;
+		}
 		if (config.position) SetWindowPosition(config.position->x, config.position->y);
 		keep_window_on_screen();
 		if (!config.hidden) ClearWindowState(FLAG_WINDOW_HIDDEN);
@@ -138,8 +168,8 @@ namespace raytrail {
 		raytrail::systems::transform_update();
 	}
 
-	void run(Application& app, const AppConfig& config) {
-		if (!init(config)) return;
+	bool run(Application& app, const AppConfig& config) {
+		if (!init(config)) return false;
 
 		app.on_start();
 
@@ -232,7 +262,10 @@ namespace raytrail {
 		// ComputeProgram) holds the closing window until it's done.
 		SetWindowState(FLAG_WINDOW_HIDDEN);
 		CloseWindow();
+		return true;
 	}
+
+	const WindowError& window_error() { return s_State.window_error; }
 
 	Registry& get_registry() { return *s_State.registry; }
 	void set_playing(bool playing) { s_State.is_playing = playing; }

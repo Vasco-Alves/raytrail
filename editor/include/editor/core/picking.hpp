@@ -59,6 +59,15 @@ namespace editor {
 		return t_in > kAhead ? t_in : t_out > kAhead ? t_out : FLT_MAX;
 	}
 
+	// The same for a model, by its triangles. Their tree takes a direction of length 1,
+	// and this one is far from it where the model is made much larger than its file says.
+	inline float model_hit(const raytrail::raytracing::TriangleBVH& model, Vector3 o, Vector3 d) {
+		const float length = Vector3Length(d);
+		float t = FLT_MAX;
+		uint32_t triangle = 0;
+		return model.intersect(o, Vector3Scale(d, 1.0f / length), t, triangle) ? t / length : FLT_MAX;
+	}
+
 	// The entity a ray from the camera meets first: a shape or a model by its
 	// own surface (a model by its triangles, through the BVH the path tracer
 	// keeps for it), a light or a camera by a ball round it a little bigger
@@ -75,16 +84,14 @@ namespace editor {
 			const auto* shape = reg.try_get_component<Shape3DComponent>(e);
 			const auto* model = reg.try_get_component<Model3DComponent>(e);
 			if (shape || model) {
-				if (std::abs(MatrixDeterminant(t.model_matrix)) < 1e-12f) continue; // squashed flat: nothing to click
+				if (MatrixDeterminant(t.model_matrix) == 0.0f) continue; // squashed flat: nothing to click
 				const Matrix inv = MatrixInvert(t.model_matrix);
 				const Vector3 o = Vector3Transform(ray.position, inv);
 				const Vector3 dir = Vector3Subtract(Vector3Transform(Vector3Add(ray.position, ray.direction), inv), o);
 				if (shape) {
 					d = primitive_hit(shape->type, o, dir);
 				} else if (const auto* blas = raytrail::assets::internal_get_model_bvh(model->model)) {
-					float t_hit = FLT_MAX;
-					uint32_t triangle = 0;
-					if (blas->intersect(o, dir, t_hit, triangle)) d = t_hit;
+					d = model_hit(*blas, o, dir);
 				}
 			} else if (reg.try_get_component<LightComponent>(e) || reg.try_get_component<DirectionalLightComponent>(e) ||
 				reg.try_get_component<CameraComponent>(e)) {

@@ -3,12 +3,18 @@
 #include <string>
 
 #include "raytrail/core/application.hpp"
+#include "raytrail/core/window_error.hpp"
 #include "raytrail/ecs/ecs_fwd.hpp"
 
 namespace raytrail {
 
+	// Opens the window and starts the engine. False if the window can't open, and then
+	// nothing has been started: window_error() has the reason, for the user to be told.
 	bool init(const AppConfig& config);
-	void run(Application& app, const AppConfig& config = {});
+	// init(), and then the application until it ends. False if init() was: none of the
+	// application's functions has been called.
+	bool run(Application& app, const AppConfig& config = {});
+	const WindowError& window_error();
 
 	// Advances the simulation one frame (scripts -> physics -> transforms), honoring
 	// play/pause/step state. run() already calls this each frame before on_update();

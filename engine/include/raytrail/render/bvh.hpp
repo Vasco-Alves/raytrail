@@ -189,13 +189,11 @@ namespace raytrail::raytracing {
 						cost.primitive();
 						float t, u, v;
 						const bool crossed = intersect_triangle(local_origin, local_dir, tri.v0, tri.v1, tri.v2, t, u, v);
-						cost.triangle(m_triangle_indices[i], crossed && t > 0.001f && t < closest_t, crossed ? t : FLT_MAX);
-						if (crossed) {
-							if (t > 0.001f && t < closest_t) {
-								closest_t = t;
-								hit = true;
-								out_triangle = m_triangle_indices[i];
-							}
+						cost.triangle(m_triangle_indices[i], crossed && t < closest_t, crossed ? t : FLT_MAX);
+						if (crossed && t < closest_t) {
+							closest_t = t;
+							hit = true;
+							out_triangle = m_triangle_indices[i];
 						}
 					}
 				} else {
@@ -497,6 +495,7 @@ namespace raytrail::raytracing {
 						const Vector3 across_x = Vector3CrossProduct(ax, prim.plane_normal);
 						prim.plane_x = Vector3Scale(across_z, 1.0f / Vector3DotProduct(across_z, ax));
 						prim.plane_z = Vector3Scale(across_x, 1.0f / Vector3DotProduct(across_x, az));
+						prim.radius = 1.0f / Vector3Length(normal_to_world(prim, { 0.0f, 1.0f, 0.0f }));
 						break;
 					}
 					case raytrail::components::Shape3DComponent::Cube:
@@ -730,7 +729,7 @@ namespace raytrail::raytracing {
 			Matrix                world{};        // the entity's world matrix
 			Matrix                inv_world{};    // and its inverse
 			Vector3               centre{};       // sphere centre / point on the plane
-			float                 radius = 0.0f;  // uniform sphere
+			float                 radius = 0.0f;  // uniform sphere; a plane's scale along its normal
 			Vector3               plane_normal{}; // plane
 			Vector3               plane_x{}, plane_z{}; // dot a point's offset from the centre: its local x and z
 			const TriangleBVH*    blas = nullptr; // model
@@ -745,11 +744,12 @@ namespace raytrail::raytracing {
 
 	private:
 		// Where a ray meets a primitive: how far, and the surface's normal there,
-		// pointing out of it (a plane's faces the ray). A model gives which of its
-		// triangles instead.
+		// pointing out of it (a plane's faces the ray), with the shape's size along it.
+		// A model gives which of its triangles instead.
 		struct PrimHit {
 			float    t = FLT_MAX;
 			Vector3  normal{};
+			float    size = 0.0f;
 			uint32_t triangle = 0;
 		};
 
@@ -769,21 +769,25 @@ namespace raytrail::raytracing {
 			p.entity = prim.entity;
 			p.hit_distance = hit.t;
 			p.hit_point = Vector3Add(origin, Vector3Scale(dir, hit.t));
-			p.lift = RAY_LIFT;
+			float size = hit.size;
 			if (prim.kind == Prim::Kind::Model) {
+				const Triangle& tri = prim.blas->m_triangles[hit.triangle];
 				const Vector3 point = Vector3Transform(p.hit_point, prim.inv_world);
-				const Vector3 to = Vector3Subtract(Vector3Transform(Vector3Add(p.hit_point, dir), prim.inv_world), point);
-				const TriangleFacing f = triangle_facing(prim.blas->m_triangles[hit.triangle], point, to);
+				const TriangleFacing f = triangle_facing(tri, point, transform_direction(dir, prim.inv_world));
 				const Vector3 own = normal_to_world(prim, f.own);
 				const float   scale = 1.0f / Vector3Length(own); // of a height over the triangle, in the world
 				p.front_face = f.front;
 				p.own_normal = Vector3Scale(own, scale);
 				p.normal = in_sight(Vector3Normalize(normal_to_world(prim, f.mixed)), dir);
-				p.lift += f.height * scale;
+				p.rise = f.height * scale;
+				// The other shapes are of size 1 in their own space; a model, of what its file
+				// says, and small units make for a large scale.
+				size = scale * std::max(largest(point), largest(tri.v0));
 			} else {
 				p.front_face = Vector3DotProduct(dir, hit.normal) < 0.0f;
 				p.normal = p.own_normal = p.front_face ? hit.normal : Vector3Scale(hit.normal, -1.0f);
 			}
+			p.lift = ray_lift(origin, hit.t, size);
 			p.base_color = prim.surface.base_color;
 			p.roughness = prim.surface.roughness;
 			p.metallic = prim.surface.metallic;
@@ -907,29 +911,26 @@ namespace raytrail::raytracing {
 				if (!intersect_sphere(origin, dir, prim.centre, prim.radius, t_hit) || t_hit >= max_dist) return false;
 				const Vector3 hp = Vector3Add(origin, Vector3Scale(dir, t_hit));
 				out.normal = Vector3Normalize(Vector3Subtract(hp, prim.centre));
+				out.size = prim.radius;
 				break;
 			}
 			case Prim::Kind::Ellipsoid: {
 				// The unit sphere in local space.
 				const Matrix& inv = prim.inv_world;
 				const Vector3 lo = Vector3Transform(origin, inv);
-				Vector3 ld = Vector3Subtract(Vector3Transform(Vector3Add(origin, dir), inv), lo);
+				Vector3 ld = transform_direction(dir, inv);
 				const float scale = Vector3Length(ld); // a world distance d spans d*scale locally
 				if (scale <= 0.0f) return false;
 				ld = Vector3Scale(ld, 1.0f / scale);
-				const float b = 2.0f * Vector3DotProduct(lo, ld);
-				const float c = Vector3DotProduct(lo, lo) - 1.0f;
-				const float disc = b * b - 4.0f * c;
-				if (disc < 0.0f) return false;
-				const float sq = std::sqrt(disc);
-				float tl = (-b - sq) * 0.5f;
-				if (tl < 0.001f) tl = (-b + sq) * 0.5f;
-				if (tl < 0.001f) return false;
+				float tl;
+				if (!intersect_sphere(lo, ld, {}, 1.0f, tl)) return false;
 				t_hit = tl / scale;
 				if (t_hit >= max_dist) return false;
 				// Normal: the local hit point through the inverse transpose.
 				const Vector3 lh = Vector3Add(lo, Vector3Scale(ld, tl));
-				out.normal = Vector3Normalize(normal_to_world(prim, lh));
+				const Vector3 n = normal_to_world(prim, lh);
+				out.size = 1.0f / Vector3Length(n);
+				out.normal = Vector3Scale(n, out.size);
 				break;
 			}
 			case Prim::Kind::Plane: {
@@ -939,24 +940,23 @@ namespace raytrail::raytracing {
 				const Vector3 d = Vector3Subtract(Vector3Add(origin, Vector3Scale(dir, t_hit)), prim.centre);
 				if (std::abs(Vector3DotProduct(d, prim.plane_x)) > 1.0f || std::abs(Vector3DotProduct(d, prim.plane_z)) > 1.0f) return false;
 				out.normal = Vector3DotProduct(pn, dir) < 0.0f ? pn : Vector3Scale(pn, -1.0f);
+				out.size = prim.radius;
 				break;
 			}
 			case Prim::Kind::Cube:
-				if (!intersect_obb(origin, dir, prim.world, prim.inv_world, t_hit, out.normal) || t_hit >= max_dist) return false;
+				if (!intersect_obb(origin, dir, prim.inv_world, t_hit, out.normal, out.size) || t_hit >= max_dist) return false;
 				break;
 			case Prim::Kind::Model: {
 				// Two-level BVH: the ray into the model's space, then its triangles.
 				const Matrix& inv = prim.inv_world;
 				const Vector3 lo = Vector3Transform(origin, inv);
-				const Vector3 ld_raw = Vector3Subtract(Vector3Transform(Vector3Add(origin, dir), inv), lo);
+				const Vector3 ld_raw = transform_direction(dir, inv);
 				const float scale = Vector3Length(ld_raw); // a world distance d spans d*scale locally
 				const Vector3 ld = Vector3Normalize(ld_raw);
 				float t_local;
 				// The best hit so far, in model units, prunes the triangle walk.
 				if (!prim.blas->intersect(lo, ld, t_local, out.triangle, max_dist * scale, cost)) return false;
-				// The exact world distance, from the hit point brought back to world space.
-				const Vector3 world_hit = Vector3Transform(Vector3Add(lo, Vector3Scale(ld, t_local)), prim.world);
-				t_hit = Vector3Distance(origin, world_hit);
+				t_hit = t_local / scale;
 				if (t_hit >= max_dist) return false;
 				break;
 			}

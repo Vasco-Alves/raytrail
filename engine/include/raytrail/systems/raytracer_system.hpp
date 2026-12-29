@@ -314,8 +314,10 @@ namespace raytrail::systems {
 
 		// --- Techniques (Raytracer Settings > Techniques: the lab's toggles) ---
 		// How the image is estimated, not what it shows: each way converges to
-		// the same image, with another noise or speed (but for point and
-		// directional lights without next event estimation: no ray can hit them).
+		// the same image, with another noise or speed. But not without next event
+		// estimation: no ray can hit point and directional lights, and the bounces
+		// bend in glass, where the shadow rays go straight on (a glass ball gathers
+		// the light of what glows in a bright spot, or leaves a light shadow).
 		//   nee      at each surface, a shadow ray toward every light (next event
 		//            estimation). Off, the light comes only from what the bounce
 		//            rays happen to hit: emitters and the sky.
@@ -330,7 +332,9 @@ namespace raytrail::systems {
 		//            it, and each counts with a share by how likely its way was to
 		//            find that direction (the power heuristic): the shadow ray
 		//            wins for small emitters and wide lobes, the bounce for large
-		//            emitters and sharp lobes. Off, each lobe takes emitters one
+		//            emitters and sharp lobes. A plane that fills nearly all a
+		//            surface sees, as a glowing floor does, is the bounce's alone,
+		//            with no shadow ray. Off, each lobe takes emitters one
 		//            way only: a lobe sharper than SHARP_ROUGHNESS by the bounce,
 		//            the others by the shadow ray, so glossy reflections of large
 		//            emitters are noisier.
@@ -421,10 +425,12 @@ namespace raytrail::systems {
 
 	private:
 		// `bounce_pdf` says how an emitter this ray hits counts, for the light
-		// sampling at the previous vertex may have counted it already: 0 in full
-		// (the camera ray, a mirror or glass bounce, no light sampling), below 0
-		// not at all (light sampling took it), above 0 with multiple importance
-		// sampling, being the density the bounce drew the ray with.
+		// sampling at the last surface that isn't glass may have counted it
+		// already: 0 in full (the camera ray, a mirror's, what glass reflects, no
+		// light sampling), below 0 not at all (light sampling took it), above 0
+		// with multiple importance sampling, being the density the bounce drew the
+		// ray with there. `left_from`: where it left that surface, if it has
+		// crossed glass since.
 		// `throughput` is the path weight up to this ray (the product of the
 		// earlier bounce weights): the Russian roulette decides from it.
 		// `tech`: the techniques it's traced with (those of its side of the image).
@@ -432,7 +438,7 @@ namespace raytrail::systems {
 		// `rays`, when given, counts the rays the path traces (the Bounces view).
 		Vector3 trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, const Techniques& tech,
 			float bounce_pdf = 0.0f, Vector3 throughput = Vector3{ 1.0f, 1.0f, 1.0f },
-			raytrail::raytracing::PathRecord* record = nullptr, int* rays = nullptr);
+			raytrail::raytracing::PathRecord* record = nullptr, int* rays = nullptr, const Vector3* left_from = nullptr);
 		// The bounces whose light trace_ray adds, and how much of each: it
 		// traces no deeper than the last, and leaves out the light found before
 		// the first. All of them, whole, but while rendering LightByBounce
@@ -455,13 +461,15 @@ namespace raytrail::systems {
 		// The same toward emitter `index` (of m_GPUEmitters): the ray must reach
 		// the emitter itself before max_t. An opaque surface in front blocks it,
 		// and a ray that passes it by brings no light: shadow rays aim inside
-		// its bounding sphere, which a cube or a model doesn't fill.
+		// its bounding sphere, which a cube or a model doesn't fill. (A hard
+		// shadow's ray may end at its centre.)
 		// `reached`, when given, receives how far it went to reach it.
 		Vector3 emitter_transmittance(const Vector3& origin, const Vector3& dir, float max_t, int index, float* reached = nullptr,
 			bool bvh = true);
-		// The density with which a shadow ray from `from` aims along `dir` at
-		// emitter `index`: one over the solid angle of the cone its bounding
-		// sphere fills, inside that cone; 0 outside it.
+		// The density with which a shadow ray from `from` aims along `dir`, a ray
+		// that hits emitter `index`, at it: one over the solid angle of the cone its
+		// bounding sphere fills, inside that cone; 0 outside it. A plane has its own
+		// (plane_pdf), 0 where it's left to the bounce.
 		float emitter_pdf(int index, const Vector3& from, const Vector3& dir) const;
 
 		// Light from the point, directional and emissive lights that a surface
@@ -567,6 +575,7 @@ namespace raytrail::systems {
 		std::vector<raytrail::render::gpu::GPUTriangle>   m_GPUTriangles;
 		std::vector<std::pair<uint32_t, const void*>> m_BlasModels; // (handle, BVH address), sorted
 		std::unordered_map<uint32_t, int>           m_BlasRoots;  // model handle -> root in m_GPUBlasNodes
+		std::unordered_map<uint32_t, Vector4>       m_ModelOutlines; // how big those that glow look (measure_outline)
 		bool m_BlasDirty = true;                                   // the model buffers need an upload
 		std::vector<raytrail::render::gpu::GPUMaterial>   m_GPUMaterials;
 		std::vector<raytrail::render::gpu::GPUPrimitive>  m_GPUPrimitives;

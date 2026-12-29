@@ -50,7 +50,7 @@
             "title": "Not its own surface",
             "text": [
                 "A bounce starts where the last ray landed, on the surface. But $\\mathbf{P}$ is worked out in numbers rounded to about seven digits, so it lands a hair off the surface, as often under it as over. From under it, the bounce meets the surface it is leaving straight away, at a tiny $t$, and the point looks to be in shadow. Over a whole surface, it shows as dark specks: **shadow acne**.",
-                "The cure is to ignore hits that near: a ray counts only hits from $t_{min} = 0.001$ on. The book does that, and so does Raytrail's path tracer, which also starts each new ray a thousandth of a unit out along the normal."
+                "The cure is to ignore hits that near: a ray counts only hits from $t_{min} = 0.001$ on. That's what the book does. Raytrail's path tracer counts every hit, and starts each new ray a thousandth of a unit off the surface instead: in the corner of a room, the other wall can be nearer than $t_{min}$, and a ray that ignores it goes straight through."
             ],
             "try": [
                 "The figure dives in four hundred times nearer, and even so the error is drawn far bigger than it is: a real one is about a ten-millionth of the scene's size, but just as able to put a point on the wrong side."

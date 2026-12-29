@@ -70,13 +70,26 @@ namespace raytrail::render::gpu {
 
 	// 7. Emissive object, for next event estimation: shadow rays aim inside the
 	// cone its bounding sphere fills, and count the light only where they reach
-	// the object itself (a cube or a model fills less than its sphere). Every
-	// object with a non-zero emission_power but planes becomes one of these.
+	// the object itself (a cube or a model fills less than its sphere). At a
+	// plane, they aim at the plane itself (sample_plane), in axes of its own.
+	// Every object with a non-zero emission_power becomes one of these.
 	struct GPUEmitter {
-		Vector3 position;  // world-space center
-		float   radius;    // bounding-sphere radius
-		Vector3 emission;  // linear-space radiance (base_color * emission_power)
-		float   material;  // its primitive's material index: the surface a shadow ray must reach
+		Vector3 position;    // world-space center
+		float   radius;      // bounding-sphere radius
+		Vector3 emission;    // linear-space radiance (base_color * emission_power)
+		float   material;    // its primitive's material index: the surface a shadow ray must reach
+		// A plane's axes: unit vectors along its longer side, across it, and up from it.
+		Vector3 along;
+		float   half_length; // half the length of that side (0: not a plane)
+		Vector3 across;
+		float   half_width;  // half its width, across
+		Vector3 up;
+		float   slant;       // how far along its rows, parallel to that side, shift for each
+		                     // unit across (0 but for a plane its parent skews)
+		// Any other shape has here how big it looks from each side, for hard shadows (see
+		// outline, in raytracer.comp): in along, across and up, the areas of its sides as
+		// vectors, over pi; in half_width, the least each counts, times the distance; and
+		// in slant, how much of a box it is.
 	};
 
 } // namespace raytrail::render::gpu

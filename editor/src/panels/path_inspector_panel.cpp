@@ -809,18 +809,18 @@ namespace editor {
 			switch (v.hit) {
 			case PathVertex::Hit::Sky:
 				if (st.vertex == 0) std::snprintf(buf, sizeof(buf), tr("%s: it hits nothing, so the pixel shows the sky."), ray);
-				else if (!v.counted) std::snprintf(buf, sizeof(buf), tr("%s: it leaves the scene toward the sky, already counted: the "
-					"vertex before took the sky's light by sampling its map."), ray);
-				else if (v.mis < 1.0f) std::snprintf(buf, sizeof(buf), tr("%s: it leaves the scene, and the sky adds %s of its light: the "
-					"vertex before sampled the sky's map too and counted the rest (multiple importance sampling)."), ray,
+				else if (!v.counted) std::snprintf(buf, sizeof(buf), tr("%s: it leaves the scene toward the sky, already counted: the last "
+					"opaque surface took the sky's light by sampling its map."), ray);
+				else if (v.mis < 1.0f) std::snprintf(buf, sizeof(buf), tr("%s: it leaves the scene, and the sky adds %s of its light: the last "
+					"opaque surface sampled the sky's map too and counted the rest (multiple importance sampling)."), ray,
 					share_text(v.mis).c_str());
 				else std::snprintf(buf, sizeof(buf), tr("%s: it leaves the scene, and the sky adds its light."), ray);
 				break;
 			case PathVertex::Hit::Emitter:
-				if (!v.counted) std::snprintf(buf, sizeof(buf), tr("%s: lands on the light %s, already counted: the vertex before "
-					"took its light by sampling it."), ray, name.c_str());
-				else if (v.mis < 1.0f) std::snprintf(buf, sizeof(buf), tr("%s: lands on the light %s, which adds %s of its glow: the "
-					"vertex before sampled it too and counted the rest (multiple importance sampling)."), ray, name.c_str(),
+				if (!v.counted) std::snprintf(buf, sizeof(buf), tr("%s: lands on the light %s, already counted: the last opaque "
+					"surface took its light by sampling it."), ray, name.c_str());
+				else if (v.mis < 1.0f) std::snprintf(buf, sizeof(buf), tr("%s: lands on the light %s, which adds %s of its glow: the last "
+					"opaque surface sampled it too and counted the rest (multiple importance sampling)."), ray, name.c_str(),
 					share_text(v.mis).c_str());
 				else std::snprintf(buf, sizeof(buf), tr("%s: lands on the light %s, which adds its glow."), ray, name.c_str());
 				break;
@@ -970,15 +970,15 @@ namespace editor {
 
 			switch (v.hit) {
 			case PathVertex::Hit::Sky:
-				ui::property(tr("Sky light"), !v.counted ? tr("Not counted: the vertex before already took the sky's light here by "
-					"sampling its map.")
-					: v.mis < 1.0f ? tr("A share of the sky's radiance in the ray's direction (multiple importance sampling): the "
-					"vertex before sampled the sky's map too, and its shadow ray counted the rest.")
+				ui::property(tr("Sky light"), !v.counted ? tr("Not counted: the last opaque surface already took the sky's light here "
+					"by sampling its map.")
+					: v.mis < 1.0f ? tr("A share of the sky's radiance in the ray's direction (multiple importance sampling): the last "
+					"opaque surface sampled the sky's map too, and its shadow ray counted the rest.")
 					: tr("The sky's radiance in the ray's direction."));
 				break;
 			case PathVertex::Hit::Emitter:
-				ui::property(tr("Emitted"), !v.counted ? tr("Not counted: the vertex before already took this emitter's light by sampling it.")
-					: v.mis < 1.0f ? tr("A share of the emitter's radiance (multiple importance sampling): the vertex before sampled "
+				ui::property(tr("Emitted"), !v.counted ? tr("Not counted: the last opaque surface already took this emitter's light by sampling it.")
+					: v.mis < 1.0f ? tr("A share of the emitter's radiance (multiple importance sampling): the last opaque surface sampled "
 					"this emitter too, and its shadow ray counted the rest. Each way keeps the share the power heuristic gives it, "
 					"by how likely it was to find this direction.")
 					: tr("The emitter's radiance, seen directly or in a reflection."));
@@ -1564,8 +1564,8 @@ namespace editor {
 		ui::property(tr("Where"));
 		ImGui::TextUnformatted(xyz(v.position).c_str());
 		if (v.hit == PathVertex::Hit::Emitter) {
-			ui::property(tr("Its light"), !v.counted ? tr("Not counted: the vertex before already took this emitter's light by sampling it.")
-				: v.mis < 1.0f ? tr("A share of the emitter's radiance (multiple importance sampling): the vertex before sampled "
+			ui::property(tr("Its light"), !v.counted ? tr("Not counted: the last opaque surface already took this emitter's light by sampling it.")
+				: v.mis < 1.0f ? tr("A share of the emitter's radiance (multiple importance sampling): the last opaque surface sampled "
 				"this emitter too, and its shadow ray counted the rest.")
 				: tr("The emitter's radiance, seen directly or in a reflection."));
 			if (!v.counted) ImGui::TextUnformatted(tr("already counted"));

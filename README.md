@@ -4,7 +4,7 @@
 
 **A lab for learning how a path tracer makes an image, built on [raylib](https://www.raylib.com/). Build a scene, watch it trace on the CPU or the GPU, and open any pixel to see how it formed. The same scene also plays as a game.**
 
-> Version 2.1.0 · C++23 · MIT · Windows (primary), Linux (built and tested on every push; the editor itself, only lightly), macOS (experimental: CPU path tracing only — Apple's OpenGL has no compute shaders)
+> Version 2.2.0 · C++23 · MIT · Windows (primary), Linux (built and tested on every push; the editor itself, only lightly), macOS (experimental: CPU path tracing only — Apple's OpenGL has no compute shaders)
 
 ![The editor in Render mode: a pixel's paths over the image in the Path Inspector, and in 3D in the Trail View](docs/images/editor_hero.png)
 
@@ -33,7 +33,7 @@ Render mode is where the path tracer works in the open:
   ![The demo scene's light, bounce by bounce](docs/images/light_by_bounce.jpg)
   *The direct light (bounce 0), most of it from the sun in the sky's map; bounce 1 alone, the reflections in the metals and the blue of the sky on every surface; bounce 2 alone, much dimmer, the light through the glass and colour bleeding off the spheres and the dragon; and all of them added up: the image.*
 
-- **Techniques, side by side** — switch next event estimation, cosine-weighted bounces, the Russian roulette, multiple importance sampling and the BVH, and split the view to compare one both ways: each converges to the same image, with another noise or speed (with two exceptions, both without next event estimation: point and directional lights, which no ray can hit, and a sun in the sky's map, which a bounce hits so rarely that the firefly clamp takes its light for noise). Without the BVH every ray tests every shape: the very same image, pixel for pixel, at another cost. On the demo scene's dozen shapes it makes little difference; with 400 spheres it is over ten times slower. The Path Inspector traces with the techniques of its pixel's side, so its paths show the difference too.
+- **Techniques, side by side** — switch next event estimation, cosine-weighted bounces, the Russian roulette, multiple importance sampling and the BVH, and split the view to compare one both ways: each converges to the same image, with another noise or speed (with three exceptions, all without next event estimation: point and directional lights, which no ray can hit; a sun in the sky's map, which a bounce hits so rarely that the firefly clamp takes its light for noise; and the bright spots where curved glass gathers the light of what glows, which only the bounces show, since shadow rays go through glass in a straight line). Without the BVH every ray tests every shape: the very same image, pixel for pixel, at another cost. On the demo scene's dozen shapes it makes little difference; with 400 spheres it is over ten times slower. The Path Inspector traces with the techniques of its pixel's side, so its paths show the difference too.
 
   ![Next event estimation on the left, off on the right](docs/images/techniques_split.jpg)
   *Next event estimation on the left, off on the right, after 256 samples. Over two thirds of the light on the open floor comes from the sun in the sky's map, and the shadow rays aim at it. Without them only about one bounce in 1,800 happens to hit it, and the firefly clamp cuts that flash down: the right side is left with the blue of the sky, a third of the light, and more noise.*
@@ -154,7 +154,7 @@ Presets use the Ninja generator. The editor builds as **`Raytrail`** (plus the `
 
 ### Tests
 
-Fourteen headless tests — scene serialization round-trip, animation evaluation, the gameplay Lua API, physics events, the path tracer's GGX BRDF, the path inspector's recorded paths and their playback, the debug views, the BVH walk, a model's smooth normals, the sky's light in the real-time views, rotations and what a click picks, the lessons and their translations, the course's code exercises, and the editor's languages — are registered with CTest. After building a preset, run them with the matching test preset:
+Nineteen headless tests — scene serialization round-trip, animation evaluation, the gameplay Lua API, physics events, the path tracer's GGX BRDF, where the rays that leave a surface start, the light of what glows (planes, with hard shadows, and through glass), the path inspector's recorded paths and their playback, the debug views, the BVH walk, a model's smooth normals, the sky's light in the real-time views, rotations and what a click picks, the lessons and their translations, the course's code exercises, the editor's languages, and what the programs say when their window can't open — are registered with CTest. After building a preset, run them with the matching test preset:
 
 ```bash
 ctest --preset x64-debug
@@ -167,6 +167,8 @@ Five dev tools build alongside them but stay out of CTest: `shader_check` compil
 ## Running
 
 Launch `Raytrail`. On first start you get the **Project Hub** — create a new project (which scaffolds `assets/{scenes,scripts,models,textures,audio}` under the chosen folder) or open a recent one.
+
+It needs a graphics card and a driver with **OpenGL 4.3** (3.3 on macOS) and, on Linux, a desktop with X11 or Xwayland. If its window can't open, it says why: in a message box on Windows, and on stderr elsewhere, so start it from a terminal to read it.
 
 **New projects start with the demo scene**: glass and mirror spheres, a gold dragon model, a glowing cube, a roughness lineup — and a physics cube with a Lua script and a sound attached, all under an HDR sky whose sun lights the scene, in the path tracer and in the real-time views alike (the scene's own Sun light is switched off: its inspector's *Enabled* turns it back on). Press **Play** and hit **SPACE** to make it jump; press **RENDER** to path-trace the same scene; open the **Animation** panel for a ready-made camera move + glow ramp to try **Render Animation** with. (`Ctrl+N` still creates a clean minimal scene.)
 
@@ -215,7 +217,7 @@ MyGame/
   data/               your project's content (scenes, scripts, models, audio)
 ```
 
-The exported game starts straight in play mode: physics, Lua scripts and audio run, and it renders from the scene's active Camera component. A path-traced game starts with the rasterizer's picture on a PC whose graphics driver hasn't compiled the path tracer yet, and changes over once it has. Build with `x64-release` before exporting for the fast runtime.
+The exported game starts straight in play mode: physics, Lua scripts and audio run, and it renders from the scene's active Camera component. A path-traced game starts with the rasterizer's picture on a PC whose graphics driver hasn't compiled the path tracer yet, and changes over once it has. The player's PC needs what the editor does, OpenGL 4.3, and a game that can't open its window says so as the editor does, in English and with its own name. Build with `x64-release` before exporting for the fast runtime.
 
 ## Scripting
 
