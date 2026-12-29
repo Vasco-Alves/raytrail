@@ -108,8 +108,8 @@ add_test(NAME bvh_walk COMMAND bvh_walk_test)
 # Headless tests for a model's smooth normals in the path tracer (raytracing_math.hpp):
 # how they are packed, which ones a triangle keeps, and what a ray that meets a coarse
 # ball finds there: the round ball's normal, and where the rays that leave it start.
-# And which models are closed, which is what lets the real-time views draw them from
-# outside alone.
+# That it finds the same whatever units the model's file counts in. And which models are
+# closed, which is what lets the real-time views draw them from outside alone.
 add_executable(smooth_normals_test smooth_normals.cpp)
 target_link_libraries(smooth_normals_test PRIVATE engine raylib Jolt)
 

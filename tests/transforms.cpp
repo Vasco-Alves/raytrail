@@ -4,7 +4,8 @@
 // - the way an entity faces takes all three of its angles: a directional light
 //   turned to (180, 44.2, 180) shines as one turned to (0, 135.8, 0);
 // - a click in the Scene View lands on what it should (editor/core/picking.hpp):
-//   a cube standing on a floor, not the floor under it;
+//   a cube standing on a floor, not the floor under it; and on what is small, or a
+//   model whose file counts in tiny units, as on anything else;
 // - a plane ends where its scale says, to a click and to the path tracer's rays alike.
 
 #include "editor/core/picking.hpp"
@@ -20,6 +21,8 @@
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <utility>
+#include <vector>
 
 using namespace raytrail::components;
 
@@ -192,6 +195,58 @@ int main() {
 		check(editor::pick_entity(reg, ray_to(eye, { 0.0f, 9.0f, -30.0f })) == raytrail::entity::null, "a click on the sky picks nothing");
 		check(editor::pick_entity(reg, ray_to(eye, { 0.0f, -1.0f, -50.0f })) == raytrail::entity::null,
 			"nor one on the ground past the floor's edge (the floor ends at 12)");
+
+		// Nothing is too small to click, except what is flat because one of its scales is 0.
+		const auto speck = add_shape(reg, Shape3DComponent::Cube, { 0.0f, 3.0f, 4.0f }, { 10.0f, 20.0f, 30.0f }, { 1e-5f, 1e-5f, 1e-5f });
+		const auto flat = add_shape(reg, Shape3DComponent::Cube, { 1.0f, 3.0f, 4.0f }, {}, { 1.0f, 0.0f, 1.0f });
+		raytrail::systems::transform_update(reg);
+		check(editor::pick_entity(reg, ray_to(eye, { 0.0f, 3.0f, 4.0f })) == speck, "a click on a speck picks the speck");
+		check(editor::pick_entity(reg, ray_to(eye, { 1.0f, 3.0f, 4.0f })) != flat, "and what is squashed flat has nothing to click");
+	}
+
+	// --- A cube from a model's file, in units of its own and made as big as the shape:
+	// a click meets both at the same place, along the axes too ---
+	{
+		std::mt19937 rng(5);
+		std::uniform_real_distribution<float> any(-1.0f, 1.0f);
+		bool all = true;
+		for (const float unit : { 1e-6f, 1e-3f, 1.0f, 1e3f, 1e6f }) {
+			std::vector<float> corners; // each of its sides in 16 by 16 squares, of two triangles
+			for (int i = 0; i < 6 * 16 * 16; ++i) {
+				const int axis = i % 3, row = i / 6 % 16, column = i / 96;
+				for (const auto& [x, y] : { std::pair{ 0, 0 }, std::pair{ 1, 0 }, std::pair{ 1, 1 }, std::pair{ 0, 0 }, std::pair{ 1, 1 }, std::pair{ 0, 1 } }) {
+					float p[3] = {};
+					p[axis] = i % 6 < 3 ? -unit : unit;
+					p[(axis + 1) % 3] = (static_cast<float>(column + x) / 8.0f - 1.0f) * unit;
+					p[(axis + 2) % 3] = (static_cast<float>(row + y) / 8.0f - 1.0f) * unit;
+					corners.insert(corners.end(), p, p + 3);
+				}
+			}
+			::Mesh mesh{};
+			mesh.vertexCount = static_cast<int>(corners.size() / 3);
+			mesh.triangleCount = mesh.vertexCount / 3;
+			mesh.vertices = corners.data();
+			::Model file{};
+			file.transform = MatrixIdentity();
+			file.meshCount = 1;
+			file.meshes = &mesh;
+			raytrail::raytracing::TriangleBVH cube;
+			cube.build_from_model(file);
+			for (int i = 0; i < 3000; ++i) {
+				const Vector3 to = { 0.9f * any(rng), 0.9f * any(rng), 0.9f * any(rng) }; // in the cube
+				Vector3 from = Vector3Scale(Vector3Normalize({ any(rng), any(rng), any(rng) }), 5.0f);
+				if (i % 2) { // along an axis, or nearly
+					const float lean = i % 4 == 1 ? 0.01f : 0.0f;
+					from = Vector3Add(to, { lean * any(rng), lean * any(rng), lean * any(rng) });
+					(&from.x)[rng() % 3] = rng() % 2 ? 6.0f : -6.0f;
+				}
+				const Vector3 d = Vector3Normalize(Vector3Subtract(to, from));
+				const float shape = editor::primitive_hit(Shape3DComponent::Cube, from, d);
+				const float model = editor::model_hit(cube, Vector3Scale(from, unit), Vector3Scale(d, unit));
+				if (shape == FLT_MAX || std::abs(shape - model) > 1e-4f) all = false;
+			}
+		}
+		check(all, "a click finds a model where it is, whatever the units its file counts in");
 	}
 
 	// --- A plane's sides: where the click's unit square ends, and the views' mesh,

@@ -4,9 +4,10 @@
 // a coarse ball, the normal that light sees is the round ball's, whatever its scale,
 // from outside and from inside, and always in the ray's sight; the rays that leave the
 // ball start high enough not to end on it when that normal does see their light; a
-// model with flat faces, or without normals, looks the way it's made; and which
-// models are closed, those that the real-time views can draw from one side alone. No
-// window, no GPU (raster_check compares the shaders with this).
+// model with flat faces, or without normals, looks the way it's made; any model looks
+// the same whatever units its file counts in; and which models are closed, those that
+// the real-time views can draw from one side alone. No window, no GPU (raster_check
+// compares the shaders with this).
 
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/render/bvh.hpp>
@@ -82,25 +83,25 @@ namespace {
 	};
 
 	// A ball of radius 1 with few faces: 12 around, 8 from pole to pole. Its true
-	// normal at a point is the point itself.
+	// normal at a point is the point itself. (Or one with more faces, or of another radius.)
 	enum class Normals { True, None, AllUp };
-	Shape ball(Normals normals, bool wound_inwards = false) {
+	Shape ball(Normals normals, bool wound_inwards = false, int around = 12, int down = 8, float radius = 1.0f) {
 		Shape s;
-		const auto at = [](int i, int j) {
-			const float theta = PI * static_cast<float>(i) / 8.0f, phi = 2.0f * PI * static_cast<float>(j % 12) / 12.0f;
+		const auto at = [&](int i, int j) {
+			const float theta = PI * static_cast<float>(i) / static_cast<float>(down), phi = 2.0f * PI * static_cast<float>(j % around) / static_cast<float>(around);
 			return Vector3{ std::sin(theta) * std::cos(phi), std::cos(theta), std::sin(theta) * std::sin(phi) };
 		};
 		const auto triangle = [&](const Vector3& a, const Vector3& b, const Vector3& c) {
 			for (const Vector3& p : { a, wound_inwards ? c : b, wound_inwards ? b : c }) {
-				s.add(p);
+				s.add(Vector3Scale(p, radius));
 				if (normals == Normals::True) s.add_normal(p);
 				if (normals == Normals::AllUp) s.add_normal({ 0.0f, 1.0f, 0.0f });
 			}
 		};
-		for (int i = 0; i < 8; ++i) {
-			for (int j = 0; j < 12; ++j) {
+		for (int i = 0; i < down; ++i) {
+			for (int j = 0; j < around; ++j) {
 				if (i > 0) triangle(at(i, j), at(i, j + 1), at(i + 1, j));
-				if (i < 7) triangle(at(i, j + 1), at(i + 1, j + 1), at(i + 1, j));
+				if (i + 1 < down) triangle(at(i, j + 1), at(i + 1, j + 1), at(i + 1, j));
 			}
 		}
 		return s;
@@ -129,6 +130,11 @@ namespace {
 			bvh.m_prims[0].blas = &model;
 			to_world = bvh.m_prims[0].world;
 			to_local = bvh.m_prims[0].inv_world;
+			// The cube's box, if the model is larger.
+			const AABB& own = model.local_bounds;
+			for (const float x : { own.min.x, own.max.x })
+				for (const float y : { own.min.y, own.max.y })
+					for (const float z : { own.min.z, own.max.z }) bvh.m_nodes[0].bounds.grow(Vector3Transform({ x, y, z }, to_world));
 		}
 
 		std::optional<HitPayload> meet(const Vector3& from, const Vector3& dir) const {
@@ -300,6 +306,42 @@ int main() {
 		}
 		check(flat < 0.01f && lifted < 1e-4f, "without normals, a ball looks like its triangles, and rays leave from them");
 		check(same < 0.05f && faces, "wound the other way round, a ball is lit the same");
+	}
+
+	// --- A model in units of its own ---
+	// The same ball from files that count in others, from a million times larger to a million
+	// times smaller, and as big in the scene. As the units are powers of two, not even the
+	// rounding is another: any ray must find the same, to the last bit.
+	{
+		const Vector3 scale = { 1.5f, 0.7f, 1.0f }, turn = { 20.0f, 50.0f, -35.0f }, at = { 3.0f, -1.0f, 2.0f };
+		const auto in_units = [](float unit) { Shape s = ball(Normals::True, false, 64, 32, 1.0f / unit); s.build(); return s; };
+		const Shape plain = in_units(1.0f);
+		const Placed as_it_is(plain.bvh, scale, turn, at);
+		for (const int power : { -20, -10, -4, 4, 10, 20 }) {
+			const float unit = std::ldexp(1.0f, power);
+			const Shape other = in_units(unit);
+			const Placed model(other.bvh, Vector3Scale(scale, unit), turn, at);
+			int hits = 0, lost = 0, other_place = 0, other_start = 0;
+			for (int i = 0; i < 6000; ++i) {
+				// From outside, past its edge too, and from inside.
+				const bool inside = i % 3 == 0;
+				const Vector3 from = Vector3Scale(pick_direction(), inside ? pick(0.0f, 0.8f) : pick(1.2f, 30.0f));
+				const Vector3 dir = Vector3Normalize(as_it_is.direction(Vector3Subtract(Vector3Scale(pick_direction(), pick(0.5f, 1.1f)), from)));
+				const Vector3 eye = Vector3Transform(from, as_it_is.to_world);
+				const auto a = as_it_is.meet(eye, dir), b = model.meet(eye, dir);
+				if (a) ++hits;
+				if (a.has_value() != b.has_value()) ++lost;
+				if (!a || !b) continue;
+				const auto same = [](const Vector3& p, const Vector3& q) { return p.x == q.x && p.y == q.y && p.z == q.z; };
+				if (a->hit_distance != b->hit_distance || a->front_face != b->front_face || !same(a->normal, b->normal) || !same(a->own_normal, b->own_normal))
+					++other_place;
+				if (a->lift != b->lift || a->rise != b->rise) ++other_start;
+			}
+			std::printf("[smooth_normals] in units %g times as large: of %d hits, %d not the same or none, %d elsewhere, and %d whose rays leave from elsewhere\n",
+				unit, hits, lost, other_place, other_start);
+			check(hits > 5000 && lost == 0 && other_place == 0, "a model looks the same whatever its units");
+			check(other_start == 0, "and the rays that leave it start at the same place");
+		}
 	}
 
 	// --- Which models are closed, their triangles' backs never seen from outside ---

@@ -23,16 +23,13 @@ namespace raytrail::raytracing {
 		const float   wide = reach(u), high = reach(v);
 		if (!(wide * high > 0.0f)) return 0.0f;
 		const Vector3 eye = Vector3Subtract(centre, Vector3Scale(dir, reach(dir) + wide + high)); // the grid's middle, clear of the model
-		// (Triangles that look too small to a ray are left out, for the rounding: to a longer
-		// one they look larger, those of a model in tiny units too.)
-		const Vector3 ray = Vector3Scale(dir, std::max(1.0f, 1.0f / (wide * high)));
 		int met = 0;
 		for (int j = 0; j < kRays; ++j) {
 			for (int i = 0; i < kRays; ++i) {
 				const float x = wide * (static_cast<float>(2 * i + 1) / kRays - 1.0f), y = high * (static_cast<float>(2 * j + 1) / kRays - 1.0f);
 				float t = 0.0f;
 				uint32_t triangle = 0;
-				if (model.intersect(Vector3Add(eye, Vector3Add(Vector3Scale(u, x), Vector3Scale(v, y))), ray, t, triangle)) ++met;
+				if (model.intersect(Vector3Add(eye, Vector3Add(Vector3Scale(u, x), Vector3Scale(v, y))), dir, t, triangle)) ++met;
 			}
 		}
 		return 4.0f * wide * high * static_cast<float>(met) / static_cast<float>(kRays * kRays);
@@ -45,18 +42,21 @@ namespace raytrail::raytracing {
 	inline Vector4 measure_outline(const TriangleBVH& model) {
 		const Vector3 areas = Vector3Scale({ outline_area(model, { 1.0f, 0.0f, 0.0f }), outline_area(model, { 0.0f, 1.0f, 0.0f }),
 			outline_area(model, { 0.0f, 0.0f, 1.0f }) }, 1.0f / PI);
-		const float least = 0.01f * std::max({ areas.x, areas.y, areas.z });
-		if (!(least > 0.0f)) return {};
+		const float most = largest(areas);
+		if (!(most > 0.0f)) return {};
+		// The rest in parts of the largest, whatever units the model is in: a tiny one's areas,
+		// squared twice, would be too little for a float.
+		const Vector3 part = Vector3Scale(areas, 1.0f / most);
 		// From where two or three of them look as large: otherwise a thin model, as a panel,
 		// would only show its widest.
-		const Vector3 even = { 1.0f / std::max(areas.x, least), 1.0f / std::max(areas.y, least), 1.0f / std::max(areas.z, least) };
+		const Vector3 even = { 1.0f / std::max(part.x, 0.01f), 1.0f / std::max(part.y, 0.01f), 1.0f / std::max(part.z, 0.01f) };
 		float with = 0.0f, all = 0.0f;
 		for (const Vector3& way : { Vector3{ 0.0f, 1.0f, 1.0f }, Vector3{ 0.0f, 1.0f, -1.0f }, Vector3{ 1.0f, 0.0f, 1.0f }, Vector3{ 1.0f, 0.0f, -1.0f },
 				Vector3{ 1.0f, 1.0f, 0.0f }, Vector3{ 1.0f, -1.0f, 0.0f }, Vector3{ 1.0f, 1.0f, 1.0f }, Vector3{ 1.0f, 1.0f, -1.0f },
 				Vector3{ 1.0f, -1.0f, 1.0f }, Vector3{ -1.0f, 1.0f, 1.0f } }) {
 			const Vector3 dir = Vector3Normalize(Vector3Multiply(way, even));
-			const float x = areas.x * std::abs(dir.x), y = areas.y * std::abs(dir.y), z = areas.z * std::abs(dir.z);
-			const float ellipsoid = x * x + y * y + z * z, box = (x + y + z) * (x + y + z), seen = outline_area(model, dir) / PI;
+			const float x = part.x * std::abs(dir.x), y = part.y * std::abs(dir.y), z = part.z * std::abs(dir.z);
+			const float ellipsoid = x * x + y * y + z * z, box = (x + y + z) * (x + y + z), seen = outline_area(model, dir) / (PI * most);
 			with += (seen * seen - ellipsoid) * (box - ellipsoid);
 			all += (box - ellipsoid) * (box - ellipsoid);
 		}

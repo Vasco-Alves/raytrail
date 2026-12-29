@@ -464,16 +464,19 @@ bool intersect_shape(int type, vec3 lo, vec3 ld, out float t, out vec3 n) {
     return hit;
 }
 
-// Möller and Trumbore's test: u and v are where in the triangle the ray crosses
-// its plane, a the determinant (0 when the ray runs along the plane). It reaches past
-// its sides by what rounding could take from it: no ray gets in between two that share one.
+// Möller and Trumbore's test: u and v are where in the triangle the ray crosses its
+// plane, and a, twice the area that the ray sees of it: 0 when it runs along the plane,
+// and only then there's no crossing. (Any limit over that would be too much for some
+// triangles, a small model's or a detailed one's, and rays would go through them.) It
+// reaches past its sides by what rounding could take from it: no ray gets in between two
+// that share one.
 bool intersect_triangle_mt(vec3 ro, vec3 rd, vec3 v0, vec3 v1, vec3 v2, out float t) {
     vec3 e1 = v1 - v0, e2 = v2 - v0, h = cross(rd, e2);
     float a = dot(e1, h), f = 1.0 / a;
     vec3 s = ro - v0, q = cross(s, e1);
     float u = f * dot(s, h), v = f * dot(rd, q);
     t = f * dot(e2, q);
-    return abs(a) >= 1e-8 && min(min(u, v), 1.0 - u - v) >= -RAY_ROUNDING && t > 0.0;
+    return a != 0.0 && min(min(u, v), 1.0 - u - v) >= -RAY_ROUNDING && t > 0.0;
 }
 
 // ============================================================================
@@ -692,9 +695,13 @@ bool traverse_scene(Ray ray, float max_t, float stop_t, int target, out HitInfo 
         vec3 lo = rl_transform_point(primitives[s].inverse_model, ray.origin);
         vec3 ld = rl_transform_dir(primitives[s].inverse_model, ray.direction);
         vec3 own = vec3(0.0), mixed = vec3(0.0);
-        float height = 0.0;
+        float height = 0.0, size = 1.0; // a shape's, in its own space
         if (tri >= 0) {
-            hit.front_face = triangle_facing(triangles[tri], lo + ld * hit.t, ld, own, mixed, height);
+            vec3 p = lo + ld * hit.t;
+            hit.front_face = triangle_facing(triangles[tri], p, ld, own, mixed, height);
+            // A model's is what its file says, and small units make for a large scale.
+            vec3 far = max(abs(p), abs(triangles[tri].v0));
+            size = max(max(far.x, far.y), far.z);
         } else {
             float t;
             intersect_shape(primitives[s].type, lo, ld / length(ld), t, own);
@@ -708,7 +715,7 @@ bool traverse_scene(Ray ray, float max_t, float stop_t, int target, out HitInfo 
         hit.own_normal = own * scale;
         hit.normal = tri < 0 ? hit.own_normal
             : in_sight(normalize(rl_transform_dir(primitives[s].normal_matrix, mixed)), ray.direction);
-        hit.lift = ray_lift(ray.origin, hit.t, scale);
+        hit.lift = ray_lift(ray.origin, hit.t, scale * size);
         hit.rise = height * scale;
     }
     return found;

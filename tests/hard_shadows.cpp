@@ -259,12 +259,12 @@ int main() {
 
 	// --- Models: their outlines, measured ---
 	{
-		const Vector4 c = measure_outline(model_of(cube)), b = measure_outline(model_of(ball(12, 24))), tiny = measure_outline(model_of(box({ 1e-3f, 1e-3f, 1e-3f })));
+		const Vector4 c = measure_outline(model_of(cube)), b = measure_outline(model_of(ball(12, 24))), tiny = measure_outline(model_of(box({ 1e-6f, 1e-6f, 1e-6f })));
 		std::printf("[hard_shadows] measured: a cube %.3f %.3f %.3f, a box by %.2f; a ball %.3f %.3f %.3f, by %.2f\n", c.x, c.y, c.z, c.w, b.x, b.y, b.z, b.w);
 		const auto near = [](float a, float b) { return std::abs(a - b) < 0.04f; };
 		check(near(c.x, 4.0f / PI) && near(c.y, 4.0f / PI) && near(c.z, 4.0f / PI) && near(c.w, 1.0f), "a cube of triangles: a cube's outlines");
 		check(near(b.x, 1.0f) && near(b.y, 1.0f) && near(b.z, 1.0f) && near(b.w, 0.0f), "a ball of triangles: a ball's outlines");
-		check(near(1e6f * tiny.x, 4.0f / PI) && near(tiny.w, 1.0f), "a model in tiny units");
+		check(near(1e12f * tiny.x, 4.0f / PI) && near(tiny.w, 1.0f), "a tiny model");
 		check(measure_outline(TriangleBVH{}).x == 0.0f, "a model with nothing in it");
 		// Of others, whichever way one looks, about what one sees.
 		std::mt19937 rng{ 3 };

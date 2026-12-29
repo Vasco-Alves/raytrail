@@ -771,15 +771,18 @@ namespace raytrail::raytracing {
 			p.hit_point = Vector3Add(origin, Vector3Scale(dir, hit.t));
 			float size = hit.size;
 			if (prim.kind == Prim::Kind::Model) {
+				const Triangle& tri = prim.blas->m_triangles[hit.triangle];
 				const Vector3 point = Vector3Transform(p.hit_point, prim.inv_world);
-				const TriangleFacing f = triangle_facing(prim.blas->m_triangles[hit.triangle], point, transform_direction(dir, prim.inv_world));
+				const TriangleFacing f = triangle_facing(tri, point, transform_direction(dir, prim.inv_world));
 				const Vector3 own = normal_to_world(prim, f.own);
 				const float   scale = 1.0f / Vector3Length(own); // of a height over the triangle, in the world
 				p.front_face = f.front;
 				p.own_normal = Vector3Scale(own, scale);
 				p.normal = in_sight(Vector3Normalize(normal_to_world(prim, f.mixed)), dir);
 				p.rise = f.height * scale;
-				size = scale;
+				// The other shapes are of size 1 in their own space; a model, of what its file
+				// says, and small units make for a large scale.
+				size = scale * std::max(largest(point), largest(tri.v0));
 			} else {
 				p.front_face = Vector3DotProduct(dir, hit.normal) < 0.0f;
 				p.normal = p.own_normal = p.front_face ? hit.normal : Vector3Scale(hit.normal, -1.0f);

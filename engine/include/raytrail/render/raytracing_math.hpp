@@ -34,11 +34,13 @@ namespace raytrail::raytracing {
 	// some eight times what a float rounds them by. Past a thousand units, the lift grows.
 	inline constexpr float RAY_ROUNDING = 1e-6f;
 
+	// The largest of a point's coordinates, whatever its sign.
+	inline float largest(const Vector3& p) { return std::max({ std::abs(p.x), std::abs(p.y), std::abs(p.z) }); }
+
 	// The lift from a hit: where its ray started, how far that went, and the shape's
 	// size, along the normal there.
 	inline float ray_lift(const Vector3& origin, float distance, float size) {
-		const float reach = std::max({ std::abs(origin.x), std::abs(origin.y), std::abs(origin.z) }) + distance + size;
-		return std::max(RAY_LIFT, RAY_ROUNDING * reach);
+		return std::max(RAY_LIFT, RAY_ROUNDING * (largest(origin) + distance + size));
 	}
 
 	// A direction through a matrix: its axes alone. (As the difference between two points

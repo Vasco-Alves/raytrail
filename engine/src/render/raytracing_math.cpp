@@ -176,11 +176,12 @@ namespace raytrail::raytracing {
 		Vector3 edge1 = Vector3Subtract(v1, v0);
 		Vector3 edge2 = Vector3Subtract(v2, v0);
 
+		// Twice the area that the ray sees of the triangle: 0 when it runs along the plane,
+		// and only then there's no crossing. (Any limit over that would be too much for some
+		// triangles, a small model's or a detailed one's, and rays would go through them.)
 		Vector3 h = Vector3CrossProduct(ray_dir, edge2);
 		float   a = Vector3DotProduct(edge1, h);
-
-		// Ray is parallel to the triangle plane — no intersection.
-		if (a > -EPSILON && a < EPSILON) return false;
+		if (a == 0.0f) return false;
 
 		float   f = 1.0f / a;
 		Vector3 s = Vector3Subtract(ray_origin, v0);

@@ -20,7 +20,8 @@
 // Then one model at a time, on a floor under a sun, with its shadow: models that a
 // rasterizer shows wrong unless it takes care. One without normals; an open one,
 // whose inside is seen and which the sun shines into; a mirrored one, its triangles
-// the other way round; and one seen from inside.
+// the other way round; and one seen from inside. The open one again, from files that
+// count in larger units and in smaller ones, makes the same picture.
 //
 // Then planes, which end where their scale says, to a ray as in a view: small ones on
 // a floor whose edges are in sight, others that show their backs, with the sun on one
@@ -156,13 +157,15 @@ namespace {
 	}
 
 	// The ball, written as an OBJ file and loaded. Its vertices have the round ball's
-	// normals there, or none; from the fifth row down, it's a bowl.
-	raytrail::assets::ModelId obj_ball(const std::string& path, bool normals, int first_row = 0) {
+	// normals there, or none; from the fifth row down, it's a bowl. The units its file
+	// counts in say how long its radius is.
+	raytrail::assets::ModelId obj_ball(const std::string& path, bool normals, int first_row = 0, float radius = 1.0f) {
 		std::ofstream file(path);
+		file.precision(9); // so that what is read is what was written
 		for (int i = 0; i <= kDown; ++i) {
 			for (int j = 0; j < kAround; ++j) {
 				const Vector3 p = vertex(i, j);
-				file << "v " << p.x << ' ' << p.y << ' ' << p.z << '\n';
+				file << "v " << radius * p.x << ' ' << radius * p.y << ' ' << radius * p.z << '\n';
 				if (normals) file << "vn " << p.x << ' ' << p.y << ' ' << p.z << '\n';
 			}
 		}
@@ -422,6 +425,14 @@ namespace {
 		eye.position = view.eye;
 		return trace(tracer, scene, view, camera, eye);
 	}
+	Image draw(const Scene& scene, const View& view) {
+		CameraComponent camera;
+		camera.target = view.target;
+		camera.fov = view.fov;
+		TransformComponent eye;
+		eye.position = view.eye;
+		return draw(scene, view, camera, eye);
+	}
 	Brightness brightness(const Image& image) {
 		Brightness b;
 		for (int y = 0; y < image.height; ++y) {
@@ -613,7 +624,10 @@ int main() {
 		const raytrail::assets::ModelId shared = gltf_ball((folder / "shared.gltf").string());
 		const raytrail::assets::ModelId bowl = obj_ball((folder / "bowl.obj").string(), true, kDown / 2);
 		const raytrail::assets::ModelId attic = obj_attic((folder / "attic.obj").string());
-		const raytrail::assets::ModelId models[] = { ball, plain, shared, bowl, attic };
+		const float million = 1048576.0f, thousand = 1024.0f; // powers of two: not even the rounding is another
+		const raytrail::assets::ModelId tiny = obj_ball((folder / "tiny.obj").string(), true, kDown / 2, 1.0f / million);
+		const raytrail::assets::ModelId huge = obj_ball((folder / "huge.obj").string(), true, kDown / 2, thousand);
+		const raytrail::assets::ModelId models[] = { ball, plain, shared, bowl, attic, tiny, huge };
 		for (const raytrail::assets::ModelId model : models) {
 			if (model.handle) continue;
 			std::printf("FAILED: a model of %s didn't load\n", folder.string().c_str());
@@ -653,6 +667,33 @@ int main() {
 		for (const Stand& stand : stands) {
 			build(stand);
 			ok = agrees(tracers, stand.scene, "model", stand.view) && ok;
+		}
+
+		// The open one again, from files that count in other units and as big on its floor: the
+		// same picture, with the rim's shadow in it.
+		{
+			Stand open = stands[2];
+			std::vector<RaytracerSystem*> all_of_them = tracers;
+			all_of_them.push_back(nullptr); // the real-time views
+			for (RaytracerSystem* tracer : all_of_them) {
+				const auto picture = [&](raytrail::assets::ModelId model, float scale) {
+					open.model = model;
+					open.scale = { scale, scale, scale };
+					build(open);
+					return tracer ? trace(*tracer, open.scene, open.view) : draw(open.scene, open.view);
+				};
+				const Image as_it_is = picture(bowl, 1.0f);
+				for (const auto& [units, model, scale] : { std::tuple{ "a million times larger", tiny, million }, std::tuple{ "a thousand times smaller", huge, 1.0f / thousand } }) {
+					const Image other = picture(model, scale);
+					const float part = apart(as_it_is, other);
+					const bool same = part < 0.001f;
+					std::printf("%-6s a model from a file in units %s: %s %.3f%% of its picture apart\n", same ? "ok" : "FAILED", units,
+						!tracer ? "the views," : tracer->current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU", 100.0f * part);
+					ok = same && ok;
+					UnloadImage(other);
+				}
+				UnloadImage(as_it_is);
+			}
 		}
 
 		// Planes. Under the same sun: a table top, turned, and a board that stands facing the
