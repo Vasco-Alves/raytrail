@@ -37,7 +37,7 @@ layout(rgba32f, binding = 1) uniform image2D img_accum;
 // And there is a size not to pass: over some 4,000 instructions in the builds for a sky
 // with a map, or 3,700 in the others, NVIDIA's compiler gives a thread fewer registers
 // and keeps what doesn't fit in memory, whatever was added, even code that never runs:
-// 1.3 times slower. The largest of each, Noise's, have 3,976 and 3,496.
+// 1.3 times slower. The largest of each, Noise's, have 3,912 and 3,440.
 
 // ============================================================================
 // MEMORY STRUCTURES (must match gpu_types.hpp exactly)
@@ -273,19 +273,6 @@ float halton(uint index, uint base) {
     float f = 1.0, r = 0.0;
     while (index > 0u) { f /= float(base); r += f * float(index % base); index /= base; }
     return r;
-}
-// Uniformly samples a direction within the cone of half-angle acos(cos_max) around
-// `dir`. cos_max == 1 returns `dir` exactly (a hard, point-like sample); a smaller
-// cos_max widens the cone, softening shadows as samples accumulate over frames.
-vec3 sample_cone(vec3 dir, float cos_max, inout uint seed) {
-    float r1 = random_float(seed), r2 = random_float(seed);
-    float cos_t = 1.0 - r1 * (1.0 - cos_max);
-    float sin_t = sqrt(max(0.0, 1.0 - cos_t * cos_t));
-    float phi = 2.0 * PI * r2;
-    vec3 a = abs(dir.x) > 0.9 ? vec3(0,1,0) : vec3(1,0,0);
-    vec3 u = normalize(cross(dir, a));
-    vec3 v = cross(dir, u);
-    return normalize(u * cos(phi) * sin_t + v * sin(phi) * sin_t + dir * cos_t);
 }
 
 #ifdef ENV_MAP
@@ -1082,37 +1069,33 @@ bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout 
     target = -1;
     // What `light` is times, but for the BRDF; and the density ldir was drawn with,
     // 0 for a light no ray can hit.
-    float scale = 0.0, p_light = 0.0;
+    float scale = 0.0, unit = 1.0, p_light = 0.0;
     bool ok = true;
+    // Soft shadows draw around the light's direction: inside a cone this wide or,
+    // toward a point light, a point of a disk around `at`.
+    bool  around = false;
+    float cos_max = 1.0, disk = 0.0;
+    vec3  at = vec3(0.0);
     // Multiple importance sampling needs both ways to sample at random: soft
     // shadows, and GI's bounce drawn from the BRDF.
     bool mis = (techniques & TECH_MIS) != 0 && soft_shadows == 1 && enable_indirect == 1;
     int directional = i - num_point_lights, emitter = directional - num_dir_lights;
     if (directional < 0) {
         // A point light: a point of its disk (soft shadows) or its centre
-        // (deterministic → noise-free, crisp shadow edge); inverse-square falloff.
+        // (deterministic → noise-free, crisp shadow edge).
         GPUPointLight l = point_lights[i];
         vec3  to_l = l.position - from;
         float center_dist = length(to_l);
         ok = center_dist >= 1e-4;
-        vec3 sample_pos = l.position;
-        if (ok && soft_shadows == 1) {
-            vec3 ldir_c = to_l / center_dist;
-            vec3 a = abs(ldir_c.x) > 0.9 ? vec3(0,1,0) : vec3(1,0,0);
-            vec3 u = normalize(cross(ldir_c, a));
-            vec3 v = cross(ldir_c, u);
-            float rr  = l.radius * sqrt(random_float(seed));
-            float phi = 2.0 * PI * random_float(seed);
-            sample_pos = l.position + (u * cos(phi) + v * sin(phi)) * rr;
-        }
-        vec3 lvec = sample_pos - from;
-        max_t = length(lvec);
-        stop_t = max_t;
-        ldir = lvec / max_t;
+        around = ok && soft_shadows == 1;
+        ldir = to_l / center_dist;
+        at = l.position;
+        disk = l.radius;
         light = l.color;
         // The intensity is the irradiance at unit distance times pi: a white
         // Lambert surface facing the light at that distance shows it as is.
-        scale = max(0.0, dot(normal, ldir)) * l.intensity * (1.0 / max(max_t * max_t, 1e-4)) * PI;
+        scale = l.intensity;
+        unit = PI;
     }
 #ifdef ENV_MAP
     else if (emitter == num_emitters) {
@@ -1121,60 +1104,79 @@ bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout 
         // directional light: anything opaque on the way hides it.
         ok = sample_env(seed, ldir, p_light);
         light = sample_sky(ldir);
-        scale = dot(normal, ldir) / p_light;
     }
 #endif
-    else {
-        // A directional light or an emitter. Soft shadows draw a direction inside a
-        // cone around ldir, for either (in one place: the compiler would write it out
-        // once for each), but for a plane.
-        bool  cone = soft_shadows == 1;
-        float cos_max = 1.0, unit = 1.0;
-        if (emitter < 0) {
-            // A directional light: within its angular radius.
-            GPUDirLight l = dir_lights[directional];
-            ldir = l.direction;
-            cos_max = l.cos_angular;
-            light = l.color;
-            scale = l.intensity;
-            unit = PI; // as a point light's
+    else if (emitter < 0) {
+        // A directional light: within its angular radius.
+        GPUDirLight l = dir_lights[directional];
+        around = soft_shadows == 1;
+        ldir = l.direction;
+        cos_max = l.cos_angular;
+        light = l.color;
+        scale = l.intensity;
+        unit = PI; // as a point light's
+    } else {
+        // An emitter, for its radiance if the ray reaches the emitter itself, times
+        // one over the density of the direction (with hard shadows, its centre's).
+        GPUEmitter em = emitters[emitter];
+        vec3  lvec = em.position - from;
+        float dist = length(lvec), slack = em.radius;
+        ldir = lvec / dist;
+        if (em.half_length > 0.0) {
+            ok = sample_plane(em, lvec, mis, seed, ldir, dist, scale);
+            slack = 0.01 * dist;
         } else {
-            // An emitter, for its radiance if the ray reaches the emitter itself, times
-            // one over the density of the direction (with hard shadows, its centre's).
-            GPUEmitter em = emitters[emitter];
-            vec3  lvec = em.position - from;
-            float dist = length(lvec), slack = em.radius;
-            ldir = lvec / dist;
-            if (em.half_length > 0.0) {
-                ok = sample_plane(em, lvec, mis, seed, ldir, dist, scale);
-                slack = 0.01 * dist;
-                cone = false;
-            } else {
-                // The cone its bounding sphere fills, and its solid angle: 1 - cos_max as
-                // sin2 / (1 + cos_max), the same, but a small distant emitter keeps its
-                // solid angle instead of rounding to none. With hard shadows it's a ball
-                // that looks as big as the emitter, and what a surface that faces it gets
-                // from it: each direction by its cosine, pi sin2 in all.
-                ok = dist >= 1e-4;
-                cone = ok && cone;
-                float r2 = cone ? em.radius * em.radius : outline(em, lvec) / dist;
-                float sin2 = min(r2 / (dist * dist), 0.9999);
-                if (cone) cos_max = sqrt(1.0 - sin2);
-                scale = 2.0 * PI * sin2 / (1.0 + cos_max);
-            }
-            p_light = 1.0 / scale;
-            light = em.emission;
-            // It lies inside its bounding sphere: reached before the sphere's far side,
-            // if at all, and hidden for sure by what is nearer than the sphere. A plane is
-            // where it was aimed at, but for the rounding. A hard shadow's ray ends at the
-            // centre.
-            max_t = dist + slack * float(soft_shadows);
-            stop_t = dist - slack;
-            target = int(em.material);
+            // The cone its bounding sphere fills, and its solid angle: 1 - cos_max as
+            // sin2 / (1 + cos_max), the same, but a small distant emitter keeps its
+            // solid angle instead of rounding to none. With hard shadows it's a ball
+            // that looks as big as the emitter, and what a surface that faces it gets
+            // from it: each direction by its cosine, pi sin2 in all.
+            ok = dist >= 1e-4;
+            around = ok && soft_shadows == 1;
+            float r2 = around ? em.radius * em.radius : outline(em, lvec) / dist;
+            float sin2 = min(r2 / (dist * dist), 0.9999);
+            if (around) cos_max = sqrt(1.0 - sin2);
+            scale = 2.0 * PI * sin2 / (1.0 + cos_max);
         }
-        if (cone) ldir = sample_cone(ldir, cos_max, seed);
-        scale = max(0.0, dot(normal, ldir)) * scale * unit;
+        p_light = 1.0 / scale;
+        light = em.emission;
+        // It lies inside its bounding sphere: reached before the sphere's far side,
+        // if at all, and hidden for sure by what is nearer than the sphere. A plane is
+        // where it was aimed at, but for the rounding. A hard shadow's ray ends at the
+        // centre.
+        max_t = dist + slack * float(soft_shadows);
+        stop_t = dist - slack;
+        target = int(em.material);
     }
+    // In one place for every light: the compiler would write it out once for each.
+    if (around) {
+        float r1 = random_float(seed), r2 = random_float(seed);
+        float phi = 2.0 * PI * r2;
+        vec3 a = abs(ldir.x) > 0.9 ? vec3(0,1,0) : vec3(1,0,0);
+        vec3 u = normalize(cross(ldir, a));
+        vec3 v = cross(ldir, u);
+        if (directional < 0) {
+            at += (u * cos(phi) + v * sin(phi)) * (disk * sqrt(r1));
+        } else {
+            // Evenly inside the cone. A cos_max of 1 leaves ldir as it is.
+            float cos_t = 1.0 - r1 * (1.0 - cos_max);
+            float sin_t = sqrt(max(0.0, 1.0 - cos_t * cos_t));
+            ldir = normalize(u * cos(phi) * sin_t + v * sin(phi) * sin_t + ldir * cos_t);
+        }
+    }
+    float falloff = 1.0;
+    if (directional < 0) {
+        vec3 lvec = at - from;
+        max_t = length(lvec);
+        stop_t = max_t;
+        ldir = lvec / max_t;
+        falloff = 1.0 / max(max_t * max_t, 1e-4); // inverse square
+    }
+    float facing = max(0.0, dot(normal, ldir));
+    scale = facing * scale * falloff * unit;
+#ifdef ENV_MAP
+    if (emitter == num_emitters) scale = facing / p_light;
+#endif
     ok = ok && dot(normal, ldir) > 0.0;
     if (ok) {
         vec3 f = brdf_eval(normal, view, load_material(material), ldir, p_light, mis);
@@ -1251,22 +1253,27 @@ void scatter_glass(inout Ray ray, HitInfo hit, GPUMaterial glass, inout uint see
 // DEBUG VIEWS (RaytracerSystem::debug_sample and debug_color on the CPU)
 // ============================================================================
 #if defined(DEBUG_VIEWS) || defined(NOISE_VIEW)
-// The heat scale (also the Noise view's):
-// matplotlib's inferno at nine points (as heat_color in
-// raytracing_math.cpp), interpolated by a chain of mixes, each moving the
-// colour on to the next point once t passes it. A table indexed by each
-// thread's own t goes to local memory (see walk_stack): it made the Bounces build
-// 5 times slower, though it is read once per pixel (measured).
+// The heat scale (also the Noise view's): matplotlib's inferno at nine points (as
+// heat_color in raytracing_math.cpp), interpolated by adding up the steps from each
+// to the next, each whole once t passes it. A table indexed by each thread's own t
+// goes to local memory (see walk_stack): it made the Bounces build 5 times slower,
+// though it is read once per pixel (measured).
 vec3 heat_color(float t) {
+    const vec3 c0 = vec3(0.001462, 0.000466, 0.013866), c1 = vec3(0.129285, 0.047293, 0.290788),
+        c2 = vec3(0.341500, 0.062325, 0.429425), c3 = vec3(0.540920, 0.134729, 0.415123),
+        c4 = vec3(0.735683, 0.215906, 0.330245), c5 = vec3(0.894305, 0.353399, 0.193584),
+        c6 = vec3(0.978422, 0.557937, 0.034931), c7 = vec3(0.974638, 0.797692, 0.206332),
+        c8 = vec3(0.988362, 0.998364, 0.644924);
     float x = clamp(t, 0.0, 1.0) * 8.0;
-    vec3 c = mix(vec3(0.001462, 0.000466, 0.013866), vec3(0.129285, 0.047293, 0.290788), clamp(x, 0.0, 1.0));
-    c = mix(c, vec3(0.341500, 0.062325, 0.429425), clamp(x - 1.0, 0.0, 1.0));
-    c = mix(c, vec3(0.540920, 0.134729, 0.415123), clamp(x - 2.0, 0.0, 1.0));
-    c = mix(c, vec3(0.735683, 0.215906, 0.330245), clamp(x - 3.0, 0.0, 1.0));
-    c = mix(c, vec3(0.894305, 0.353399, 0.193584), clamp(x - 4.0, 0.0, 1.0));
-    c = mix(c, vec3(0.978422, 0.557937, 0.034931), clamp(x - 5.0, 0.0, 1.0));
-    c = mix(c, vec3(0.974638, 0.797692, 0.206332), clamp(x - 6.0, 0.0, 1.0));
-    return mix(c, vec3(0.988362, 0.998364, 0.644924), clamp(x - 7.0, 0.0, 1.0));
+    vec3 c = c0 + (c1 - c0) * clamp(x, 0.0, 1.0);
+    c += (c2 - c1) * clamp(x - 1.0, 0.0, 1.0);
+    c += (c3 - c2) * clamp(x - 2.0, 0.0, 1.0);
+    c += (c4 - c3) * clamp(x - 3.0, 0.0, 1.0);
+    c += (c5 - c4) * clamp(x - 4.0, 0.0, 1.0);
+    c += (c6 - c5) * clamp(x - 5.0, 0.0, 1.0);
+    c += (c7 - c6) * clamp(x - 6.0, 0.0, 1.0);
+    c += (c8 - c7) * clamp(x - 7.0, 0.0, 1.0);
+    return c;
 }
 #endif
 
