@@ -862,7 +862,8 @@ namespace editor {
 				m_BounceWait += 0.025f;
 				Vector3 d;
 				float pdf = 0.0f;
-				if (!sky.map->sample(m_SkySeed, m_SkyTurn, d, pdf)) break;
+				raytrail::raytracing::RandomPairs random{ 1u, m_SkySamples++ };
+				if (!sky.map->sample(random.bits(), m_SkyTurn, d, pdf)) break;
 				const Vector2 uv = place(d);
 				m_SkyDots.push_back({ uv.x, uv.y });
 				if (m_SkyDots.size() > 240) m_SkyDots.erase(m_SkyDots.begin());

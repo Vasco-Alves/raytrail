@@ -45,6 +45,15 @@ target_link_libraries(path_record_test PRIVATE engine raylib Jolt)
 
 add_test(NAME path_record COMMAND path_record_test)
 
+# Headless tests for a path's random numbers, spread evenly over a pixel's samples
+# (render/random.hpp): one to each cell of the square, alike everywhere, unrelated from
+# one choice to the next; and what the tracer gets from them, less noise and the same
+# image (CPU tracer, no window or GPU; raster_check compares the GPU's with it).
+add_executable(spread_samples_test spread_samples.cpp)
+target_link_libraries(spread_samples_test PRIVATE engine raylib Jolt)
+
+add_test(NAME spread_samples COMMAND spread_samples_test)
+
 # Headless tests for planes that glow, which light sampling aims at: a panel's light at
 # a point against its exact formula, and in any pose (turned, mirrored, skewed by its
 # parent, from behind) against a fine grid over it; its shadow rays end on it; and next

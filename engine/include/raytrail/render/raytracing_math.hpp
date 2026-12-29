@@ -1,12 +1,13 @@
 #pragma once
+#include "raytrail/render/color.hpp"
+#include "raytrail/render/random.hpp" // (raylib.h, which has to come before raymath.h)
+
 #include <raymath.h>
 #include <cfloat>
 #include <cstdint>
 #include <algorithm>
 #include <cmath>
 #include <vector>
-
-#include "raytrail/render/color.hpp"
 
 namespace raytrail::raytracing {
 
@@ -180,40 +181,6 @@ namespace raytrail::raytracing {
 	Vector3 refract(const Vector3& uv, const Vector3& n, float etai_over_etat);
 	float   reflectance(float cosine, float ref_idx);
 
-	// --- Quasi-Monte Carlo
-	inline uint32_t pcg_hash(uint32_t& seed) {
-		uint32_t state = seed * 747796405u + 2891336453u;
-		uint32_t word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-		seed = (word >> 22u) ^ word;
-		return seed;
-	}
-
-	inline float random_float(uint32_t& seed) {
-		return (float)pcg_hash(seed) / (float)UINT32_MAX;
-	}
-
-	inline Vector3 random_unit_vector(uint32_t& seed) {
-		while (true) {
-			Vector3 p = { random_float(seed) * 2.0f - 1.0f, random_float(seed) * 2.0f - 1.0f, random_float(seed) * 2.0f - 1.0f };
-			float len_sq = Vector3DotProduct(p, p);
-			if (len_sq > 0.001f && len_sq <= 1.0f) {
-				float inv_len = 1.0f / std::sqrt(len_sq);
-				return Vector3{ p.x * inv_len, p.y * inv_len, p.z * inv_len };
-			}
-		}
-	}
-
-	inline float halton(uint32_t index, uint32_t base) {
-		float f = 1.0f;
-		float r = 0.0f;
-		while (index > 0) {
-			f = f / (float)base;
-			r = r + f * (float)(index % base);
-			index = index / base;
-		}
-		return r;
-	}
-
 	Vector3 sample_sky(const Vector3& dir);
 
 	// --- GGX microfacet BRDF (Cook-Torrance, metallic-roughness) ---
@@ -265,8 +232,9 @@ namespace raytrail::raytracing {
 	// Two unit vectors completing n to an orthonormal basis (Duff et al. 2017).
 	void    orthonormal_basis(const Vector3& n, Vector3& t, Vector3& b);
 	// A microfacet normal drawn from the normals of the GGX surface that are
-	// visible from v_local (unit, z up), in local space (Heitz 2018).
-	Vector3 sample_ggx_vndf(const Vector3& v_local, float alpha, float u1, float u2);
+	// visible from v_local (unit, z up), in local space (Heitz 2018), by a point
+	// drawn in the unit disk.
+	Vector3 sample_ggx_vndf(const Vector3& v_local, float alpha, const Vector2& p);
 
 	// An opaque shading point, ready for the BRDF.
 	struct Shading {
@@ -304,13 +272,13 @@ namespace raytrail::raytracing {
 		const float a = pdf * pdf, b = other * other;
 		return a + b > 0.0f ? a / (a + b) : 0.0f;
 	}
-	// Draws a bounce direction: with chance p_spec the specular lobe, through
-	// GGX's visible normals, else the diffuse lobe by the cosine (or, with
-	// `cosine` false, uniformly over the hemisphere: the same mean, more
-	// noise). weight is f * cos / pdf of the lobe taken, divided by the
-	// chance of taking it. False when the direction falls below the surface:
+	// Draws a bounce direction with two random numbers: with chance p_spec the
+	// specular lobe, through GGX's visible normals, else the diffuse lobe by the
+	// cosine (or, with `cosine` false, uniformly over the hemisphere: the same
+	// mean, more noise). weight is f * cos / pdf of the lobe taken, divided by
+	// the chance of taking it. False when the direction falls below the surface:
 	// the path ends there.
-	bool    brdf_sample(const Shading& s, float p_spec, uint32_t& seed, Vector3& l, Vector3& weight, bool& specular,
+	bool    brdf_sample(const Shading& s, float p_spec, Vector2 u, Vector3& l, Vector3& weight, bool& specular,
 		bool cosine = true);
 
 	// --- Debug views ---
@@ -324,8 +292,10 @@ namespace raytrail::raytracing {
 	// whose luminances add up to `sum` and their squares to `squares`. Its
 	// standard error (one sample's spread, the standard deviation, over the
 	// square root of n) over its mean: 0.05 is a pixel within about 5% of
-	// what it converges to. Halves when the samples quadruple (1/sqrt(n)). 0
-	// for a black pixel, or under two samples (no spread to measure yet).
+	// what it converges to. Halves when the samples quadruple (1/sqrt(n)): it
+	// takes them for independent, and with their random numbers spread evenly
+	// (Techniques::spread) the pixel is nearer than it says. 0 for a black
+	// pixel, or under two samples (no spread to measure yet).
 	// raytracer.comp works it out the same way.
 	float relative_error(double sum, double squares, int n);
 

@@ -213,7 +213,7 @@ namespace editor {
 		float m_Distance = 2.0f;                // falloff: the screen's distance from the bulb
 		float m_SkyU = 0.62f, m_SkyV = 0.36f;   // sky_map: the direction, as its place on the map
 		float m_SkyTurn = 0.0f;                 // sky_map: the sky's turn, in degrees
-		uint32_t m_SkySeed = 1u;                // sky_map: its draws of directions
+		uint32_t m_SkySamples = 0;              // sky_map: how many directions it has drawn
 		std::vector<ImVec2> m_SkyDots;          // sky_map: the directions drawn, as places on the map
 		float m_SkyDotsTurn = 0.0f;             // the turn they were drawn at
 		float m_Wall[3] = { 0.8f, 0.2f, 0.2f }; // tint: the wall's colour, its albedo

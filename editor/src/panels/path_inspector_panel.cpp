@@ -892,7 +892,8 @@ namespace editor {
 				ImGui::TextUnformatted(rgb(m_Stats.mean).c_str());
 
 				ui::property(tr("Error"), tr("How far the mean may still be off, in luminance: one sample strays about sigma from "
-					"it, so the mean of N strays about sigma / sqrt(N), its standard error. Four times the samples halve it."));
+					"it, so the mean of N strays about sigma / sqrt(N), its standard error. Four times the samples halve it. "
+					"With the random numbers spread evenly (Raytracer Settings > Techniques), the mean is nearer than that."));
 				ImGui::Text(tr("\xC2\xB1 %.4f"), m_Stats.std_error);
 				ImGui::SameLine();
 				ImGui::TextColored(ui::col::text_dim, tr(" one sample \xC2\xB1 %.4f"), m_Stats.sigma);

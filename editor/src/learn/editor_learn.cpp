@@ -249,6 +249,7 @@ namespace editor {
 		if (s.cosine) techniques.cosine = *s.cosine;
 		if (s.roulette) techniques.roulette = *s.roulette;
 		if (s.mis) techniques.mis = *s.mis;
+		if (s.spread) techniques.spread = *s.spread;
 		if (s.bvh) techniques.bvh = *s.bvh;
 		set_tracer(s.view.value_or(rt.debug_view), techniques, s.compare.value_or(rt.compare));
 

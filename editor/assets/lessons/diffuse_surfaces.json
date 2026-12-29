@@ -22,7 +22,8 @@
             "title": "As the cosine says",
             "text": [
                 "Real matte surfaces aren't quite like that. **Lambert's law** says that the light such a surface sends off in a direction goes as the cosine of the direction's angle from the normal: the most straight out, less and less towards the surface, none along it. So the bounces should come more often near the normal: in each direction, as many as the cosine of its angle.",
-                "*Ray Tracing in One Weekend* picks them with a neat trick: a random point on a sphere of radius 1 that sits on the surface at $\\mathbf{P}$, centred at $\\mathbf{P} + \\mathbf{n}$. The direction from $\\mathbf{P}$ to that point comes out just as the cosine says. Raytrail's path tracer does the same, `normalize(n + r)`, with `r` a random unit vector. In the figure, the circle is that sphere, cut through: in each direction, it reaches as far out as the share of bounces that go that way."
+                "*Ray Tracing in One Weekend* picks them with a neat trick: a random point on a sphere of radius 1 that sits on the surface at $\\mathbf{P}$, centred at $\\mathbf{P} + \\mathbf{n}$. The direction from $\\mathbf{P}$ to that point comes out just as the cosine says: in code, `normalize(n + r)`, with `r` a random unit vector. In the figure, the circle is that sphere, cut through: in each direction, it reaches as far out as the share of bounces that go that way.",
+                "Raytrail's path tracer gets the same directions another way: a random point of a disc of radius 1 that lies on the surface, round $\\mathbf{P}$, raised straight up to the half sphere over it (**Malley's method**)."
             ],
             "try": [
                 "Watch the bars grow into the curve: tallest in the middle, along the normal, and dropping to nothing at the sides."

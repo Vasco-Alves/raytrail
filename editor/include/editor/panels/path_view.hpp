@@ -195,8 +195,9 @@ namespace editor {
 	// What N samples of a value say about it, which is how Monte Carlo
 	// integration works: their mean is the estimate; one sample strays from
 	// it by about sigma (the spread of their luminance), so the mean of N is
-	// off by about sigma / sqrt(N), its standard error; and the mean after
-	// each sample, settling as more come in, shows that error shrink.
+	// off by about sigma / sqrt(N), its standard error (less, with the samples'
+	// random numbers spread evenly); and the mean after each sample, settling as
+	// more come in, shows that error shrink.
 	struct SampleStats {
 		Vector3 mean{};
 		float sigma = 0.0f;         // one sample's spread (standard deviation of the luminance)

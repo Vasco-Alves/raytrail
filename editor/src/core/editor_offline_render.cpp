@@ -221,7 +221,7 @@ namespace editor {
 			// resolution / samples / bounces and gets them back afterwards.
 			if (begin_properties("##ExportProps")) {
 				resolution_rows();
-				property(tr("Samples"), tr("Rays per pixel. Noise falls with the square root:\n4x the samples = half the noise."));
+				property(tr("Samples"), tr("Rays per pixel. Noise falls with the square root, or faster:\n4x the samples = half the noise or less."));
 				ImGui::InputInt("##Samples", &m_Raytracer.export_samples);
 				property(tr("Max Bounces"));
 				ImGui::InputInt("##Bounces", &m_Raytracer.export_bounces);

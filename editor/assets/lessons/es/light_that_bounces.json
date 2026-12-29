@@ -16,7 +16,7 @@
 			"title": "El primer rebote",
 			"text": [
 				"Solo el rebote 1: la luz que llega a cada punto después de rebotar una vez en otra superficie. Ahora el techo brilla, iluminado por el suelo que tiene debajo, y las sombras se llenan con la luz de las paredes.",
-				"El píxel marcado está en el techo, y el panel apenas lo ilumina: cuelga de él. El camino del píxel continúa. Su rayo de rebote sale del techo y cae abajo, y desde ahí un rayo de sombra encuentra el panel. Esa luz, llevada de vuelta por el camino, es lo que muestra el techo. La figura dibuja lo mismo: rebotes que salen de $\\mathbf{P}$, un rayo de sombra desde donde cae cada uno, y la media de lo que traen, la luz que muestra el techo en $\\mathbf{P}$."
+				"El punto marcado está en el techo, y el panel apenas lo ilumina: cuelga de él. El camino continúa. Su rayo de rebote sale del techo y cae abajo, y desde ahí un rayo de sombra encuentra el panel. Esa luz, llevada de vuelta por el camino, es lo que muestra el techo. La figura dibuja lo mismo: rebotes que salen de $\\mathbf{P}$, un rayo de sombra desde donde cae cada uno, y la media de lo que traen, la luz que muestra el techo en $\\mathbf{P}$."
 			],
 			"try": [
 				"Pulsa Reproducir en el Inspector de caminos para volver a seguir el camino, con una frase por paso."

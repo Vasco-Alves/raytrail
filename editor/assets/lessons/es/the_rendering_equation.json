@@ -33,7 +33,7 @@
 			"title": "La luz que llega es luz que sale",
 			"text": [
 				"$L_i$, la luz que llega a $\\mathbf{P}$ por una dirección $\\omega$, es la luz que sale del primer punto $\\mathbf{Q}$ que encuentra esa dirección, de vuelta hacia $\\mathbf{P}$: $$L_i(\\mathbf{P}, \\omega) = L_o(\\mathbf{Q}, -\\omega)$$ Y la luz de $\\mathbf{Q}$ viene de todo lo que lo rodea, por la misma ecuación. La incógnita está a los dos lados: la ecuación es recursiva, y cada rebote de un camino es una vuelta más de ella.",
-				"Junto a esta página, otra vez el camino de un píxel, de la cámara al techo, abajo al suelo y más allá: en cada punto que encuentra, una vuelta más de la ecuación."
+				"Junto a esta página, otra vez un camino, de la cámara al techo, abajo al suelo y más allá: en cada punto que encuentra, una vuelta más de la ecuación."
 			],
 			"try": [
 				"Pulsa Reproducir en el Inspector de caminos para seguir el camino paso a paso."

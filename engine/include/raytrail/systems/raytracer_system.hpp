@@ -338,6 +338,11 @@ namespace raytrail::systems {
 		//            way only: a lobe sharper than SHARP_ROUGHNESS by the bounce,
 		//            the others by the shadow ray, so glossy reflections of large
 		//            emitters are noisier.
+		//   spread   the random numbers of a pixel's samples, spread evenly over what
+		//            each choice can give (Sobol's points, with Owen's scrambling:
+		//            low-discrepancy sampling). Off, independent numbers, which bunch
+		//            up here and leave gaps there: the same image, noisier, the more
+		//            so the more samples there are.
 		//   bvh      every ray finds what it hits through the BVH. Off, it tests
 		//            every shape in turn (a model still walks its own BVH of
 		//            triangles, or the GPU would take seconds a frame): the same
@@ -349,10 +354,11 @@ namespace raytrail::systems {
 			bool cosine = true;
 			bool roulette = true;
 			bool mis = true;
+			bool spread = true;
 			bool bvh = true;
 			bool operator==(const Techniques&) const = default;
 			int bits() const { // as the kernel reads them (the BVH's is its build, not a bit it reads)
-				return (nee ? 1 : 0) | (cosine ? 2 : 0) | (roulette ? 4 : 0) | (mis ? 8 : 0) | (bvh ? 16 : 0);
+				return (nee ? 1 : 0) | (cosine ? 2 : 0) | (roulette ? 4 : 0) | (mis ? 8 : 0) | (bvh ? 16 : 0) | (spread ? 32 : 0);
 			}
 		};
 		Techniques techniques;
@@ -360,7 +366,7 @@ namespace raytrail::systems {
 		// renders with one technique the other way, to compare the two. Triangles is
 		// for a host that shows its rasterized view there (render::render_world): the
 		// tracer's own image is whole, the same as without a comparison.
-		enum class Compare { None, Nee, Cosine, Roulette, Mis, Bvh, Triangles };
+		enum class Compare { None, Nee, Cosine, Roulette, Mis, Spread, Bvh, Triangles };
 		Compare compare = Compare::None;
 		float compare_split = 0.5f;
 		// The techniques of that side: the others', with the compared one the other way.
@@ -370,6 +376,7 @@ namespace raytrail::systems {
 			else if (c == Compare::Cosine) t.cosine = !t.cosine;
 			else if (c == Compare::Roulette) t.roulette = !t.roulette;
 			else if (c == Compare::Mis) t.mis = !t.mis;
+			else if (c == Compare::Spread) t.spread = !t.spread;
 			else if (c == Compare::Bvh) t.bvh = !t.bvh;
 			return t;
 		}
@@ -436,7 +443,7 @@ namespace raytrail::systems {
 		// `tech`: the techniques it's traced with (those of its side of the image).
 		// `record`, when given, receives a vertex for every ray (the path inspector);
 		// `rays`, when given, counts the rays the path traces (the Bounces view).
-		Vector3 trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, const Techniques& tech,
+		Vector3 trace_ray(const raytrail::raytracing::Ray& ray, int depth, raytrail::raytracing::RandomPairs& random, const Techniques& tech,
 			float bounce_pdf = 0.0f, Vector3 throughput = Vector3{ 1.0f, 1.0f, 1.0f },
 			raytrail::raytracing::PathRecord* record = nullptr, int* rays = nullptr, const Vector3* left_from = nullptr);
 		// The bounces whose light trace_ray adds, and how much of each: it
@@ -452,7 +459,7 @@ namespace raytrail::systems {
 
 		// One sample of a debug view for a camera ray, on the CPU: the value the
 		// view averages (store_debug in raytracer.comp does the same).
-		Vector3 debug_sample(DebugView view, const raytrail::raytracing::Ray& ray, uint32_t& seed, const Techniques& tech);
+		Vector3 debug_sample(DebugView view, const raytrail::raytracing::Ray& ray, raytrail::raytracing::RandomPairs& random, const Techniques& tech);
 
 		// Visibility along a shadow ray: colored transmittance reaching the light
 		// (zero if an opaque surface blocks it; tinted by any glass it crosses).
@@ -480,7 +487,7 @@ namespace raytrail::systems {
 		// rays find what blocks them through the BVH.
 		// `sky`: a shadow ray toward the sky's map too (sky_sampled).
 		// `shadows`, when given, receives every light sample that got a shadow ray.
-		Vector3 direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, uint32_t& seed,
+		Vector3 direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, raytrail::raytracing::RandomPairs& random,
 			float p_spec, bool cosine, bool mis, bool bvh, bool sky, std::vector<raytrail::raytracing::ShadowSample>* shadows = nullptr);
 
 		// The scene's sky along `dir` (unit length), as last taken (m_Environment):
@@ -496,7 +503,11 @@ namespace raytrail::systems {
 		// ambient fill and the mirror's reflection, which counts all it finds.)
 		bool sky_sampled() const { return m_EnvMap && m_EnvMap->can_sample() && enable_indirect; }
 
-		raytrail::raytracing::Ray generate_camera_ray(int x, int y, int width, int height, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform, uint32_t frame_count, uint32_t& seed);
+		raytrail::raytracing::Ray generate_camera_ray(int x, int y, int width, int height, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform, raytrail::raytracing::RandomPairs& random);
+
+		// The random numbers of a pixel's sample k in an accumulation that starts from
+		// scratch, as on_update draws them, by the techniques of the pixel's side.
+		raytrail::raytracing::RandomPairs pixel_random(int x, int y, int width, int sample) const;
 
 	private:
 		int m_Width = 0;

@@ -30,12 +30,10 @@ namespace {
 	void cell(float n_v, float roughness, int samples, double& A, double& B) {
 		const float alpha = ggx_alpha(roughness);
 		const Vector3 v_local = { std::sqrt(std::max(0.0f, 1.0f - n_v * n_v)), 0.0f, n_v };
-		uint32_t seed = 0x9E3779B9u ^ static_cast<uint32_t>(n_v * 1e6f) ^ (static_cast<uint32_t>(roughness * 1e6f) << 7);
+		RandomPairs random{ 0x9E3779B9u ^ static_cast<uint32_t>(n_v * 1e6f) ^ (static_cast<uint32_t>(roughness * 1e6f) << 7) };
 		double a = 0.0, b = 0.0;
 		for (int i = 0; i < samples; ++i) {
-			const float u1 = random_float(seed);
-			const float u2 = random_float(seed);
-			const Vector3 h = sample_ggx_vndf(v_local, alpha, u1, u2);
+			const Vector3 h = sample_ggx_vndf(v_local, alpha, in_disk(random.pair()));
 			const float v_h = v_local.x * h.x + v_local.y * h.y + v_local.z * h.z;
 			const float n_l = 2.0f * v_h * h.z - v_local.z; // z of v mirrored about h
 			if (n_l <= 0.0f) continue;

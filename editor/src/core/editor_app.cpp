@@ -2565,7 +2565,7 @@ namespace editor {
 		if (rt_play_active) {
 			if (section_header("##RtPlay", ICON_FA_GAMEPAD, tr("Path-Traced Play"))) {
 				if (begin_properties("##RtPlayProps")) {
-					property(tr("Samples / Frame"), tr("Paths traced per pixel each frame. Noise falls with the square root;\nlower the Resolution Scale to afford more."));
+					property(tr("Samples / Frame"), tr("Paths traced per pixel each frame. Four times as many halve the noise, or better;\nlower the Resolution Scale to afford more."));
 					ImGui::SliderInt("##SamplesPerFrame", &m_Raytracer.play_samples_per_frame, 1, 64);
 					property(tr("Lock Noise"), tr("Reuse the same sample seeds every frame: residual noise becomes a\nstable dither pattern instead of animated static."));
 					ImGui::Checkbox("##LockNoise", &m_Raytracer.lock_noise_pattern);
@@ -2605,7 +2605,8 @@ namespace editor {
 					"one sample strays, over the square root of the samples) over its mean. Bright pixels need more "
 					"samples, dark ones have converged; the error halves each time the samples quadruple. Glass, "
 					"glossy reflections of lights and corners lit by bounces stay bright longest. With Compare, each "
-					"side shows the noise of its technique.") },
+					"side shows the noise of its technique. Random numbers spread evenly (Techniques) leave less noise "
+					"than it says: it takes the samples for independent.") },
 			};
 			int current = (int)m_Raytracer.debug_view;
 			if (begin_properties("##ViewProps")) {
@@ -2783,6 +2784,16 @@ namespace editor {
 				ImGui::BeginDisabled(!t.nee);
 				changed |= ImGui::Checkbox("##MIS", &t.mis);
 				ImGui::EndDisabled();
+				property(tr("Random Numbers"), tr("Where a path has a choice, as which way to bounce or which spot of a light to aim at, it takes random\n"
+					"numbers. Spread evenly: each sample's fall where the pixel's samples before it left room (low-discrepancy\n"
+					"sampling: Sobol's points, with Owen's scrambling). Independent: they bunch up in places and leave gaps\n"
+					"in others, the same image, noisier."));
+				int numbers = t.spread ? 0 : 1;
+				const char* kinds[] = { tr("Spread evenly"), tr("Independent") };
+				if (ImGui::Combo("##RandomNumbers", &numbers, kinds, IM_ARRAYSIZE(kinds))) {
+					t.spread = numbers == 0;
+					changed = true;
+				}
 				property(tr("BVH"), tr("The bounding volume hierarchy: boxes inside boxes around the shapes, so a ray tests\n"
 					"only the shapes in the boxes it crosses (Walk the BVH, in the Path Inspector, shows how).\n"
 					"Off: every ray tests every shape, the same image, as slow as the shapes are many.\n"
@@ -2793,7 +2804,7 @@ namespace editor {
 					"The Path Inspector traces with its pixel's side."));
 				int compare = static_cast<int>(m_Raytracer.compare);
 				const char* compares[] = { tr("Off"), tr("Next event estimation"), tr("Diffuse bounces"), tr("Russian roulette"),
-					tr("Multiple importance sampling"), "BVH", tr("Real-time view") };
+					tr("Multiple importance sampling"), tr("Random numbers"), "BVH", tr("Real-time view") };
 				if (ImGui::Combo("##Compare", &compare, compares, IM_ARRAYSIZE(compares))) {
 					m_Raytracer.compare = static_cast<Compare>(compare);
 					changed = true;
@@ -2835,6 +2846,13 @@ namespace editor {
 				about = tr("Without multiple importance sampling, a glossy surface reflects an emitter through shadow rays aimed "
 					"all over it, few of which fall in its narrow lobe: the same image, with bright specks in those reflections, "
 					"the more the larger the emitter. With it, the bounces take those reflections, and the shadow rays the rest.");
+				break;
+			case Compare::Spread:
+				about = tr("Independent random numbers bunch up in places and leave gaps in others. Spread evenly, each sample goes "
+					"where the ones before it left room: the same image, less noisy, and the more samples, the wider the "
+					"difference. It's widest where a pixel's light hangs on few choices, as in soft shadows and in the glossy "
+					"reflections of lights, and narrow where the light has bounced many times. View > Noise shows both sides alike: "
+					"it takes every sample for independent.");
 				break;
 			case Compare::Bvh:
 				about = tr("Without the BVH every ray tests every shape, and both sides show the very same image: the BVH changes "

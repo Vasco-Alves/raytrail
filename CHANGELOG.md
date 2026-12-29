@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Random numbers as a technique** (Raytracer Settings > Techniques > *Random Numbers*; *Compare* splits the view with it): *Spread evenly*, as they are now (below), or *Independent*, as they were. The *Noise* lesson ends with it, the view split: the light that comes straight from its panel, at 16 samples, one way on each side of the line. A lesson's step can set it (`"techniques": { "spread": false }`, `"compare": "spread"`).
+
+### Changed
+- **Less noise in a render with the same samples, and in the same time**, on the CPU and on the GPU. All that a path picks at random (a point of a lamp or of the sky, where a bounce goes, whether glass reflects or lets through, a point of the lens) came from independent numbers, which bunch up here and leave gaps there. The ones that a pixel's samples take are now spread evenly, choice by choice. In nine test scenes the noise that shows is between 9 and 42% less at 16 samples, between 12 and 53% less at 64, and between 16 and 68% less at 256: the more samples, the more it gains. The demo has at 256 samples the noise it had at 410, and under a gradient sky the noise it had at 760. Soft reflections and soft light gain the most, and closed rooms the least. The finished image is the same, and a sample takes as long, give or take 4%. It's in every image that the path tracer makes: the viewport's, renders, animations, RT Play and exported games. The *Noise* view and the Path Inspector's error still take the samples for independent, so the image is nearer to the finished one than they say, and they tell so.
+
+### Fixed
+- **Three steps of the lessons whose path wasn't the one their text tells**, in many sizes of the window: what a pixel picks at random depends on the image's size. *The first bounce* (*Light that bounces*), *Light arriving is light leaving* (*The rendering equation*) and *Each way's share* (*Multiple importance sampling*) now follow a point of the scene instead of a pixel, and its path is the same in any window.
+
 ## [2.2.0] - 2026-12-29
 
 **Renders with the right light, and with every model whole**, on the CPU and on the GPU. A glowing plane is a light now, as a glowing cube or ball was, with a fraction of the noise it had, and what glows gives the light it should through glass and with hard shadows. No light gets into a closed room along its edges, and small or very detailed models are all there. And when the editor or a game can't open its window, it says why.

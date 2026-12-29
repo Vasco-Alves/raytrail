@@ -35,7 +35,9 @@
 // bright a thousand times bigger. And for how they sample the light of what glows
 // (plane_lights.cpp, hard_shadows.cpp and, behind glass, glass_lights.cpp, for the GPU's):
 // they draw the same random numbers, so they make the same picture, noise and all; and it's
-// about as bright with hard shadows as with soft ones.
+// about as bright with hard shadows as with soft ones. And for those numbers (spread_samples.cpp,
+// for the GPU's): with something of everything that takes them, spread evenly, independent, and
+// one on each side of the line, the same picture; and spread, less noise, whenever it starts.
 //
 // Last, what the view shows of how it draws (render::Shown): a cube's face, from outside
 // and from inside, and a plane's back, in the colours of their two triangles, and as far
@@ -278,7 +280,7 @@ namespace {
 
 	// A shape, matte, or of glass, or that glows.
 	void add_shape(const char* name, Shape3DComponent::Type type, raytrail::Color color, Vector3 at, Vector3 rotation, Vector3 scale,
-		float transmission = 0.0f, float emission = 0.0f) {
+		float transmission = 0.0f, float emission = 0.0f, float roughness = -1.0f, float metallic = 0.0f) {
 		auto e = add(name, at, rotation, scale);
 		Shape3DComponent shape;
 		shape.type = type;
@@ -286,7 +288,8 @@ namespace {
 		e.add_component(shape);
 		MaterialComponent m;
 		m.albedo = color;
-		m.roughness = transmission > 0.0f ? 0.0f : 1.0f;
+		m.roughness = roughness >= 0.0f ? roughness : transmission > 0.0f ? 0.0f : 1.0f;
+		m.metallic = metallic;
 		m.transmission = transmission;
 		m.emission_power = emission;
 		e.add_component(m);
@@ -461,6 +464,19 @@ namespace {
 			}
 		}
 		return static_cast<float>(count) / static_cast<float>(a.width * a.height);
+	}
+
+	// How far two pictures are from each other, in levels.
+	float distance(const Image& a, const Image& b) {
+		double sum = 0.0;
+		for (int y = 0; y < a.height; ++y) {
+			for (int x = 0; x < a.width; ++x) {
+				const ::Color p = GetImageColor(a, x, y), q = GetImageColor(b, x, y);
+				const double r = p.r - q.r, g = p.g - q.g, d = p.b - q.b;
+				sum += r * r + g * g + d * d;
+			}
+		}
+		return static_cast<float>(std::sqrt(sum / (3.0 * a.width * a.height)));
 	}
 
 	// A shape's square face, 2 units each side, that the eye has in front, along z.
@@ -872,6 +888,68 @@ int main() {
 			const bool alike = std::abs(means[0] - means[1]) < lamp.hard_by * means[1];
 			std::printf("%-6s %s: a mean level of %.1f with hard shadows, and %.1f with soft ones\n", alike ? "ok" : "FAILED", name.c_str(), means[0], means[1]);
 			ok = alike && ok;
+		}
+
+		// Everything that is drawn at random: a point of a lamp, of a sun, of what glows and of an
+		// HDR sky, where matte, glossy and glass surfaces send the light on, a point of the lens and
+		// whether a path goes on. (The lamp and the sun are of a size here.)
+		{
+			Scene scene = { .name = "random numbers", .light = Scene::Sky, .sky = map, .samples = 5 };
+			build(scene, {});
+			LightComponent l;
+			l.intensity = 8.0f;
+			l.radius = 0.4f;
+			add("Lamp", { -2.0f, 3.0f, 2.0f }).add_component(l);
+			DirectionalLightComponent s;
+			s.angular_radius = 4.0f;
+			add("Sun", { 0.0f, 20.0f, 0.0f }, { 50.0f, 30.0f, 0.0f }).add_component(s);
+			add_shape("Floor", Shape3DComponent::Plane, grey, {}, {}, { 10.0f, 1.0f, 10.0f });
+			add_shape("Glows", Shape3DComponent::Sphere, raytrail::Color::white, { 1.7f, 1.6f, -0.6f }, {}, { 0.4f, 0.4f, 0.4f }, 0.0f, 4.0f);
+			add_shape("Metal", Shape3DComponent::Sphere, { 255, 200, 120 }, { -1.2f, 0.7f, 0.0f }, {}, { 0.7f, 0.7f, 0.7f }, 0.0f, 0.0f, 0.3f, 1.0f);
+			add_shape("Glass", Shape3DComponent::Sphere, raytrail::Color::white, { 0.5f, 0.6f, 1.0f }, {}, { 0.6f, 0.6f, 0.6f }, 1.0f, 0.0f, 0.1f);
+			raytrail::systems::transform_update(raytrail::get_registry());
+			const View around = { 160, 100, { 2.5f, 2.4f, 6.0f }, { 0.0f, 0.8f, 0.0f }, 40.0f, {} };
+			using Compare = RaytracerSystem::Compare;
+			for (RaytracerSystem* tracer : tracers) {
+				tracer->aperture = 0.05f;
+				tracer->focus_distance = 6.5f;
+			}
+			for (const auto& [name, spread, compared] : { std::tuple{ "spread evenly", true, Compare::None },
+					std::tuple{ "independent", false, Compare::None }, std::tuple{ "one way on each side", true, Compare::Spread } }) {
+				std::vector<Image> pictures;
+				for (RaytracerSystem* tracer : tracers) {
+					tracer->techniques.spread = spread;
+					tracer->compare = compared;
+					pictures.push_back(trace(*tracer, scene, around));
+				}
+				if (pictures.size() > 1) {
+					const float part = apart(pictures[0], pictures[1]), by = brightness(pictures[1]).mean - brightness(pictures[0]).mean;
+					const bool same = part < 0.02f && std::abs(by) < 0.1f; // (glass bends a ray's rounding too)
+					std::printf("%-6s random numbers %s: %.2f%% of the tracers' pictures apart, %.4f levels their means\n", same ? "ok" : "FAILED",
+						name, 100.0f * part, by);
+					ok = same && ok;
+				}
+				for (const Image& picture : pictures) UnloadImage(picture);
+			}
+			// Two renders, each from where the tracer was: how far apart their noise puts them.
+			scene.samples = 64;
+			for (RaytracerSystem* tracer : tracers) {
+				float noise[2] = {};
+				tracer->compare = Compare::None;
+				for (const bool spread : { true, false }) {
+					tracer->techniques.spread = spread;
+					const Image one = trace(*tracer, scene, around), another = trace(*tracer, scene, around);
+					noise[spread ? 1 : 0] = distance(one, another);
+					UnloadImage(one);
+					UnloadImage(another);
+				}
+				const bool less = noise[1] < 0.9f * noise[0];
+				std::printf("%-6s random numbers spread evenly, %s: two renders of %d samples are %.2f levels apart, and %.2f with independent ones\n",
+					less ? "ok" : "FAILED", tracer->current_backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU", scene.samples, noise[1], noise[0]);
+				ok = less && ok;
+				tracer->techniques.spread = true;
+				tracer->aperture = 0.0f;
+			}
 		}
 
 		const Face faces[] = { { "a cube's face", Shape3DComponent::Cube, {}, 1.0f, 5.0f },

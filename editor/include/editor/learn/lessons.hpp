@@ -368,9 +368,9 @@
 //   "samples":        how many samples the preview accumulates (1-500)
 //   "max_bounces":    bounces per path (1-16)
 //   "features":       { "gi", "soft_shadows", "reflections", "refraction": true or false }
-//   "techniques":     { "nee", "cosine", "roulette", "mis", "bvh": true or false }
-//   "compare":        "off", "nee", "cosine", "roulette", "mis" or "bvh": splits the view;
-//                     "triangles": past the split, the real-time view
+//   "techniques":     { "nee", "cosine", "roulette", "mis", "spread", "bvh": true or false }
+//   "compare":        "off", "nee", "cosine", "roulette", "mis", "spread" or "bvh": splits the
+//                     view; "triangles": past the split, the real-time view
 //   "compare_split":  where the split is, across the image (0-1)
 //   "triangles":      what the real-time view shows there: the "image", "each" triangle in a
 //                     colour of its own, or the "distances"
@@ -462,7 +462,7 @@ namespace editor::lessons {
 		std::optional<int> samples;
 		std::optional<int> max_bounces;
 		std::optional<bool> gi, soft_shadows, reflections, refraction;
-		std::optional<bool> nee, cosine, roulette, mis, bvh;
+		std::optional<bool> nee, cosine, roulette, mis, spread, bvh;
 		std::optional<Compare> compare;
 		std::optional<float> compare_split;
 		std::optional<raytrail::render::Shown> triangles;

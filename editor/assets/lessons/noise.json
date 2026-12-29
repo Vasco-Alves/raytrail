@@ -13,6 +13,7 @@
                 "camera": { "position": [ 0.0, 2.0, 7.6 ], "target": [ 0.0, 1.95, 0.0 ], "fov": 42 },
                 "sky": 0,
                 "ambient": 0,
+                "techniques": { "spread": false },
                 "samples": 1
             }
         },
@@ -85,18 +86,29 @@
             "title": "Samples spread evenly",
             "text": [
                 "Random points clump in places and leave gaps in others, and part of the error comes from that. Put one point at random in each cell of a grid instead, a **stratified** pattern, and they cover the square evenly. The green dots are guesses made so, a few for each number of points from 16 on: they close in on $\\pi$ faster than the band narrows.",
-                "Raytrail spreads the spots where a pixel's samples cross it evenly too, with Halton's points (from *Antialiasing*), and its edges settle sooner for it. The ways its paths bounce are drawn at random, with fresh random numbers at every bounce."
+                "Raytrail does the same with everything a path picks at random. The spots where a pixel's samples cross it are Halton's points (from *Antialiasing*); which way a bounce goes, or which spot of a light a shadow ray aims at, comes from Sobol's points, shuffled anew for each choice. Each sample goes where the ones before it left room: this is **low-discrepancy sampling**.",
+                "Up to here this lesson had it off, for the law of the square root to hold. The view is split now, with 16 samples on each side and no bounces, to see only the light that comes straight from the panel: spread evenly on the left, independent on the right. The left side is as clean as the right would be with over twice the samples; at 256, with over six times as many."
+            ],
+            "try": [
+                "Raise Preview Samples (Raytracer Settings, Sampling) to 64, and watch the left side get ahead.",
+                "Turn Global Illumination on (Raytracer Settings, Features): with the bounces, the two sides are closer. Their light hangs on many choices in a row, and no pattern fills the gaps of all of them at once."
             ],
             "figure": { "kind": "monte_carlo", "show": [ "error", "stratified" ] },
             "setup": {
                 "inspect": false,
-                "trail_view": false
+                "trail_view": false,
+                "techniques": { "spread": true },
+                "compare": "spread",
+                "features": { "gi": false },
+                "samples": 16
             }
         }
     ],
     "references": [
         { "title": "Monte Carlo method", "by": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Monte_Carlo_method" },
         { "title": "Ray Tracing: The Rest of Your Life: estimating pi, and stratified samples", "by": "Peter Shirley, Trevor David Black and Steve Hollasch", "url": "https://raytracing.github.io/books/RayTracingTheRestOfYourLife.html" },
-        { "title": "Physically Based Rendering: Stratified Sampling", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Monte_Carlo_Integration/Improving_Efficiency#StratifiedSampling" }
+        { "title": "Physically Based Rendering: Stratified Sampling", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Monte_Carlo_Integration/Improving_Efficiency#StratifiedSampling" },
+        { "title": "Physically Based Rendering: Sobol' Samplers", "by": "Matt Pharr, Wenzel Jakob and Greg Humphreys", "url": "https://pbr-book.org/4ed/Sampling_and_Reconstruction/Sobol_Samplers" },
+        { "title": "Practical Hash-based Owen Scrambling", "by": "Brent Burley", "url": "https://jcgt.org/published/0009/04/01/" }
     ]
 }

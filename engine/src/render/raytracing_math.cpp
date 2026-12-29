@@ -520,19 +520,17 @@ namespace raytrail::raytracing {
 		b = { c, sign + n.y * n.y * a, -n.y };
 	}
 
-	Vector3 sample_ggx_vndf(const Vector3& v, float alpha, float u1, float u2) {
+	Vector3 sample_ggx_vndf(const Vector3& v, float alpha, const Vector2& p) {
 		// The view direction stretched to the hemisphere configuration.
 		const Vector3 vh = Vector3Normalize({ alpha * v.x, alpha * v.y, v.z });
 		// A basis around it (any one when it is the pole).
 		const float lensq = vh.x * vh.x + vh.y * vh.y;
 		const Vector3 t1 = lensq > 0.0f ? Vector3Scale({ -vh.y, vh.x, 0.0f }, 1.0f / std::sqrt(lensq)) : Vector3{ 1.0f, 0.0f, 0.0f };
 		const Vector3 t2 = Vector3CrossProduct(vh, t1);
-		// A point on the projected area of the visible hemisphere.
-		const float r = std::sqrt(std::clamp(u1, 0.0f, 1.0f));
-		const float phi = 2.0f * PI * u2;
-		const float p1 = r * std::cos(phi);
+		// The point moved onto the projected area of the visible hemisphere.
 		const float s = 0.5f * (1.0f + vh.z);
-		const float p2 = (1.0f - s) * std::sqrt(std::max(0.0f, 1.0f - p1 * p1)) + s * r * std::sin(phi);
+		const float p1 = p.x;
+		const float p2 = (1.0f - s) * std::sqrt(std::max(0.0f, 1.0f - p1 * p1)) + s * p.y;
 		// Back onto the hemisphere, then unstretched.
 		const float p3 = std::sqrt(std::max(0.0f, 1.0f - p1 * p1 - p2 * p2));
 		const Vector3 nh = { t1.x * p1 + t2.x * p2 + vh.x * p3, t1.y * p1 + t2.y * p2 + vh.y * p3, t1.z * p1 + t2.z * p2 + vh.z * p3 };
@@ -593,15 +591,16 @@ namespace raytrail::raytracing {
 		return p_spec * specular_pdf(s, l) + (1.0f - p_spec) * diffuse_pdf(s, l, cosine);
 	}
 
-	bool brdf_sample(const Shading& s, float p_spec, uint32_t& seed, Vector3& l, Vector3& weight, bool& specular, bool cosine) {
-		if (random_float(seed) < p_spec) {
-			specular = true;
-			Vector3 t, b;
-			orthonormal_basis(s.n, t, b);
+	bool brdf_sample(const Shading& s, float p_spec, Vector2 u, Vector3& l, Vector3& weight, bool& specular, bool cosine) {
+		// What is left of the first number once it has picked the lobe is as random.
+		specular = u.x < p_spec;
+		u.x = std::min(specular ? u.x / p_spec : (u.x - p_spec) / (1.0f - p_spec), 1.0f);
+		const Vector2 p = in_disk(u);
+		Vector3 t, b;
+		orthonormal_basis(s.n, t, b);
+		if (specular) {
 			const Vector3 v_local = { Vector3DotProduct(s.v, t), Vector3DotProduct(s.v, b), s.n_v };
-			const float u1 = random_float(seed);
-			const float u2 = random_float(seed);
-			const Vector3 hl = sample_ggx_vndf(v_local, s.alpha, u1, u2);
+			const Vector3 hl = sample_ggx_vndf(v_local, s.alpha, p);
 			const Vector3 h = { t.x * hl.x + b.x * hl.y + s.n.x * hl.z, t.y * hl.x + b.y * hl.y + s.n.y * hl.z,
 				t.z * hl.x + b.z * hl.y + s.n.z * hl.z };
 			const float v_h = Vector3DotProduct(s.v, h);
@@ -614,20 +613,16 @@ namespace raytrail::raytracing {
 			const float g = smith_G1(n_l, s.alpha) / p_spec;
 			weight = { F.x * s.ms.x * g, F.y * s.ms.y * g, F.z * s.ms.z * g };
 		} else {
-			specular = false;
 			const float p_diffuse = 1.0f - p_spec;
 			if (p_diffuse <= 0.0f) return false;
-			if (cosine) {
-				// Cosine-weighted: f * cos / pdf is the albedo itself.
-				l = Vector3Normalize(Vector3Add(s.n, random_unit_vector(seed)));
-				weight = Vector3Scale(s.diffuse, 1.0f / p_diffuse);
-			} else {
-				// Uniform over the hemisphere (pdf 1/2pi): f * cos / pdf is the
-				// albedo times 2 cos, large toward the normal, small at grazing angles.
-				l = random_unit_vector(seed);
-				if (Vector3DotProduct(l, s.n) < 0.0f) l = Vector3Negate(l);
-				weight = Vector3Scale(s.diffuse, 2.0f * Vector3DotProduct(s.n, l) / p_diffuse);
-			}
+			// Cosine-weighted, the point of the disk straight up on the hemisphere
+			// (Malley): f * cos / pdf is the albedo itself. Uniform over the hemisphere
+			// (pdf 1/2pi), the height evenly from 0 to 1: the albedo times 2 cos, large
+			// toward the normal, small at grazing angles.
+			const float up = 1.0f - u.x;
+			const float out = cosine ? 1.0f : std::sqrt(1.0f + up), height = cosine ? std::sqrt(up) : up;
+			l = Vector3Add(Vector3Add(Vector3Scale(t, p.x * out), Vector3Scale(b, p.y * out)), Vector3Scale(s.n, height));
+			weight = Vector3Scale(s.diffuse, (cosine ? 1.0f : 2.0f * Vector3DotProduct(s.n, l)) / p_diffuse);
 		}
 		return true;
 	}

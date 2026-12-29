@@ -219,6 +219,7 @@ namespace editor {
 			case Compare::Cosine: return t.cosine ? tr("Diffuse bounces by the cosine") : tr("Uniform diffuse bounces");
 			case Compare::Roulette: return t.roulette ? tr("Russian roulette") : tr("No Russian roulette");
 			case Compare::Mis: return t.mis ? tr("Multiple importance sampling") : tr("No multiple importance sampling");
+			case Compare::Spread: return t.spread ? tr("Random numbers spread evenly") : tr("Independent random numbers");
 			case Compare::Bvh: return t.bvh ? "BVH" : tr("No BVH: every shape tested");
 			default: return "";
 			}
@@ -389,6 +390,8 @@ namespace editor {
 				ImGui::Text(tr("\xC2\xB1 %.1f%% after %d samples"), error * 100.0f, n);
 				ImGui::TextColored(ui::col::text_dim, tr("\xC2\xB1 %.1f%% after %d: four times the samples, half the error"),
 					error * 50.0f, n * 4);
+				if (rt.techniques_at(x, w).spread)
+					ImGui::TextColored(ui::col::text_dim, "%s", tr("or less: its random numbers are spread evenly"));
 				ImGui::TextColored(ui::col::text_dim, tr("one sample strays \xC2\xB1 %.0f%% from the mean (over %d paths)"),
 					probe.sigma / probe.mean * 100.0f, probe.paths);
 				break;

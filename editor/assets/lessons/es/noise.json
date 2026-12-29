@@ -60,7 +60,12 @@
 			"title": "Muestras bien repartidas",
 			"text": [
 				"Los puntos aleatorios se amontonan en unos sitios y dejan huecos en otros, y parte del error viene de ahí. Si en cambio se pone un punto al azar en cada celda de una cuadrícula, un patrón **estratificado**, cubren el cuadrado por igual. Los puntos verdes son estimaciones hechas así, unas cuantas por cada número de puntos a partir de 16: se acercan a $\\pi$ más deprisa de lo que se estrecha la banda.",
-				"Raytrail también reparte por igual los sitios por donde las muestras de un píxel lo cruzan, con los puntos de Halton (de *Antialiasing*), y por eso sus bordes se estabilizan antes. Las direcciones en que rebotan sus caminos se eligen al azar, con números aleatorios nuevos en cada rebote."
+				"Raytrail hace lo mismo con todo lo que un camino elige al azar. Los sitios por donde las muestras de un píxel lo cruzan son puntos de Halton (de *Antialiasing*); hacia dónde va un rebote, o a qué punto de una luz apunta un rayo de sombra, sale de los puntos de Sobol, barajados de nuevo para cada elección. Cada muestra va adonde las anteriores dejaron sitio: es el **muestreo de baja discrepancia**.",
+				"Hasta aquí, esta lección lo tenía desactivado, para que se cumpliera la ley de la raíz cuadrada. Ahora la vista está partida, con 16 muestras a cada lado y sin rebotes, para ver solo la luz que llega directa del panel: bien repartidas a la izquierda, independientes a la derecha. Para que el lado derecho quedara tan limpio como el izquierdo, harían falta más del doble de muestras; con 256 por lado, más del séxtuple."
+			],
+			"try": [
+				"Sube las Muestras de la vista previa (Ajustes del trazador, Muestreo) a 64 y mira cómo se adelanta el lado izquierdo.",
+				"Activa la Iluminación global (Ajustes del trazador, Efectos): con los rebotes, los dos lados se parecen más. Su luz depende de muchas elecciones seguidas, y ningún patrón llena a la vez los huecos de todas."
 			]
 		}
 	]

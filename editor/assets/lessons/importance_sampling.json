@@ -50,7 +50,7 @@
             "title": "Where a bounce goes",
             "text": [
                 "When a path bounces off a matte surface, the tracer picks its new direction at random. Any direction above the surface would do, but they don't count alike: light falling straight onto the floor counts fully, light arriving at a grazing angle hardly at all (the cosine, from the lesson on direct light).",
-                "So the tracer picks directions by the cosine: more of them near the normal, fewer toward the horizon. The faint rays are 128 bounces from the marked point on the floor, with a dot on each, all as far from the point, showing where they go: crowded overhead, sparse low down. Raytrail draws them as *Diffuse surfaces* did, toward a random point on a sphere of radius 1 centred at $\\mathbf{P} + \\mathbf{n}$: in 3D that gives the cosine's density exactly, with no curve to read backwards."
+                "So the tracer picks directions by the cosine: more of them near the normal, fewer toward the horizon. The faint rays are 128 bounces from the marked point on the floor, with a dot on each, all as far from the point, showing where they go: crowded overhead, sparse low down. Raytrail draws them as *Diffuse surfaces* said, from random points of a disc raised to the half sphere over it: in 3D that gives the cosine's density exactly, with no curve to read backwards."
             ],
             "try": [
                 "Drag in the Trail View to see the dots from the side."
