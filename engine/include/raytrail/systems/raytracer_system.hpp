@@ -314,8 +314,10 @@ namespace raytrail::systems {
 
 		// --- Techniques (Raytracer Settings > Techniques: the lab's toggles) ---
 		// How the image is estimated, not what it shows: each way converges to
-		// the same image, with another noise or speed (but for point and
-		// directional lights without next event estimation: no ray can hit them).
+		// the same image, with another noise or speed. But not without next event
+		// estimation: no ray can hit point and directional lights, and the bounces
+		// bend in glass, where the shadow rays go straight on (a glass ball gathers
+		// the light of what glows in a bright spot, or leaves a light shadow).
 		//   nee      at each surface, a shadow ray toward every light (next event
 		//            estimation). Off, the light comes only from what the bounce
 		//            rays happen to hit: emitters and the sky.
@@ -423,10 +425,12 @@ namespace raytrail::systems {
 
 	private:
 		// `bounce_pdf` says how an emitter this ray hits counts, for the light
-		// sampling at the previous vertex may have counted it already: 0 in full
-		// (the camera ray, a mirror or glass bounce, no light sampling), below 0
-		// not at all (light sampling took it), above 0 with multiple importance
-		// sampling, being the density the bounce drew the ray with.
+		// sampling at the last surface that isn't glass may have counted it
+		// already: 0 in full (the camera ray, a mirror's, what glass reflects, no
+		// light sampling), below 0 not at all (light sampling took it), above 0
+		// with multiple importance sampling, being the density the bounce drew the
+		// ray with there. `left_from`: where it left that surface, if it has
+		// crossed glass since.
 		// `throughput` is the path weight up to this ray (the product of the
 		// earlier bounce weights): the Russian roulette decides from it.
 		// `tech`: the techniques it's traced with (those of its side of the image).
@@ -434,7 +438,7 @@ namespace raytrail::systems {
 		// `rays`, when given, counts the rays the path traces (the Bounces view).
 		Vector3 trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, const Techniques& tech,
 			float bounce_pdf = 0.0f, Vector3 throughput = Vector3{ 1.0f, 1.0f, 1.0f },
-			raytrail::raytracing::PathRecord* record = nullptr, int* rays = nullptr);
+			raytrail::raytracing::PathRecord* record = nullptr, int* rays = nullptr, const Vector3* left_from = nullptr);
 		// The bounces whose light trace_ray adds, and how much of each: it
 		// traces no deeper than the last, and leaves out the light found before
 		// the first. All of them, whole, but while rendering LightByBounce

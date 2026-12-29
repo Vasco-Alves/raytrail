@@ -37,7 +37,7 @@ layout(rgba32f, binding = 1) uniform image2D img_accum;
 // And there is a size not to pass: over some 4,000 instructions in the builds for a sky
 // with a map, or 3,700 in the others, NVIDIA's compiler gives a thread fewer registers
 // and keeps what doesn't fit in memory, whatever was added, even code that never runs:
-// 1.3 times slower. The largest of each, Noise's, have 3,912 and 3,440.
+// 1.3 times slower. The largest of each, Noise's, have 3,944 and 3,472.
 
 // ============================================================================
 // MEMORY STRUCTURES (must match gpu_types.hpp exactly)
@@ -1190,25 +1190,27 @@ bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout 
 // THE PATH'S STEPS
 // ============================================================================
 // How much of the light of an emitter it hits the path's ray counts. After a
-// bounce drawn from the BRDF, the light sampling at the previous surface aimed a
-// shadow ray at this emitter too: it took all of its light or, with multiple
-// importance sampling, a share, and this ray counts the rest (the power
-// heuristic's share for its density, bounce_pdf, against the shadow ray's: seen
-// from the ray's origin, one over the solid angle of the emitter's cone, if the
-// ray is inside it, or a plane's own, plane_pdf).
-float emitter_share(Ray ray, GPUMaterial mat, float bounce_pdf) {
+// bounce drawn from the BRDF, the light sampling at that surface, the last one
+// that isn't glass, aimed a shadow ray at this emitter too: it took all of its
+// light or, with multiple importance sampling, a share, and this ray counts the
+// rest (the power heuristic's share for its density, bounce_pdf, against the
+// shadow ray's: seen from where the bounce left that surface, one over the solid
+// angle of the emitter's cone, if `dir` is inside it, or a plane's own, plane_pdf).
+// `dir` goes from there to what the ray hit: its own direction, but for the glass
+// it crossed.
+float emitter_share(vec3 from, vec3 dir, GPUMaterial mat, float bounce_pdf) {
     float share = bounce_pdf < 0.0 ? 0.0 : 1.0;
     if (bounce_pdf > 0.0 && mat.emitter > 0.0) {
         GPUEmitter em = emitters[int(mat.emitter) - 1];
-        vec3  lvec = em.position - ray.origin;
+        vec3  lvec = em.position - from;
         float p_light = 0.0;
         if (em.half_length > 0.0) {
-            p_light = plane_pdf(em, lvec, ray.direction);
+            p_light = plane_pdf(em, lvec, dir);
         } else {
             float dist = length(lvec);
             float sin2 = min((em.radius * em.radius) / max(dist * dist, 1e-8), 0.9999);
             float cos_max = sqrt(1.0 - sin2);
-            if (dist >= 1e-4 && dot(ray.direction, lvec) >= cos_max * dist) p_light = (1.0 + cos_max) / (2.0 * PI * sin2);
+            if (dist >= 1e-4 && dot(dir, lvec) >= cos_max * dist) p_light = (1.0 + cos_max) / (2.0 * PI * sin2);
         }
         share = mis_weight(bounce_pdf, p_light);
     }
@@ -1234,19 +1236,21 @@ vec3 absorption(GPUMaterial glass, float dist) {
     return pow(max(glass.base_color, vec3(0.001)), vec3(dist * glass.tint_strength));
 }
 
-// The path's ray at a glass surface: reflected, or refracted through it.
-void scatter_glass(inout Ray ray, HitInfo hit, GPUMaterial glass, inout uint seed) {
+// The path's ray at a glass surface: reflected (true), or refracted through it.
+bool scatter_glass(inout Ray ray, HitInfo hit, GPUMaterial glass, inout uint seed) {
     float eta   = hit.front_face ? (1.0/glass.ior) : glass.ior;
     vec3  udir  = normalize(ray.direction);
     float cos_t = min(dot(-udir, hit.normal), 1.0);
     vec3 new_dir = refract(udir, hit.normal, eta); // 0 when the light can't get out: it all reflects
-    if (new_dir == vec3(0.0) || schlick(cos_t, eta) > random_float(seed)) new_dir = reflect(udir, hit.normal);
+    bool reflected = new_dir == vec3(0.0) || schlick(cos_t, eta) > random_float(seed);
+    if (reflected) new_dir = reflect(udir, hit.normal);
     if (glass.roughness > 0.0)
         new_dir = normalize(new_dir + random_unit_vector(seed)*glass.roughness);
     // On the side it goes on by: the surface's own, whatever a model's mixed normal says.
     float side = dot(new_dir, hit.own_normal) < 0.0 ? -hit.lift : hit.lift;
     ray.origin    = ray.origin + ray.direction * hit.t + hit.own_normal * side;
     ray.direction = normalize(new_dir);
+    return reflected;
 }
 
 // ============================================================================
@@ -1352,11 +1356,11 @@ void main() {
     vec3 throughput  = vec3(1.0);
     int  bounce = 0;
 
-    // How a light the current ray hits counts, for the previous surface's light
-    // sampling may have taken it (as trace_ray's bounce_pdf on the CPU): 0 in full
-    // (the camera ray, a mirror or glass bounce, no light sampling), below 0 not at
-    // all, above 0 with multiple importance sampling, being the density the bounce
-    // drew the ray with.
+    // How a light the current ray hits counts, for the light sampling at the last
+    // surface that isn't glass may have taken it (as trace_ray's bounce_pdf on the
+    // CPU): 0 in full (the camera ray, a mirror's, what glass reflects, no light
+    // sampling), below 0 not at all, above 0 with multiple importance sampling,
+    // being the density the bounce drew the ray with there.
     float bounce_pdf = 0.0;
 
     // The opaque surface the path is at, while its shadow rays are traced: where
@@ -1428,16 +1432,18 @@ void main() {
             GPUMaterial mat = load_material(hit.mat_index);
             if (mat.emission > 0.0) {
                 // An emitter: the path ends.
+                vec3 dir = ray.origin == shadow_origin ? ray.direction : normalize(ray.origin + ray.direction * hit.t - shadow_origin);
                 if (bounce >= first_bounce)
-                    final_color += throughput * mat.base_color * (mat.emission * emitter_share(ray, mat, bounce_pdf) * bounce_weight(bounce));
+                    final_color += throughput * mat.base_color * (mat.emission * emitter_share(shadow_origin, dir, mat, bounce_pdf) * bounce_weight(bounce));
                 alive = false;
             } else if (mat.transmission > 0.0) {
                 // Glass: no direct lighting contribution, scatter only. The tint
                 // accrues only while traveling INSIDE it (a back-face hit means the
                 // segment just crossed was interior).
                 if (!hit.front_face) throughput *= absorption(mat, hit.t);
-                scatter_glass(ray, hit, mat, seed);
-                bounce_pdf = 0.0; // glass is specular: the lights it shows count in full
+                // A shadow ray crosses glass too, so what it took of a light it still
+                // took (bounce_pdf); but only this ray finds the light glass reflects.
+                if (scatter_glass(ray, hit, mat, seed)) bounce_pdf = 0.0;
                 bounced = true;
             } else {
                 // Opaque: its lights first, from number 0.

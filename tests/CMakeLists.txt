@@ -70,6 +70,15 @@ target_link_libraries(hard_shadows_test PRIVATE engine raylib Jolt)
 
 add_test(NAME hard_shadows COMMAND hard_shadows_test)
 
+# Headless tests for the light that comes through glass from what glows and from the sky's
+# map: behind a pane it counts once, as by the bounces alone, with every technique; and a
+# ball's shadow is light, with no bright spot in it (CPU tracer, no window or GPU;
+# raster_check compares the GPU's with it).
+add_executable(glass_lights_test glass_lights.cpp)
+target_link_libraries(glass_lights_test PRIVATE engine raylib Jolt)
+
+add_test(NAME glass_lights COMMAND glass_lights_test)
+
 # Headless tests for the debug views: the heat scale, the BVH's counted query
 # and probe_pixel's normals, colours, costs and bounces (CPU tracer, no window).
 add_executable(debug_views_test debug_views.cpp)

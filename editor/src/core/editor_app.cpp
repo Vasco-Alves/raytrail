@@ -2757,8 +2757,10 @@ namespace editor {
 			if (begin_properties("##TechniqueProps")) {
 				bool changed = false;
 				property(tr("Next Event Estimation"), tr("At each surface, a shadow ray toward every light: its direct light at once.\n"
+					"Glass tints it, but doesn't bend it.\n"
 					"Off: the light comes only from what the bounce rays happen to hit, the emitters and the sky;\n"
-					"point and directional lights, which no ray can hit, light nothing."));
+					"point and directional lights, which no ray can hit, light nothing. Bounces do bend in\n"
+					"glass, so they show the bright spots where a curved one gathers the light."));
 				changed |= ImGui::Checkbox("##NEE", &t.nee);
 				property(tr("Diffuse Bounces"), tr("How a diffuse bounce picks its direction. By the cosine: more rays where the\n"
 					"surface takes more light (importance sampling). Uniform: every direction alike,\nthe same image, noisier."));
@@ -2810,15 +2812,16 @@ namespace editor {
 			}
 			// What to look for.
 			const char* about = tr("How the image is estimated, not what it shows: each way converges to the same image, with "
-				"another noise or speed (without next event estimation, some lights can be missing). Compare splits the view "
-				"to see a technique both ways at once.");
+				"another noise or speed (but without next event estimation some lights can be missing, and curved glass gathers "
+				"the light of the others in bright spots). Compare splits the view to see a technique both ways at once.");
 			switch (m_Raytracer.compare) {
 			case Compare::Nee:
 				about = tr("Without next event estimation, the point and directional lights light nothing: no ray can hit them. "
 					"The emitters and the sky still light the scene, but only when a bounce happens to find them: the same "
 					"light, far noisier. An HDR sky's sun is found so rarely, and so bright, that the Firefly Clamp (Camera & "
 					"Lens) cuts most of its light as noise: the image comes out darker. With the clamp at 0 the light is the "
-					"same, in bright specks.");
+					"same, in bright specks. Curved glass does change it: the bounces bend in it, and show the bright spots where it "
+					"gathers the light; shadow rays go through it in a straight line, and leave a light shadow.");
 				break;
 			case Compare::Cosine:
 				about = tr("Uniform bounces send as many rays to grazing angles, where a surface takes little light, as toward "

@@ -1280,7 +1280,7 @@ namespace raytrail::systems {
 	}
 
 	Vector3 RaytracerSystem::trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, const Techniques& tech,
-		float bounce_pdf, Vector3 throughput, raytrail::raytracing::PathRecord* record, int* rays) {
+		float bounce_pdf, Vector3 throughput, raytrail::raytracing::PathRecord* record, int* rays, const Vector3* left_from) {
 		using namespace raytrail::raytracing;
 
 		// Hits 0..max_bounces are shaded, as in the GPU loop (bounce <= max_bounces):
@@ -1322,7 +1322,7 @@ namespace raytrail::systems {
 			: m_BVH.traverse_all(ray.origin, ray.direction, FLT_MAX);
 
 		if (!hit) {
-			// A sky whose map the previous vertex's light sampling drew a shadow ray
+			// A sky whose map the last surface's light sampling drew a shadow ray
 			// from (bounce_pdf as for an emitter): that ray took all of this light
 			// (bounce_pdf < 0) or, with multiple importance sampling, a share, and
 			// this ray counts the rest, by its density against the map's. The
@@ -1365,18 +1365,20 @@ namespace raytrail::systems {
 		// ==========================================
 		// 2. EMISSION — early out for light sources
 		// ==========================================
-		// Camera rays and mirror or glass bounces "see" the emitter and show it
-		// glowing. After a bounce drawn from the BRDF, the light sampling at the
-		// previous surface aimed a shadow ray at this emitter too: that ray took
-		// all of its light (bounce_pdf < 0), or, with multiple importance
-		// sampling, a share; this ray counts the rest, the power heuristic's
-		// share for its own density against the shadow ray's.
+		// Camera rays and mirror bounces "see" the emitter and show it glowing.
+		// After a bounce drawn from the BRDF, the light sampling at that surface
+		// aimed a shadow ray at this emitter too, through any glass in between:
+		// that ray took all of its light (bounce_pdf < 0), or, with multiple
+		// importance sampling, a share; this ray counts the rest, the power
+		// heuristic's share for its own density against the shadow ray's, had it
+		// been aimed at this point.
 		if ((p.emission.x + p.emission.y + p.emission.z) > 0.0f) {
 			float share = bounce_pdf < 0.0f ? 0.0f : 1.0f;
 			if (bounce_pdf > 0.0f) {
 				const auto it = m_EmitterOfEntity.find(p.entity);
 				const float p_light = it == m_EmitterOfEntity.end() ? 0.0f
-					: emitter_pdf(it->second, ray.origin, Vector3Normalize(ray.direction));
+					: emitter_pdf(it->second, left_from ? *left_from : ray.origin,
+						Vector3Normalize(left_from ? Vector3Subtract(p.hit_point, *left_from) : ray.direction));
 				share = mis_weight(bounce_pdf, p_light);
 			}
 			const Vector3 e = Vector3Scale(p.emission, share);
@@ -1462,9 +1464,10 @@ namespace raytrail::systems {
 			}
 			if (survival == 0.0f) return { 0.0f, 0.0f, 0.0f };
 
-			// Glass is specular: emitters seen through it or reflected in it count.
-			Vector3 found = trace_ray({ bounce_origin, bounce_dir }, depth + 1, seed, tech, 0.0f,
-				Vector3Scale(next_throughput, survival), record, rays);
+			// A shadow ray crosses glass too, so what it took of a light it still
+			// took (bounce_pdf); but only this ray finds the light glass reflects.
+			Vector3 found = trace_ray({ bounce_origin, bounce_dir }, depth + 1, seed, tech, reflected ? 0.0f : bounce_pdf,
+				Vector3Scale(next_throughput, survival), record, rays, left_from ? left_from : &ray.origin);
 			return { found.x * weight.x * survival, found.y * weight.y * survival, found.z * weight.z * survival };
 		}
 

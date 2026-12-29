@@ -32,9 +32,9 @@
 // Then the tracers alone, for where the rays that leave a surface start (ray_starts.cpp,
 // for the GPU's): closed rooms under a bright sky are black inside, and a scene is as
 // bright a thousand times bigger. And for how they sample the light of what glows
-// (plane_lights.cpp and hard_shadows.cpp, for the GPU's): they draw the same random
-// numbers, so they make the same picture, noise and all; and it's about as bright with hard
-// shadows as with soft ones.
+// (plane_lights.cpp, hard_shadows.cpp and, behind glass, glass_lights.cpp, for the GPU's):
+// they draw the same random numbers, so they make the same picture, noise and all; and it's
+// about as bright with hard shadows as with soft ones.
 //
 // Last, what the view shows of how it draws (render::Shown): a cube's face, from outside
 // and from inside, and a plane's back, in the colours of their two triangles, and as far
@@ -772,19 +772,24 @@ int main() {
 			}
 		}
 
-		// What glows, alone in the dark over a floor with a ball and a box on it. The tracers
+		// What glows, alone in the dark over a floor with a ball and a box on it. Two of the
+		// lamps are among glass: a pane and a ball between them and the floor, which the light
+		// goes through, and a wall that reflects it. The tracers
 		// are compared with few samples, whose noise shows how each ray was drawn; hard
 		// shadows and soft ones, with many: the tone curve darkens what has noise.
 		const Scene few = { .name = "a lamp", .sky = night, .exposure = 2.0f, .samples = 4 }, many = { .name = "a lamp", .sky = night, .samples = 256 };
-		const struct { const char* name; Shape3DComponent::Type type; bool model; Vector3 turn, scale; float glow, hard_by = 0.05f; } lamps[] = {
+		const struct { const char* name; Shape3DComponent::Type type; bool model; Vector3 turn, scale; float glow, hard_by = 0.05f; bool glass = false; } lamps[] = {
 			{ "a panel", Shape3DComponent::Plane, false, { 170.0f, 30.0f, 20.0f }, { 0.8f, 1.0f, 0.4f }, 12.0f },
 			// (The bounces find it often. And no point of it lights as all of it does.)
 			{ "a large panel", Shape3DComponent::Plane, false, { 10.0f, 30.0f, -5.0f }, { 1.8f, 1.0f, 2.4f }, 2.0f, 0.15f },
 			{ "a cube", Shape3DComponent::Cube, false, { 25.0f, 40.0f, 10.0f }, { 0.35f, 0.35f, 0.35f }, 12.0f },
 			{ "an egg", Shape3DComponent::Sphere, false, { 25.0f, 40.0f, 10.0f }, { 0.6f, 0.2f, 0.4f }, 16.0f },
 			{ "a bowl", Shape3DComponent::Cube, true, { 150.0f, 40.0f, 0.0f }, { 0.4f, 0.4f, 0.4f }, 14.0f },
+			{ "a panel", Shape3DComponent::Plane, false, { 170.0f, 30.0f, 5.0f }, { 1.2f, 1.0f, 0.9f }, 4.0f, 0.05f, true },
+			{ "a ball", Shape3DComponent::Sphere, false, {}, { 0.7f, 0.7f, 0.7f }, 4.0f, 0.05f, true },
 		};
 		for (const auto& lamp : lamps) {
+			const std::string name = std::string(lamp.name) + " that glows" + (lamp.glass ? ", behind glass" : "");
 			build(few, {});
 			add_shape("Floor", Shape3DComponent::Plane, grey, {}, {}, { 10.0f, 1.0f, 10.0f });
 			add_shape("Ball", Shape3DComponent::Sphere, { 200, 80, 60 }, { -0.9f, 0.5f, 0.6f }, {}, { 0.5f, 0.5f, 0.5f });
@@ -797,6 +802,11 @@ int main() {
 				e.add_component(m);
 			} else {
 				add_shape("Lamp", lamp.type, raytrail::Color::white, { 0.0f, 2.4f, 0.0f }, lamp.turn, lamp.scale, 0.0f, lamp.glow);
+			}
+			if (lamp.glass) {
+				add_shape("Pane", Shape3DComponent::Cube, raytrail::Color::white, { -1.2f, 1.2f, 0.9f }, { 0.0f, 0.0f, 8.0f }, { 1.0f, 0.02f, 1.0f }, 1.0f);
+				add_shape("Lens", Shape3DComponent::Sphere, raytrail::Color::white, { 0.7f, 0.9f, 1.4f }, {}, { 0.6f, 0.6f, 0.6f }, 1.0f);
+				add_shape("Wall", Shape3DComponent::Cube, raytrail::Color::white, { 0.0f, 1.2f, -1.0f }, {}, { 2.5f, 1.2f, 0.02f }, 1.0f);
 			}
 			raytrail::systems::transform_update(raytrail::get_registry());
 			const View around = { 160, 100, { 2.5f, 2.4f, 6.0f }, { 0.0f, 1.0f, 0.0f }, 40.0f, {} };
@@ -812,14 +822,14 @@ int main() {
 				if (pictures.size() > 1) {
 					const float part = apart(pictures[0], pictures[1]), by = brightness(pictures[1]).mean - brightness(pictures[0]).mean;
 					const bool same = part < 0.01f && std::abs(by) < 0.05f; // (each graphics card rounds a level its own way)
-					std::printf("%-6s %s that glows, %s shadows: %.2f%% of the tracers' pictures apart, %.4f levels their means\n", same ? "ok" : "FAILED",
-						lamp.name, soft ? "soft" : "hard", 100.0f * part, by);
+					std::printf("%-6s %s, %s shadows: %.2f%% of the tracers' pictures apart, %.4f levels their means\n", same ? "ok" : "FAILED",
+						name.c_str(), soft ? "soft" : "hard", 100.0f * part, by);
 					ok = same && ok;
 				}
 				for (const Image& picture : pictures) UnloadImage(picture);
 			}
 			const bool alike = std::abs(means[0] - means[1]) < lamp.hard_by * means[1];
-			std::printf("%-6s %s that glows: a mean level of %.1f with hard shadows, and %.1f with soft ones\n", alike ? "ok" : "FAILED", lamp.name, means[0], means[1]);
+			std::printf("%-6s %s: a mean level of %.1f with hard shadows, and %.1f with soft ones\n", alike ? "ok" : "FAILED", name.c_str(), means[0], means[1]);
 			ok = alike && ok;
 		}
 
