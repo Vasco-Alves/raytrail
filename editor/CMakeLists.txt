@@ -13,6 +13,7 @@ set(EDITOR_SOURCES
     "src/learn/figures_rays.cpp"
     "src/learn/figures_light.cpp"
     "src/learn/figures_noise.cpp"
+    "src/learn/figures_filter.cpp"
     "src/learn/figures_speed.cpp"
     "src/learn/figures_raster.cpp"
     "src/learn/figures_shading.cpp"

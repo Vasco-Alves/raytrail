@@ -36,6 +36,7 @@ namespace editor {
 		constexpr float kDistanceStart = 2.0f, kTurnStart = 0.0f, kAlbedoStart = 0.5f;
 		// And Less noise's.
 		constexpr float kSamplesLogStart = 6.0f, kShapeStart = 0.0f, kLobeStart = 0.12f, kWeightStart = 1.0f;
+		constexpr float kFilterSamplesStart = 4.0f, kPassesStart = 4.0f;
 		// Speed's cut starts with half its shapes on each side: never the cheapest.
 		constexpr int kCutStart = 5;
 		// Where the figures of drawing with triangles have their sliders.
@@ -151,6 +152,8 @@ namespace editor {
 		case Kind::InverseCdf: m_Handles.clear(); m_U = 0.75f; break;
 		case Kind::MisWeights: m_Handles.clear(); m_Aim = -0.45f; m_Lobe = kLobeStart; break; // across the light, away from the lobe
 		case Kind::Roulette: m_Handles.clear(); m_Weight = kWeightStart; break;
+		case Kind::NoiseFilter: m_Handles.clear(); m_FilterSamples = kFilterSamplesStart; m_PixelX = 38; m_PixelY = 20; break; // on the wall, by the ball
+		case Kind::FilterPasses: m_Handles.clear(); m_Passes = kPassesStart; break;
 		case Kind::Slabs:
 			m_Handles.clear();
 			m_Origin = { -4.7f, -0.3f };
@@ -232,6 +235,8 @@ namespace editor {
 		case Kind::Estimator: if (!f.shows("shape")) m_Shape = kShapeStart; break;
 		case Kind::MisWeights: if (!f.shows("roughness")) m_Lobe = kLobeStart; break;
 		case Kind::Roulette: if (!f.shows("weight") && f.goal != "fair") m_Weight = kWeightStart; break;
+		case Kind::NoiseFilter: if (!f.shows("samples")) m_FilterSamples = kFilterSamplesStart; break;
+		case Kind::FilterPasses: if (!f.shows("passes") && f.goal != "reach") m_Passes = kPassesStart; break;
 		case Kind::Highlight: if (!f.shows("shininess")) m_Shininess = kShininessStart; break;
 		default: break;
 		}
@@ -263,6 +268,7 @@ namespace editor {
 		if (pick_ray_target()) return;
 		if (pick_light_target()) return;
 		if (pick_noise_target()) return;
+		if (pick_filter_target()) return;
 		if (pick_speed_target()) return;
 		const auto rnd = [&](int lo, int hi) { return static_cast<float>(std::uniform_int_distribution<int>(lo, hi)(m_Rng)); };
 		const auto h = [&](size_t i) { return i < m_Handles.size() ? m_Handles[i] : ImVec2(0.0f, 0.0f); };
@@ -500,6 +506,8 @@ namespace editor {
 		if (f.kind == Kind::InverseCdf) half = { 7.0f, 3.0f };
 		if (f.kind == Kind::MisWeights) half = { 6.6f, 2.7f };
 		if (f.kind == Kind::Roulette) half = { 7.0f, 3.0f };
+		if (f.kind == Kind::NoiseFilter) half = { 7.0f, 3.4f };
+		if (f.kind == Kind::FilterPasses) half = { 7.0f, 3.4f };
 		if (f.kind == Kind::Slabs || f.kind == Kind::Box3d || f.kind == Kind::Copies) half = { 7.0f, 3.6f };
 		if (f.kind == Kind::Bvh) half = { 7.0f, 3.9f };
 		if (f.kind == Kind::Growth) half = { 7.0f, 3.5f };
@@ -576,6 +584,8 @@ namespace editor {
 		case Kind::InverseCdf: draw_inverse_cdf(c, f); break;
 		case Kind::MisWeights: draw_mis_weights(c, f); break;
 		case Kind::Roulette: draw_roulette(c, f); break;
+		case Kind::NoiseFilter: draw_noise_filter(c, f); break;
+		case Kind::FilterPasses: draw_filter_passes(c, f); break;
 		case Kind::Slabs: draw_slabs(c, f); break;
 		case Kind::Box3d: draw_box_3d(c, f); break;
 		case Kind::Bvh: draw_bvh(c, f); break;

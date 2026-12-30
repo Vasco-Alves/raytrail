@@ -839,7 +839,9 @@ namespace {
 			{ "title": "B", "text": "x", "figure": { "kind": "estimator", "show": [ "shape", "spread" ] } },
 			{ "title": "C", "text": "x", "task": "t", "figure": { "kind": "inverse_cdf", "show": [ "pdf", "samples" ], "goal": { "send": -45 } } },
 			{ "title": "D", "text": "x", "task": "t", "figure": { "kind": "mis_weights", "show": [ "weights", "roughness" ], "goal": { "split": 0.5 } } },
-			{ "title": "E", "text": "x", "task": "t", "figure": { "kind": "roulette", "show": [ "chance", "average", "weight" ], "goal": { "fair": "random" } } }
+			{ "title": "E", "text": "x", "task": "t", "figure": { "kind": "roulette", "show": [ "chance", "average", "weight" ], "goal": { "fair": "random" } } },
+			{ "title": "F", "text": "x", "figure": { "kind": "noise_filter", "show": [ "shape", "paint", "light", "samples" ] } },
+			{ "title": "G", "text": "x", "task": "t", "figure": { "kind": "filter_passes", "show": [ "passes" ], "goal": { "reach": "random" } } }
 		] })"), error);
 		check(lesson.has_value(), "the figures of Less noise and their goals parse " + error);
 		if (lesson) {
@@ -855,6 +857,11 @@ namespace {
 				"a share of the light for the shadow rays");
 			check(s[4].figure && s[4].figure->kind == Figure::Kind::Roulette && s[4].figure->goal == "fair" && s[4].figure->random,
 				"a random chance to make a fair bet of");
+			check(s[5].figure && s[5].figure->kind == Figure::Kind::NoiseFilter && s[5].figure->goal.empty() && s[5].figure->shows("shape") &&
+					s[5].figure->shows("paint") && s[5].figure->shows("light"),
+				"what the noise filter goes by, no exercise");
+			check(s[6].figure && s[6].figure->kind == Figure::Kind::FilterPasses && s[6].figure->goal == "reach" && s[6].figure->random,
+				"a random pixel for as few passes to hear");
 		}
 
 		const struct {
@@ -865,6 +872,9 @@ namespace {
 			{ R"({ "kind": "monte_carlo", "goal": { "shrink": [ 2, 4 ] } })", { "\"shrink\"", "a number" } },
 			{ R"({ "kind": "mis_weights", "goal": { "share": 0.5 } })", { "\"share\"", "\"split\"" } },
 			{ R"({ "kind": "roulette", "show": [ "bet" ] })", { "\"bet\"", "\"chance\"", "\"weight\"" } },
+			{ R"({ "kind": "noise_filter", "show": [ "normals" ] })", { "\"normals\"", "\"shape\"", "\"paint\"" } },
+			{ R"({ "kind": "noise_filter", "goal": { "reach": 5 } })", { "\"noise_filter\"", "no exercise" } },
+			{ R"({ "kind": "filter_passes", "goal": { "passes": 3 } })", { "\"passes\"", "\"reach\"" } },
 		};
 		for (const auto& m : mistakes) {
 			const std::string text = R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "task": "t", "figure": )" +

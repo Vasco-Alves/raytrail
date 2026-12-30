@@ -233,6 +233,8 @@ namespace editor::lessons {
 			{ "inverse_cdf", Figure::Kind::InverseCdf, { "pdf", "samples" }, { { "send", 1, "a number" } } },
 			{ "mis_weights", Figure::Kind::MisWeights, { "weights", "roughness" }, { { "split", 1, "a number" } } },
 			{ "roulette", Figure::Kind::Roulette, { "chance", "average", "weight" }, { { "fair", 1, "a number" } } },
+			{ "noise_filter", Figure::Kind::NoiseFilter, { "shape", "paint", "light", "samples" }, {} },
+			{ "filter_passes", Figure::Kind::FilterPasses, { "passes" }, { { "reach", 1, "a number" } } },
 			{ "slabs", Figure::Kind::Slabs, { "shape", "slab", "slabs" }, { { "through", 1, "a number" } } },
 			{ "box_3d", Figure::Kind::Box3d, {}, {} },
 			{ "bvh", Figure::Kind::Bvh, { "tree", "walk" }, { { "walk", 1, "a number" } } },
