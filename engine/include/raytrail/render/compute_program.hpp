@@ -54,4 +54,9 @@ namespace raytrail::render {
 		std::chrono::steady_clock::time_point m_Started{};
 	};
 
+	// Makes what a compute shader wrote in images visible to what reads them next: the
+	// following dispatch, the UI sampling a texture, an export reading it back. Without it
+	// the order is undefined by the GL spec (it merely happens to work on some drivers).
+	void image_writes_barrier();
+
 } // namespace raytrail::render

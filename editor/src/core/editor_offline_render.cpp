@@ -111,6 +111,7 @@ namespace editor {
 		m_ExportSavedBounces = m_Raytracer.max_bounces;
 
 		m_Raytracer.accumulate = true;
+		m_Raytracer.filter_finished_only = true;
 		if (m_AnimTrailView) {
 			// The Trail View rasterizes the scene at the export size; the path
 			// tracer keeps the viewport's resolution (the picked pixel stays the
@@ -223,6 +224,10 @@ namespace editor {
 				resolution_rows();
 				property(tr("Samples"), tr("Rays per pixel. Noise falls with the square root, or faster:\n4x the samples = half the noise or less."));
 				ImGui::InputInt("##Samples", &m_Raytracer.export_samples);
+				draw_noise_filter_row(m_Raytracer.debug_view == raytrail::systems::DebugView::Image,
+					tr("Filters the image once it has all its samples (the same setting as in Raytracer Settings > Sampling).\n"
+						"A few samples look like many more, but fine reflections fade, and soft blotches stay where little\n"
+						"light arrives: with more samples, less of either."));
 				property(tr("Max Bounces"));
 				ImGui::InputInt("##Bounces", &m_Raytracer.export_bounces);
 				end_properties();
@@ -234,7 +239,8 @@ namespace editor {
 			{
 				double mpx = (double)m_Raytracer.export_width * (double)m_Raytracer.export_height / 1e6;
 				double work = mpx * (double)std::max(1, m_Raytracer.export_bounces);
-				int vram_mb = (int)(mpx * 24.0) + 1; // output image + float accumulation + readback staging
+				// Output image + float accumulation + readback staging, and what the noise filter works in.
+				int vram_mb = (int)(mpx * (24.0 + (m_Raytracer.filtering() ? raytrail::render::NoiseFilter::kBytesPerPixel : 0))) + 1;
 
 				ImGui::Spacing();
 				ImGui::PushFont(nullptr, kFontSizeSmall);
@@ -302,6 +308,7 @@ namespace editor {
 				// m_IsExporting is set, so the export owns every render.
 				m_Raytracer.resize(m_Raytracer.export_width, m_Raytracer.export_height);
 				m_Raytracer.accumulate = true;
+				m_Raytracer.filter_finished_only = true;
 				m_Raytracer.preview_samples = m_Raytracer.export_samples;
 				m_Raytracer.max_bounces = m_Raytracer.export_bounces;
 
@@ -345,6 +352,13 @@ namespace editor {
 			ImGui::Spacing();
 
 			if (begin_properties("##AnimProps")) {
+				// (With a Light by Bounce track, what's shown is the light of some bounces.)
+				const auto filter_row = [&]() {
+					draw_noise_filter_row(m_Raytracer.debug_view == raytrail::systems::DebugView::Image && m_Animation.light_keys.empty(),
+						tr("Filters each frame's image once it has all its samples (the same setting as in Raytracer Settings > Sampling).\n"
+							"Each frame on its own: with few samples, the soft blotches it leaves where little light arrives are others\n"
+							"in the next one, and they move."));
+				};
 				property(tr("Render"), tr("What each frame shows: the path-traced image, or the Trail View with the Path Inspector's paths."));
 				int output = m_AnimTrailView ? 1 : 0;
 				const char* outputs[] = { tr("Path-traced image"), tr("Trail View (paths in 3D)") };
@@ -353,6 +367,7 @@ namespace editor {
 				if (m_AnimTrailView) {
 					property(tr("Image Samples"), tr("Path-traced samples per frame for the image on the render camera's plane."));
 					ImGui::InputInt("##TrailSamples", &m_TrailImageSamples);
+					filter_row();
 					// The frames' camera is the Trail View's, moved by what moves it
 					// there (its toolbar sets the same).
 					property(tr("Camera"), tr("What moves the Trail View's camera through the frames: its keys on the timeline's "
@@ -373,6 +388,7 @@ namespace editor {
 				} else {
 					property(tr("Samples / Frame"));
 					ImGui::InputInt("##Samples", &m_Raytracer.export_samples);
+					filter_row();
 					property(tr("Max Bounces"));
 					ImGui::InputInt("##Bounces", &m_Raytracer.export_bounces);
 				}
@@ -417,6 +433,7 @@ namespace editor {
 			// Restores everything the export overrode. resize() back to the
 			// viewport resolution also restarts the viewport accumulation.
 			auto finish_export = [&]() {
+				m_Raytracer.filter_finished_only = false;
 				m_Raytracer.resize(m_PreviewW, m_PreviewH);
 				m_Raytracer.preview_samples = m_ExportSavedPreviewSamples;
 				m_Raytracer.accumulate = m_ExportSavedAccumulate;
@@ -473,6 +490,7 @@ namespace editor {
 		if (ImGui::BeginPopupModal(window_title("Rendering Animation"), NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
 
 			auto finish_anim = [&]() {
+				m_Raytracer.filter_finished_only = false;
 				m_Raytracer.resize(m_PreviewW, m_PreviewH);
 				m_Raytracer.preview_samples = m_ExportSavedPreviewSamples;
 				m_Raytracer.accumulate = m_ExportSavedAccumulate;

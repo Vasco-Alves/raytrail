@@ -369,8 +369,10 @@
 //   "max_bounces":    bounces per path (1-16)
 //   "features":       { "gi", "soft_shadows", "reflections", "refraction": true or false }
 //   "techniques":     { "nee", "cosine", "roulette", "mis", "spread", "bvh": true or false }
-//   "compare":        "off", "nee", "cosine", "roulette", "mis", "spread" or "bvh": splits the
-//                     view; "triangles": past the split, the real-time view
+//   "noise_filter":   true smooths what is left of the image's noise (Raytracer Settings > Sampling)
+//   "compare":        "off", "nee", "cosine", "roulette", "mis", "spread", "bvh" or "filter" (the
+//                     noise filter): splits the view; "triangles": past the split, the real-time
+//                     view
 //   "compare_split":  where the split is, across the image (0-1)
 //   "triangles":      what the real-time view shows there: the "image", "each" triangle in a
 //                     colour of its own, or the "distances"
@@ -463,6 +465,7 @@ namespace editor::lessons {
 		std::optional<int> max_bounces;
 		std::optional<bool> gi, soft_shadows, reflections, refraction;
 		std::optional<bool> nee, cosine, roulette, mis, spread, bvh;
+		std::optional<bool> noise_filter;
 		std::optional<Compare> compare;
 		std::optional<float> compare_split;
 		std::optional<raytrail::render::Shown> triangles;

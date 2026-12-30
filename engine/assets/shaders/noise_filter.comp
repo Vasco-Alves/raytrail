@@ -1,0 +1,427 @@
+#version 430 core
+
+// The noise filter, a step at a time. render/noise_filter.hpp tells what it does and why, and
+// filter_noise, in its .cpp, does the same on the CPU (the tests compare them). The host makes a
+// program of each step, this file with the step's name defined after the version line, and
+// runs them in this order:
+//
+//   TAKE_APART   the light on surfaces, without their albedo; and the surfaces
+//   FIREFLIES    no pixel far brighter than every one around it
+//   HOW_NOISY    the variance of the pixels whose samples don't tell it
+//   BLUR, PASS   four times over: the light to compare, and one pass of the filter
+//   CONTOURS     the pixels two surfaces share
+//   SHOW         the image, filtered or as its samples have it, through the tone curve
+//
+// The steps pass the light on in half floats, which is half the memory. So its noise goes
+// with it as a standard deviation (below 0: not known yet), not as a variance, whose range
+// they don't have; and light too bright for them is cut.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// The columns of this part of the image, from the first up to the second, not in it. Each
+// side of a split screen is an image of its own: no step looks past its line.
+layout(location = 0) uniform ivec2 columns;
+
+// ============================================================================
+// WHAT TWO PIXELS HAVE IN COMMON (the same numbers as noise_filter.cpp's)
+// ============================================================================
+// How far apart two pixels can be and still be averaged: at one of these, one counts for
+// the other a third of what it would (exp(-1)).
+const float NORMALS  = 0.18; // between two unit vectors: ten degrees
+const float DISTANCE = 0.02; // as a part of itself, once its slope is taken off
+const float ALBEDO   = 0.2;
+const float LIGHT    = 2.0;  // in standard errors
+// No albedo under this: dividing by next to nothing would make noise of rounding.
+const float DARKEST = 0.03;
+// A pixel with less of a surface than this has none.
+const float NONE = 1e-4;
+// A pixel is a contour if what its samples see differs by this much, in the tolerances.
+const float MIXED = 0.5;
+
+float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// As a half float has it, to the nearest. A store may cut the bits that don't fit instead
+// (both GPUs this was measured on do), and with every step the light would go down a little.
+vec4 to_half(vec4 v) { return uintBitsToFloat((floatBitsToUint(v) + 0x1000u) & 0xFFFFE000u); }
+
+#if !defined(TAKE_APART) && !defined(SHOW)
+layout(binding = 0) uniform sampler2D t_light;   // rgb, and the standard deviation of its noise
+layout(binding = 1) uniform sampler2D t_surface; // normal, one over the distance
+layout(binding = 2) uniform sampler2D t_albedo;  // albedo, and the noise of the three
+layout(binding = 3) uniform sampler2D t_slope;   // how one over the distance changes to the next pixel, across and down; how much of the pixel is a surface
+layout(binding = 4) uniform sampler2D t_share;   // how much of the pixel its light comes from
+
+struct Surface { vec3 normal; float nearness; vec3 albedo; float noise; };
+Surface surface_at(ivec2 p) {
+    vec4 a = texelFetch(t_surface, p, 0), b = texelFetch(t_albedo, p, 0);
+    return Surface(a.xyz, a.w, b.rgb, b.a);
+}
+
+bool inside(ivec2 p) {
+    return p.x >= columns.x && p.x < columns.y && p.y >= 0 && p.y < textureSize(t_light, 0).y;
+}
+
+// How different the surfaces of two pixels are, b's `d` pixels from a's, in the tolerances,
+// beyond what the guides' own noise explains. The distances are compared as one over them,
+// which a plane changes by as much from each pixel to the next all over the screen: with
+// that slope taken off, a floor running away from the camera is one surface.
+float apart(Surface a, vec2 slope, Surface b, vec2 d) {
+    vec3  normals = a.normal - b.normal, albedos = a.albedo - b.albedo;
+    float off = b.nearness - a.nearness - dot(slope, d), top = max(a.nearness, b.nearness);
+    return max(0.0, dot(normals, normals) / (NORMALS * NORMALS)
+        + off * off / (DISTANCE * DISTANCE) / max(top * top, 1e-12)
+        + dot(albedos, albedos) / (ALBEDO * ALBEDO) - a.noise - b.noise);
+}
+#endif
+
+#if defined(HOW_NOISY) || defined(CONTOURS)
+layout(location = 1) uniform vec2 counts; // the samples of the image, and of the guides
+// How much what the guides' samples see in a pixel differs, in the same tolerances: the
+// variance of one of them, out of that of their mean.
+float mixed_there(ivec2 p) {
+    return 0.5 * texelFetch(t_albedo, p, 0).a * max(1.0, counts.y * texelFetch(t_slope, p, 0).z - 1.0);
+}
+#endif
+
+// ============================================================================
+#if defined(TAKE_APART)
+// ============================================================================
+// The sums over each pixel's samples (render::NoisyImage says what of).
+layout(binding = 0) uniform sampler2D t_image;
+layout(binding = 1) uniform sampler2D t_own_albedo;
+layout(binding = 2) uniform sampler2D t_own_seen;
+layout(binding = 3) uniform sampler2D t_seen;
+layout(binding = 4) uniform sampler2D t_faces;
+layout(binding = 5) uniform sampler2D t_ground;
+layout(binding = 6) uniform sampler2D t_ground_squares;
+layout(rgba16f, binding = 0) writeonly uniform image2D o_light;
+layout(rgba16f, binding = 1) writeonly uniform image2D o_surface;
+layout(rgba16f, binding = 2) writeonly uniform image2D o_albedo;
+layout(rgba16f, binding = 3) writeonly uniform image2D o_slope;
+layout(r16f,    binding = 4) writeonly uniform image2D o_share;
+layout(location = 1) uniform vec2 counts;
+
+// One over the distance of what a pixel shows; below 0 if it shows no surface.
+float nearness_at(ivec2 p) {
+    float nearness = -1.0;
+    if (p.x >= columns.x && p.x < columns.y && p.y >= 0 && p.y < textureSize(t_image, 0).y) {
+        float covers = texelFetch(t_faces, p, 0).a;
+        if (covers / counts.y > NONE) nearness = texelFetch(t_ground, p, 0).a / covers;
+    }
+    return nearness;
+}
+// How it changes from a pixel to the next, by the neighbour whose own is closer: the other
+// may be past an edge.
+float slope(float here, float before, float after) {
+    float a = before >= 0.0 ? here - before : 1e9, b = after >= 0.0 ? after - here : 1e9;
+    float least = abs(a) < abs(b) ? a : b;
+    return least == 1e9 ? 0.0 : least;
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy) + ivec2(columns.x, 0);
+    if (px.x >= columns.y || px.y >= textureSize(t_image, 0).y) return;
+
+    // The surface, by the guides, and how noisy they are here themselves: twice the variance
+    // of their means, in the tolerances. (What two noisy pixels differ by is the sum of it.)
+    vec4  faces = texelFetch(t_faces, px, 0), surface = vec4(0.0), albedo = vec4(0.0);
+    vec2  slopes = vec2(0.0);
+    float covers = faces.a / counts.y;
+    if (covers > NONE) {
+        vec4 ground = texelFetch(t_ground, px, 0);
+        surface = vec4(faces.xyz, ground.a) / faces.a;
+        albedo.rgb = ground.rgb / faces.a;
+        float looks = max(1.0, faces.a - 1.0), lum = luminance(albedo.rgb);
+        float normals   = max(0.0, 1.0 - dot(surface.xyz, surface.xyz));
+        float distances = max(0.0, texelFetch(t_seen, px, 0).a / faces.a - surface.w * surface.w);
+        float albedos   = max(0.0, texelFetch(t_ground_squares, px, 0).r / faces.a - lum * lum);
+        albedo.a = 2.0 * (normals / (NORMALS * NORMALS) + distances / (DISTANCE * DISTANCE) / max(surface.w * surface.w, 1e-12)
+            + albedos / (ALBEDO * ALBEDO)) / looks;
+        slopes = vec2(slope(surface.w, nearness_at(px - ivec2(1, 0)), nearness_at(px + ivec2(1, 0))),
+            slope(surface.w, nearness_at(px - ivec2(0, 1)), nearness_at(px + ivec2(0, 1))));
+    }
+
+    // The light: the image, less what its own samples saw straight, over the albedo they
+    // found. And its noise: the variance of the mean of the samples that ended on a surface.
+    vec4  own = texelFetch(t_own_albedo, px, 0), light = vec4(0.0, 0.0, 0.0, -1.0);
+    float share = own.a / counts.x;
+    if (share > NONE) {
+        vec4 image = texelFetch(t_image, px, 0), seen = texelFetch(t_own_seen, px, 0);
+        vec3 rest = max(image.rgb - seen.rgb, vec3(0.0)) / own.a, by = max(own.rgb / own.a, vec3(DARKEST));
+        float lum = luminance(rest);
+        if (isnan(lum) || isinf(lum)) {
+            share = 0.0; // a broken pixel stays alone: averaged, it would break those around it
+        } else {
+            light.rgb = min(rest / by, vec3(65000.0));
+            if (own.a > 1.5)
+                light.a = min(sqrt(max(0.0, max(0.0, image.a - seen.a) / own.a - lum * lum) / (own.a - 1.0)) / luminance(by), 65000.0);
+        }
+    } else {
+        share = 0.0;
+    }
+    imageStore(o_light, px, to_half(light));
+    imageStore(o_surface, px, surface);
+    imageStore(o_albedo, px, albedo);
+    imageStore(o_slope, px, vec4(slopes, covers, 0.0));
+    imageStore(o_share, px, vec4(share));
+}
+
+// ============================================================================
+#elif defined(FIREFLIES)
+// ============================================================================
+layout(rgba16f, binding = 0) writeonly uniform image2D o_light;
+const float FIREFLY = 4.0; // times as bright as the brightest pixel around
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy) + ivec2(columns.x, 0);
+    if (!inside(px)) return;
+    vec4  light = texelFetch(t_light, px, 0);
+    float lum = luminance(light.rgb), top = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            ivec2 p = px + ivec2(x, y);
+            if ((x != 0 || y != 0) && inside(p)) top = max(top, luminance(texelFetch(t_light, p, 0).rgb));
+        }
+    if (top > 0.0 && lum > FIREFLY * top) {
+        light.rgb *= FIREFLY * top / lum;
+        if (light.a >= 0.0) light.a *= FIREFLY * top / lum;
+    }
+    imageStore(o_light, px, to_half(light));
+}
+
+// ============================================================================
+#elif defined(HOW_NOISY)
+// ============================================================================
+layout(rgba16f, binding = 0) writeonly uniform image2D o_light;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy) + ivec2(columns.x, 0);
+    if (!inside(px)) return;
+    vec4  light = texelFetch(t_light, px, 0), slope = texelFetch(t_slope, px, 0);
+    float variance = light.a < 0.0 ? -1.0 : light.a * light.a;
+
+    // Too few samples to differ: the variance of the pixels of the same surface around. If
+    // none of them knows it either (one sample a pixel), how much their light differs: the
+    // variance of a weighted sample, less what its mean takes from it.
+    if (variance < 0.0 && slope.z > NONE) {
+        Surface here = surface_at(px);
+        float known = 0.0, weights = 0.0, all = 0.0, sum = 0.0, squares = 0.0, own = 0.0;
+        for (int y = -3; y <= 3; ++y)
+            for (int x = -3; x <= 3; ++x) {
+                ivec2 p = px + ivec2(x, y);
+                if (!inside(p) || texelFetch(t_share, p, 0).r <= 0.0) continue;
+                vec4  other = texelFetch(t_light, p, 0);
+                float k = exp(-apart(here, slope.xy, surface_at(p), vec2(x, y))), lum = luminance(other.rgb);
+                all += k;
+                sum += k * lum;
+                squares += k * lum * lum;
+                own += k * k;
+                if (other.a >= 0.0) {
+                    known += k * other.a * other.a;
+                    weights += k;
+                }
+            }
+        if (weights > 0.0) variance = known / weights;
+        else if (all * all > own * 1.0001) variance = max(0.0, squares / all - (sum / all) * (sum / all)) / (1.0 - own / (all * all));
+    }
+    // On a contour, no less than that of the pixels around, whatever they show: it has few
+    // like it to be averaged with, and if its own few samples found no light at all, they
+    // would say it's sure of that.
+    if (slope.z > NONE && mixed_there(px) >= MIXED) {
+        float known = 0.0, weights = 0.0;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                ivec2 p = px + ivec2(x, y);
+                if (!inside(p)) continue;
+                float deviation = texelFetch(t_light, p, 0).a, share = texelFetch(t_share, p, 0).r;
+                if (share <= 0.0 || deviation < 0.0) continue;
+                known += share * deviation * deviation;
+                weights += share;
+            }
+        if (weights > 0.0) variance = max(variance, known / weights);
+    }
+    imageStore(o_light, px, vec4(light.rgb, sqrt(max(variance, 0.0))));
+}
+
+// ============================================================================
+#elif defined(BLUR)
+// ============================================================================
+// One noisy pixel is a bad judge of another. So a pass compares the pixels' light after a
+// small blur along their surfaces, whose noise is known too: less than a pixel's own, before
+// the first pass; after it, neighbours have the same noise, and blurring it takes none off.
+layout(rgba16f, binding = 0) writeonly uniform image2D o_light;
+layout(location = 2) uniform int pass;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy) + ivec2(columns.x, 0);
+    if (!inside(px)) return;
+    vec4 slope = texelFetch(t_slope, px, 0), blurred = vec4(0.0, 0.0, 0.0, -1.0);
+    if (slope.z > NONE) {
+        Surface here = surface_at(px);
+        vec3  sum = vec3(0.0);
+        float variance = 0.0, weights = 0.0;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                ivec2 p = px + ivec2(x, y);
+                float share = inside(p) ? texelFetch(t_share, p, 0).r : 0.0;
+                if (share <= 0.0) continue;
+                float k = share * exp(-apart(here, slope.xy, surface_at(p), vec2(x, y)));
+                vec4  light = texelFetch(t_light, p, 0);
+                sum += k * light.rgb;
+                variance += (pass == 0 ? k * k : k) * light.a * light.a;
+                weights += k;
+            }
+        if (weights > 0.0) blurred = vec4(sum / weights, sqrt(pass == 0 ? variance / (weights * weights) : variance / weights));
+    }
+    imageStore(o_light, px, blurred);
+}
+
+// ============================================================================
+#elif defined(PASS)
+// ============================================================================
+layout(binding = 5) uniform sampler2D t_blurred;
+layout(rgba16f, binding = 0) writeonly uniform image2D o_light;
+layout(r16f,    binding = 1) writeonly uniform image2D o_share;
+layout(location = 2) uniform int pass;
+
+// The 5x5 kernel is the product of two of these, the B3 spline's: a pixel, the next, the one after.
+const vec3 KERNEL = vec3(3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0);
+// How much more noise a whole 5x5 leaves in what the passes before have smoothed than in
+// pixels with a noise of their own each: neighbours share theirs by then. (The squared
+// weights, added up, of all the passes so far as one kernel, over those of each multiplied.)
+// Without it every pass would take itself to leave half the noise it does.
+const vec4 LEFT = vec4(1.0, 2.85, 3.18, 3.3);
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy) + ivec2(columns.x, 0);
+    if (!inside(px)) return;
+    vec4  slope = texelFetch(t_slope, px, 0), light = texelFetch(t_light, px, 0);
+    float share = texelFetch(t_share, px, 0).r;
+    if (slope.z > NONE) {
+        Surface here = surface_at(px);
+        vec4  mine = texelFetch(t_blurred, px, 0);
+        vec3  sum = vec3(0.0);
+        float variance = 0.0, weights = 0.0, squares = 0.0, whole = 0.0, v = mine.a * mine.a;
+        for (int y = -2; y <= 2; ++y)
+            for (int x = -2; x <= 2; ++x) {
+                ivec2 d = ivec2(x, y) * (1 << pass), p = px + d;
+                float share_there = inside(p) ? texelFetch(t_share, p, 0).r : 0.0;
+                if (share_there <= 0.0) continue;
+                float e = apart(here, slope.xy, surface_at(p), vec2(d));
+                if (e > 12.0) continue;
+                // How much their light differs, beyond what their noise explains (as Rousselle
+                // et al. 2012 compare theirs).
+                vec4 theirs = texelFetch(t_blurred, p, 0);
+                if (mine.a >= 0.0 && theirs.a >= 0.0) {
+                    vec3  off = mine.rgb - theirs.rgb;
+                    float w = theirs.a * theirs.a;
+                    e += max(0.0, dot(off, off) / 3.0 - (v + min(v, w))) / (LIGHT * LIGHT * (v + w) + 1e-10);
+                }
+                float k0 = KERNEL[abs(x)] * KERNEL[abs(y)] * exp(-e), k = k0 * share_there;
+                vec4  there = texelFetch(t_light, p, 0);
+                sum += k * there.rgb;
+                variance += k * k * there.a * there.a;
+                squares += k * k;
+                weights += k;
+                whole += k0;
+            }
+        if (weights > 1e-12) {
+            // Of that noise, as much as the kernel is whole: alone, the pixel keeps its own.
+            float left = 1.0 + (LEFT[pass] - 1.0) * (weights * weights / squares - 1.0) / 12.4;
+            light = vec4(sum / weights, sqrt(variance * left) / weights);
+            share = weights / whole;
+        }
+    }
+    imageStore(o_light, px, to_half(light));
+    imageStore(o_share, px, vec4(share));
+}
+
+// ============================================================================
+#elif defined(CONTOURS)
+// ============================================================================
+layout(rgba16f, binding = 0) writeonly uniform image2D o_light;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy) + ivec2(columns.x, 0);
+    if (!inside(px)) return;
+    vec4  light = texelFetch(t_light, px, 0), slope = texelFetch(t_slope, px, 0);
+    float mine = mixed_there(px);
+    if (slope.z > NONE && mine >= MIXED && texelFetch(t_share, px, 0).r > 0.0) {
+        // Which two of the pixels around, one on each side, explain what the guides saw in
+        // this one best, as so much of one and the rest of the other: the point nearest to
+        // it of the line between them, in the tolerances.
+        Surface here = surface_at(px);
+        ivec2 from = px, to = px;
+        float best = 1e9, much = 0.0;
+        for (int i = 0; i < 4; ++i) {
+            ivec2 d = i == 0 ? ivec2(1, 0) : i == 1 ? ivec2(0, 1) : i == 2 ? ivec2(1, 1) : ivec2(1, -1), pa = px + d, pb = px - d;
+            if (!inside(pa) || !inside(pb)) continue;
+            vec4 slope_a = texelFetch(t_slope, pa, 0), slope_b = texelFetch(t_slope, pb, 0);
+            if (min(slope_a.z, slope_b.z) <= NONE || min(texelFetch(t_share, pa, 0).r, texelFetch(t_share, pb, 0).r) <= 0.0) continue;
+            if (max(mixed_there(pa), mixed_there(pb)) > 0.5 * mine) continue; // no better than this one
+            Surface a = surface_at(pa), b = surface_at(pb);
+            // Each one's distance as it would be here, by its slope.
+            float near_a = a.nearness - dot(slope_a.xy, vec2(d)), near_b = b.nearness + dot(slope_b.xy, vec2(d));
+            float top = max(here.nearness, max(near_a, near_b)), by_near = 1.0 / (DISTANCE * DISTANCE) / max(top * top, 1e-12);
+            const float by_normals = 1.0 / (NORMALS * NORMALS), by_albedo = 1.0 / (ALBEDO * ALBEDO);
+            vec3  normals = a.normal - b.normal, albedos = a.albedo - b.albedo, normal = here.normal - b.normal, albedo = here.albedo - b.albedo;
+            float nears = near_a - near_b, near_here = here.nearness - near_b;
+            float len = dot(normals, normals) * by_normals + nears * nears * by_near + dot(albedos, albedos) * by_albedo;
+            if (len < 1e-6) continue;
+            float t = clamp((dot(normal, normals) * by_normals + near_here * nears * by_near + dot(albedo, albedos) * by_albedo) / len, 0.0, 1.0);
+            vec3  n = normal - normals * t, c = albedo - albedos * t;
+            float off = near_here - nears * t, rest = dot(n, n) * by_normals + off * off * by_near + dot(c, c) * by_albedo;
+            if (rest < best) {
+                best = rest;
+                much = t;
+                from = pa;
+                to = pb;
+            }
+        }
+        if (best <= 0.5 * mine) {
+            vec3 light_a = texelFetch(t_light, from, 0).rgb, light_b = texelFetch(t_light, to, 0).rgb;
+            vec3 of_a = max(texelFetch(t_albedo, from, 0).rgb, vec3(DARKEST)) * much;
+            vec3 of_b = max(texelFetch(t_albedo, to, 0).rgb, vec3(DARKEST)) * (1.0 - much), all = of_a + of_b;
+            vec3 made = (light_a * of_a + light_b * of_b) / all;
+            // As far as it is within the pixel's own noise: that of its light, and that of how
+            // many of its samples fell on each (spread evenly, it goes as n to the 3/2).
+            vec3  toss = (light_a * of_a * (1.0 - much) - light_b * of_b * much) / all, off = made - light.rgb;
+            float v = light.a * light.a + dot(toss, toss) / 3.0 / max(much * (1.0 - much), 1e-3) / (counts.x * sqrt(counts.x));
+            float e = max(0.0, dot(off, off) / 3.0 - v) / (LIGHT * LIGHT * v + 1e-10);
+            light.rgb = mix(light.rgb, made, exp(-e));
+        }
+    }
+    imageStore(o_light, px, to_half(light));
+}
+
+// ============================================================================
+#elif defined(SHOW)
+// ============================================================================
+layout(binding = 0) uniform sampler2D t_image;  // the sums of its samples
+layout(binding = 1) uniform sampler2D t_light;  // filtered
+layout(binding = 2) uniform sampler2D t_share;
+layout(binding = 3) uniform sampler2D t_albedo; // the sums of the guides
+layout(binding = 4) uniform sampler2D t_seen;
+layout(rgba8, binding = 0) writeonly uniform image2D o_image;
+layout(location = 1) uniform int   samples;
+layout(location = 2) uniform float guides;
+layout(location = 3) uniform float exposure;
+layout(location = 4) uniform ivec3 filtered; // where the split screen's line is, and whether each side of it is filtered
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy) + ivec2(columns.x, 0);
+    if (px.x >= columns.y || px.y >= textureSize(t_image, 0).y) return;
+    // As its samples have it: what raytracer.comp shows, to the last bit.
+    vec3 sum = texelFetch(t_image, px, 0).rgb;
+    vec3 c = sum / float(samples) * exposure;
+    if ((px.x < filtered.x ? filtered.y : filtered.z) != 0) {
+        vec4 albedo = texelFetch(t_albedo, px, 0);
+        if (albedo.a / guides > NONE && texelFetch(t_share, px, 0).r > 0.0)
+            c = (texelFetch(t_light, px, 0).rgb * max(albedo.rgb / albedo.a, vec3(DARKEST)) * (albedo.a / guides)
+                + texelFetch(t_seen, px, 0).rgb / guides) * exposure;
+    }
+    // ACES Filmic and gamma, as there.
+    c = (c*(2.51*c+0.03)) / (c*(2.43*c+0.59)+0.14);
+    imageStore(o_image, px, vec4(sqrt(clamp(c, 0.0, 1.0)), 1.0));
+}
+#endif

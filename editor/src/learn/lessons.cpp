@@ -120,7 +120,7 @@ namespace editor::lessons {
 		const std::pair<const char*, Compare> kCompares[] = {
 			{ "off", Compare::None }, { "nee", Compare::Nee }, { "cosine", Compare::Cosine },
 			{ "roulette", Compare::Roulette }, { "mis", Compare::Mis }, { "spread", Compare::Spread },
-			{ "bvh", Compare::Bvh }, { "triangles", Compare::Triangles },
+			{ "bvh", Compare::Bvh }, { "filter", Compare::Filter }, { "triangles", Compare::Triangles },
 		};
 
 		const std::pair<const char*, Shown> kShown[] = {
@@ -402,6 +402,7 @@ namespace editor::lessons {
 				else if (key == "techniques")
 					get_flags(value, key, { { "nee", &s.nee }, { "cosine", &s.cosine }, { "roulette", &s.roulette },
 						{ "mis", &s.mis }, { "spread", &s.spread }, { "bvh", &s.bvh } });
+				else if (key == "noise_filter") s.noise_filter = get_bool(value, key);
 				else if (key == "compare") s.compare = get_name(value, key, kCompares);
 				else if (key == "compare_split") s.compare_split = get_number(value, key, 0.0f, 1.0f);
 				else if (key == "triangles") s.triangles = get_name(value, key, kShown);
@@ -874,6 +875,7 @@ namespace editor::lessons {
 		s.max_bounces = 4;
 		s.gi = s.soft_shadows = s.reflections = s.refraction = true;
 		s.nee = s.cosine = s.roulette = s.mis = s.spread = s.bvh = true;
+		s.noise_filter = false;
 		s.compare = Compare::None;
 		s.compare_split = 0.5f;
 		s.triangles = Shown::Lit;
@@ -912,6 +914,7 @@ namespace editor::lessons {
 		take(base.mis, over.mis);
 		take(base.spread, over.spread);
 		take(base.bvh, over.bvh);
+		take(base.noise_filter, over.noise_filter);
 		take(base.compare, over.compare);
 		take(base.compare_split, over.compare_split);
 		take(base.triangles, over.triangles);

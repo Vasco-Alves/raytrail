@@ -39,6 +39,13 @@
 // for the GPU's): with something of everything that takes them, spread evenly, independent, and
 // one on each side of the line, the same picture; and spread, less noise, whenever it starts.
 //
+// Then the noise filter (noise_filter.cpp, for what it does to a picture by itself), on the
+// samples of each tracer. Turned off it leaves no trace, and off, on or on one side of the
+// split screen is only another way to show the same samples. On, the picture is nearer to the
+// finished one, in the view, in RT Play and in an exported file. The GPU's filter is the one
+// that filter_noise describes, each side of a comparison by itself; and what it takes the
+// image's own samples to have seen is what they saw.
+//
 // Last, what the view shows of how it draws (render::Shown): a cube's face, from outside
 // and from inside, and a plane's back, in the colours of their two triangles, and as far
 // as they are. And that the GPU's time comes back.
@@ -55,6 +62,8 @@
 #include <raytrail/core/vfs.hpp>
 #include <raytrail/ecs/components.hpp>
 #include <raytrail/render/gpu_timer.hpp>
+#include <raytrail/render/noise_filter.hpp>
+#include <raytrail/render/raytracing_math.hpp>
 #include <raytrail/render/renderer.hpp>
 #include <raytrail/scene/environment.hpp>
 #include <raytrail/systems/raytracer_system.hpp>
@@ -477,6 +486,226 @@ namespace {
 			}
 		}
 		return static_cast<float>(std::sqrt(sum / (3.0 * a.width * a.height)));
+	}
+
+	// How many of two pictures' pixels are not the same, in the columns from one to another.
+	int different(const Image& a, const Image& b, int from, int to) {
+		int count = 0;
+		for (int y = 0; y < a.height; ++y)
+			for (int x = from; x < to; ++x)
+				if (!ColorIsEqual(GetImageColor(a, x, y), GetImageColor(b, x, y))) ++count;
+		return count;
+	}
+
+	// Some columns of what the noise filter works from.
+	raytrail::render::NoisyImage columns(const raytrail::render::NoisyImage& all, int from, int to) {
+		raytrail::render::NoisyImage part = all;
+		part.width = to - from;
+		const auto cut = [&](const auto& whole, auto& some) {
+			some.clear();
+			for (int y = 0; y < all.height; ++y)
+				some.insert(some.end(), whole.begin() + y * all.width + from, whole.begin() + y * all.width + to);
+		};
+		cut(all.light, part.light);
+		cut(all.own_albedo, part.own_albedo);
+		cut(all.own_seen, part.own_seen);
+		cut(all.albedo, part.albedo);
+		cut(all.seen, part.seen);
+		cut(all.faces, part.faces);
+		cut(all.ground, part.ground);
+		cut(all.ground_squares, part.ground_squares);
+		return part;
+	}
+
+	// Draws an image filtered on the CPU from its column `from` on, as the tracers show theirs.
+	void draw_filtered(Image& picture, int from, const raytrail::render::NoisyImage& noisy, float exposure) {
+		const std::vector<Vector3> light = raytrail::render::filter_noise(noisy);
+		const auto level_of = [exposure](float v) {
+			const float c = v * exposure, curve = c * (2.51f * c + 0.03f) / (c * (2.43f * c + 0.59f) + 0.14f);
+			return static_cast<unsigned char>(std::sqrt(std::clamp(curve, 0.0f, 1.0f)) * 255.0f + 0.5f);
+		};
+		for (int y = 0; y < noisy.height; ++y) {
+			for (int x = 0; x < noisy.width; ++x) {
+				const Vector3& c = light[static_cast<size_t>(y) * noisy.width + x];
+				ImageDrawPixel(&picture, from + x, y, { level_of(c.x), level_of(c.y), level_of(c.z), 255 });
+			}
+		}
+	}
+
+	// The noise filter on the scene that was built, traced by the GPU and by the CPU.
+	bool filters_noise(const Scene& scene, const View& view, const std::string& file) {
+		using Compare = RaytracerSystem::Compare;
+		using raytrail::systems::RenderBackend;
+		auto& reg = raytrail::get_registry();
+		CameraComponent camera;
+		camera.target = view.target;
+		camera.fov = view.fov;
+		TransformComponent eye;
+		eye.position = view.eye;
+		bool all = true;
+		std::string who;
+		const auto tell = [&](bool ok, const char* format, auto... values) {
+			std::printf("%-6s the noise filter, %s: ", ok ? "ok" : "FAILED", who.c_str());
+			std::printf(format, values...);
+			std::printf("\n");
+			all = all && ok;
+		};
+		Image finished{}, by_gpu{};
+		for (const RenderBackend backend : { RenderBackend::GPU, RenderBackend::CPU }) {
+			who = backend == RenderBackend::GPU ? "GPU" : "CPU";
+			// Two tracers from their first sample, so that they take the same: one never filters.
+			RaytracerSystem plain, tracer;
+			for (RaytracerSystem* t : { &plain, &tracer }) {
+				t->current_backend = backend;
+				t->on_start(view.width, view.height);
+				t->aperture = 0.05f;
+				t->focus_distance = 6.5f;
+				t->play_samples_per_frame = scene.samples;
+			}
+			tracer.noise_filter = true;
+			std::vector<Image> pictures;
+			const auto keep = [&](const Image& image) {
+				pictures.push_back(image);
+				return image;
+			};
+			const Image noisy = keep(trace(plain, scene, view)), clean = keep(trace(tracer, scene, view));
+			if (!tracer.can_filter()) {
+				tell(false, "%s", "it can't");
+				break;
+			}
+
+			// The same samples, shown another way.
+			const int middle = view.width / 2;
+			const auto restarts = tracer.get_restart_count();
+			const auto show = [&](bool filter, Compare compare) {
+				tracer.noise_filter = filter;
+				tracer.compare = compare;
+				tracer.on_update(reg, camera, eye);
+				return keep(LoadImageFromTexture(*tracer.get_texture()));
+			};
+			const Image off = show(false, Compare::None), split = show(false, Compare::Filter), other = show(true, Compare::Filter), on = show(true, Compare::None);
+			// (The CPU rounds the tone curve its own way.)
+			const int left = backend == RenderBackend::GPU ? different(off, noisy, 0, view.width) : static_cast<int>(apart(off, noisy) * view.width * view.height);
+			tell(left == 0, "turned off, %d pixels are not as if it had never been on", left);
+			const int wrong = different(split, off, 0, middle) + different(split, clean, middle, view.width)
+				+ different(other, clean, 0, middle) + different(other, off, middle, view.width) + different(on, clean, 0, view.width);
+			tell(wrong == 0 && tracer.get_restart_count() == restarts, "on one side, on the other and on again, %d pixels are not the same samples', and it started over %d times",
+				wrong, static_cast<int>(tracer.get_restart_count() - restarts));
+
+			if (!finished.data) {
+				Scene many = scene;
+				many.samples = 512;
+				finished = trace(plain, many, view);
+			}
+			const auto nearer = [&](const char* where, const Image& without, const Image& with) {
+				const float before = distance(without, finished), after = distance(with, finished);
+				tell(after < 0.5f * before, "%s is %.2f levels from the finished picture, and %.2f without it", where, after, before);
+			};
+			nearer("the view", noisy, clean);
+
+			// A frame of a game; and the view without accumulating, a sample at a time.
+			for (RaytracerSystem* t : { &plain, &tracer }) {
+				t->render_realtime_frame(reg, camera, eye);
+				keep(LoadImageFromTexture(*t->get_texture()));
+			}
+			nearer("a frame of RT Play", pictures[pictures.size() - 2], pictures.back());
+			for (RaytracerSystem* t : { &plain, &tracer }) {
+				t->accumulate = false;
+				for (int i = 0; i < 3; ++i) t->on_update(reg, camera, eye);
+				keep(LoadImageFromTexture(*t->get_texture()));
+				t->accumulate = true;
+			}
+			nearer("a sample alone", pictures[pictures.size() - 2], pictures.back());
+
+			// It filters again only with an eighth more samples: after 18, at 20. If 19 turn out to
+			// be all there will be, as when the setting comes down to them, they all count.
+			tracer.compare = Compare::None;
+			tracer.preview_samples = 40;
+			tracer.reset_accumulation(&reg);
+			while (tracer.get_sample_count() < 19) tracer.on_update(reg, camera, eye);
+			tracer.preview_samples = 19;
+			tracer.on_update(reg, camera, eye);
+			const Image last = keep(LoadImageFromTexture(*tracer.get_texture()));
+			show(false, Compare::None);
+			const int stale = different(last, show(true, Compare::None), 0, view.width);
+			tell(stale == 0 && tracer.get_sample_count() == 19, "cut short at %d samples, %d pixels are filtered from fewer", tracer.get_sample_count(), stale);
+
+			// Against the filter on the CPU, each side of a comparison of techniques by itself;
+			// and the file that is exported.
+			tracer.compare = Compare::Nee;
+			const Image sides = keep(trace(tracer, scene, view));
+			const raytrail::render::NoisyImage from = tracer.noisy_image();
+			Image twin = GenImageColor(view.width, view.height, BLACK);
+			draw_filtered(twin, 0, columns(from, 0, middle), scene.exposure);
+			draw_filtered(twin, middle, columns(from, middle, view.width), scene.exposure);
+			keep(twin);
+			const float by = distance(sides, twin), part = apart(sides, twin);
+			tell(by < 0.5f && part < 0.005f, "%.3f levels from what filter_noise makes of the same, %.2f%% of it more than one", by, 100.0f * part);
+			const bool saved = tracer.export_to_png(file);
+			const Image exported = keep(LoadImage(file.c_str()));
+			const int lost = saved && exported.width == view.width && exported.height == view.height ? different(sides, exported, 0, view.width) : -1;
+			tell(lost == 0, "%d pixels of the exported file are not the view's", lost);
+
+			if (!by_gpu.data) {
+				by_gpu = ImageCopy(clean);
+			} else {
+				const float share = apart(by_gpu, clean), brighter = brightness(clean).mean - brightness(by_gpu).mean;
+				tell(share < 0.02f && std::abs(brighter) < 0.1f, "%.2f%% of the tracers' pictures apart, %.4f levels their means", 100.0f * share, brighter);
+			}
+			for (const Image& picture : pictures) UnloadImage(picture);
+			plain.on_stop();
+			tracer.on_stop();
+		}
+		UnloadImage(finished);
+		UnloadImage(by_gpu);
+		return all;
+	}
+
+	// The filter's guides follow the image's own samples from one mirror or glass to the next,
+	// by the same random numbers. In the scene that was built, with nothing else but the sky
+	// and what glows, they see all of its light: with none but what the bounces find; and with
+	// numbers drawn at each mirror for a light that it only shows by its reflection.
+	bool guides_follow(const Scene& scene, const View& view) {
+		struct Way {
+			const char* name;
+			bool nee, bounces;
+		};
+		bool all = true;
+		for (const auto backend : { raytrail::systems::RenderBackend::GPU, raytrail::systems::RenderBackend::CPU }) {
+			for (const Way& way : { Way{ "with no light drawn", false, true }, Way{ "with its light drawn", true, true }, Way{ "without global illumination", true, false } }) {
+				RaytracerSystem tracer;
+				tracer.current_backend = backend;
+				tracer.on_start(view.width, view.height);
+				tracer.exposure = scene.exposure;
+				tracer.noise_filter = true;
+				tracer.techniques.nee = way.nee;
+				tracer.techniques.mis = false;
+				tracer.enable_indirect = way.bounces;
+				tracer.max_bounces = 8;
+				tracer.preview_samples = scene.samples;
+				CameraComponent camera;
+				camera.target = view.target;
+				camera.fov = view.fov;
+				TransformComponent eye;
+				eye.position = view.eye;
+				tracer.reset_accumulation(&raytrail::get_registry());
+				while (tracer.get_sample_count() < tracer.preview_samples) tracer.on_update(raytrail::get_registry(), camera, eye);
+				const raytrail::render::NoisyImage image = tracer.noisy_image();
+				size_t lost = 0;
+				for (size_t i = 0; i < image.light.size(); ++i) {
+					const Vector4 &light = image.light[i], &seen = image.own_seen[i];
+					const float most = std::max({ light.x, light.y, light.z }), off = std::max({ std::abs(light.x - seen.x), std::abs(light.y - seen.y), std::abs(light.z - seen.z) });
+					if (off > 0.01f * most + 1e-4f) ++lost;
+				}
+				const float part = image.light.empty() ? 1.0f : static_cast<float>(lost) / static_cast<float>(image.light.size());
+				const bool ok = part < 0.01f;
+				std::printf("%-6s the noise filter's guides, %s, %s: %.2f%% of the pixels saw another light than their guides\n", ok ? "ok" : "FAILED",
+					backend == raytrail::systems::RenderBackend::GPU ? "GPU" : "CPU", way.name, 100.0f * part);
+				all = all && ok;
+				tracer.on_stop();
+			}
+		}
+		return all;
 	}
 
 	// A shape's square face, 2 units each side, that the eye has in front, along z.
@@ -949,6 +1178,25 @@ int main() {
 				ok = less && ok;
 				tracer->techniques.spread = true;
 				tracer->aperture = 0.0f;
+			}
+
+			// The noise filter on that scene, with a mirror in it and a clear glass ball; and with
+			// those alone, over a floor that is a mirror too. (It runs on the GPU, whoever traces.)
+			if (tracers.size() > 1) {
+				add_shape("Mirror", Shape3DComponent::Sphere, { 230, 230, 240 }, { -0.4f, 0.45f, 1.9f }, {}, { 0.45f, 0.45f, 0.45f }, 0.0f, 0.0f, 0.0f, 1.0f);
+				add_shape("Clear", Shape3DComponent::Sphere, raytrail::Color::white, { 1.5f, 0.45f, 1.6f }, {}, { 0.45f, 0.45f, 0.45f }, 1.0f);
+				raytrail::systems::transform_update(raytrail::get_registry());
+				scene.samples = 5;
+				ok = filters_noise(scene, around, (folder / "filtered.png").string()) && ok;
+
+				build(scene, {});
+				add_shape("Floor", Shape3DComponent::Plane, { 200, 205, 220 }, {}, {}, { 10.0f, 1.0f, 10.0f }, 0.0f, 0.0f, 0.0f, 1.0f);
+				add_shape("Glows", Shape3DComponent::Sphere, raytrail::Color::white, { 1.7f, 1.6f, -0.6f }, {}, { 0.4f, 0.4f, 0.4f }, 0.0f, 4.0f);
+				add_shape("Mirror", Shape3DComponent::Sphere, { 255, 200, 120 }, { -1.2f, 0.7f, 0.0f }, {}, { 0.7f, 0.7f, 0.7f }, 0.0f, 0.0f, 0.0f, 1.0f);
+				add_shape("Glass", Shape3DComponent::Sphere, raytrail::Color::white, { 0.5f, 0.6f, 1.0f }, {}, { 0.6f, 0.6f, 0.6f }, 1.0f, 0.0f, 0.1f);
+				add_shape("Tinted", Shape3DComponent::Cube, { 120, 220, 160 }, { -0.4f, 0.5f, 2.0f }, { 0.0f, 30.0f, 0.0f }, { 0.4f, 0.4f, 0.4f }, 1.0f);
+				raytrail::systems::transform_update(raytrail::get_registry());
+				ok = guides_follow(scene, around) && ok;
 			}
 		}
 

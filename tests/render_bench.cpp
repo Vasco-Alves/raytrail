@@ -46,8 +46,9 @@
 //     --no-nee  --uniform  --no-roulette  --no-mis  --no-spread  --no-bvh   Techniques: no next event
 //                        estimation, uniform diffuse bounces, no Russian roulette, no multiple importance
 //                        sampling, independent random numbers, no BVH (every ray tests every shape)
-//     --compare nee|cosine|roulette|mis|spread|bvh [--split F]   the split screen: from F of the width
-//                        (default 0.5) on, that technique the other way
+//     --filter           the noise filter, over the finished image (with --play, over each frame)
+//     --compare nee|cosine|roulette|mis|spread|bvh|filter [--split F]   the split screen: from F of the
+//                        width (default 0.5) on, that technique, or the noise filter, the other way
 //
 // The GPU backend needs a GL 4.3 context, so the tool opens a hidden window and
 // is not registered with CTest. Time it in the Release build.
@@ -98,8 +99,8 @@ namespace {
 			"       [--rasterizer [--no-shadows] [--frames N]] [--rebuilds N] [--play N] [--seed N]\n"
 			"       [--view image|normals|albedo|cost|bounces|light|noise] [--cost-max N] [--noise-max X]\n"
 			"       [--bounce N] [--only]\n"
-			"       [--no-nee] [--uniform] [--no-roulette] [--no-mis] [--no-spread] [--no-bvh]\n"
-			"       [--compare nee|cosine|roulette|mis|spread|bvh [--split F]]\n");
+			"       [--no-nee] [--uniform] [--no-roulette] [--no-mis] [--no-spread] [--no-bvh] [--filter]\n"
+			"       [--compare nee|cosine|roulette|mis|spread|bvh|filter [--split F]]\n");
 	}
 
 	double ms_since(Clock::time_point t0) {
@@ -134,6 +135,7 @@ int main(int argc, char** argv) {
 	raytrail::systems::RaytracerSystem::Techniques techniques;
 	raytrail::systems::RaytracerSystem::Compare compare = raytrail::systems::RaytracerSystem::Compare::None;
 	float split = 0.5f;
+	bool filter = false;
 	std::string game_dir;
 
 	// The editor's default view (EditorApp::m_EditorCamera / m_EditorCameraTransform).
@@ -195,6 +197,7 @@ int main(int argc, char** argv) {
 		else if (!std::strcmp(a, "--no-mis")) techniques.mis = false;
 		else if (!std::strcmp(a, "--no-spread")) techniques.spread = false;
 		else if (!std::strcmp(a, "--no-bvh")) techniques.bvh = false;
+		else if (!std::strcmp(a, "--filter")) filter = true;
 		else if (!std::strcmp(a, "--compare")) {
 			using Compare = raytrail::systems::RaytracerSystem::Compare;
 			const char* c = next();
@@ -204,6 +207,7 @@ int main(int argc, char** argv) {
 			else if (!std::strcmp(c, "mis")) compare = Compare::Mis;
 			else if (!std::strcmp(c, "spread")) compare = Compare::Spread;
 			else if (!std::strcmp(c, "bvh")) compare = Compare::Bvh;
+			else if (!std::strcmp(c, "filter")) compare = Compare::Filter;
 			else { usage(); return 2; }
 		}
 		else if (!std::strcmp(a, "--split")) split = static_cast<float>(std::atof(next()));
@@ -301,6 +305,8 @@ int main(int argc, char** argv) {
 	rt.techniques = techniques;
 	rt.compare = compare;
 	rt.compare_split = split;
+	rt.noise_filter = filter;
+	rt.filter_finished_only = true; // as the export
 
 	rt.on_start(width, height);
 	if (backend == RenderBackend::GPU && rt.get_texture()->id == 0) {
@@ -346,10 +352,14 @@ int main(int argc, char** argv) {
 		for (int i = 0; i < play_frames; ++i) rt.render_realtime_frame(raytrail::get_registry(), camera, camera_transform);
 		wait_gpu();
 		const double frame_ms = ms_since(t_play) / play_frames;
+		if (filter && !rt.can_filter()) {
+			std::fprintf(stderr, "the noise filter is unavailable: the frames went without it\n");
+			return 1;
+		}
 		rt.export_to_png(out);
-		std::printf("%s | %dx%d | RT Play | %d spp/frame | %d bounces | %s | %d frames | %.3f ms/frame\n",
+		std::printf("%s | %dx%d | RT Play | %d spp/frame | %d bounces | %s | %s%d frames | %.3f ms/frame\n",
 			out.c_str(), width, height, samples, bounces, backend == RenderBackend::GPU ? "GPU" : "CPU",
-			play_frames, frame_ms);
+			filter ? "noise filter | " : "", play_frames, frame_ms);
 		rt.on_stop();
 		CloseWindow();
 		return 0;
@@ -372,13 +382,17 @@ int main(int argc, char** argv) {
 			"it rendered on the CPU\n");
 		return 1;
 	}
+	if ((filter || compare == raytrail::systems::RaytracerSystem::Compare::Filter) && !rt.can_filter()) {
+		std::fprintf(stderr, "the noise filter is unavailable: the image went without it\n");
+		return 1;
+	}
 	rt.export_to_png(out);
 
 	if (rebuilds > 0) std::printf("rebuild %.3f ms (mean of %d)\n", rebuild_ms, rebuilds);
-	std::printf("%s | %dx%d | %d spp | %d bounces | %s | GI %s | build %.1f ms | "
+	std::printf("%s | %dx%d | %d spp | %d bounces | %s | GI %s | %sbuild %.1f ms | "
 		"render %.1f ms | %.3f ms/sample\n",
 		out.c_str(), width, height, rt.get_sample_count(), bounces,
-		backend == RenderBackend::GPU ? "GPU" : "CPU", gi ? "on" : "off",
+		backend == RenderBackend::GPU ? "GPU" : "CPU", gi ? "on" : "off", filter ? "noise filter | " : "",
 		build_ms, render_ms, render_ms / rt.get_sample_count());
 
 	rt.on_stop();

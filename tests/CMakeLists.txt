@@ -54,6 +54,15 @@ target_link_libraries(spread_samples_test PRIVATE engine raylib Jolt)
 
 add_test(NAME spread_samples COMMAND spread_samples_test)
 
+# Headless tests for the noise filter (render/noise_filter.hpp), by its version on the CPU,
+# over pictures whose right colours are known: it takes the noise off, and leaves edges,
+# textures, shadows and what has no noise as they were (no window or GPU; raster_check
+# compares the GPU's filter with this one, and its images with the tracers').
+add_executable(noise_filter_test noise_filter.cpp)
+target_link_libraries(noise_filter_test PRIVATE engine raylib Jolt)
+
+add_test(NAME noise_filter COMMAND noise_filter_test)
+
 # Headless tests for planes that glow, which light sampling aims at: a panel's light at
 # a point against its exact formula, and in any pose (turned, mirrored, skewed by its
 # parent, from behind) against a fine grid over it; its shadow rays end on it; and next
