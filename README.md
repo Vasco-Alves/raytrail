@@ -4,7 +4,7 @@
 
 **A lab for learning how a path tracer makes an image, built on [raylib](https://www.raylib.com/). Build a scene, watch it trace on the CPU or the GPU, and open any pixel to see how it formed. The same scene also plays as a game.**
 
-> Version 2.2.0 · C++23 · MIT · Windows (primary), Linux (built and tested on every push; the editor itself, only lightly), macOS (experimental: CPU path tracing only — Apple's OpenGL has no compute shaders)
+> Version 2.3.0 · C++23 · MIT · Windows (primary), Linux (built and tested on every push; the editor itself, only lightly), macOS (experimental: CPU path tracing only — Apple's OpenGL has no compute shaders)
 
 ![The editor in Render mode: a pixel's paths over the image in the Path Inspector, and in 3D in the Trail View](docs/images/editor_hero.png)
 
@@ -39,6 +39,10 @@ Render mode is where the path tracer works in the open:
   *Next event estimation on the left, off on the right, after 256 samples. Over two thirds of the light on the open floor comes from the sun in the sky's map, and the shadow rays aim at it. Without them only about one bounce in 1,800 happens to hit it, and the firefly clamp cuts that flash down: the right side is left with the blue of the sky, a third of the light, and more noise.*
 
 - **With the noise filter and without it** — the same samples on both sides of the line, smoothed on one of them (*Noise filter*, below), to see what it cleans and what it gets wrong.
+
+  ![The demo at 4 samples per pixel: with the noise filter on the left, without it on the right](docs/images/noise_filter.jpg)
+  *The same four samples per pixel on both sides, filtered on the left. What the filter can't tell from noise shows too: soft blotches on the balls and in the shadows, whose edges waver. With more samples, less of both.*
+
 - **Rays beside triangles** — split the view between the path tracer's image and the same scene drawn as games draw it, with triangles, and drag the line across a mirror, a lamp or a shadow's edge to see what only rays bring. Each side says how long it takes your graphics card, and the triangles' can also show every triangle in a colour of its own, or how far each pixel is.
 - **Debug views** — the surface normals, the base colours, the BVH's cost per camera ray, the number of bounces per path or how noisy each pixel still is instead of the image, each with a key to its colours and, under the mouse, the numbers behind every pixel. The noise view shows the error halving each time the samples quadruple, and with Compare, a technique's noise pixel by pixel.
 - **Made for videos** — all of it can be keyed on the timeline: the camera and the scene, the Trail View's camera, how far a path or a BVH walk has played back, how many of its samples show, the bounces of Light by bounce fading in one after another; and an animation can render the Trail View instead of the image.
