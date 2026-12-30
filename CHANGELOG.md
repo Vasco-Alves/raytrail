@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - **Three steps of the lessons whose path wasn't the one their text tells**, in many sizes of the window: what a pixel picks at random depends on the image's size. *The first bounce* (*Light that bounces*), *Light arriving is light leaving* (*The rendering equation*) and *Each way's share* (*Multiple importance sampling*) now follow a point of the scene instead of a pixel, and its path is the same in any window.
+- **The words over the graph of the *Noise* lesson**, in Spanish, were cut short in a window 1280 pixels wide.
 
 ## [2.2.0] - 2026-12-29
 

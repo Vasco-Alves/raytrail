@@ -448,7 +448,7 @@
 		"window": "ventana",
 		"the average of %d: %s": "la media de %d: %s",
 		"the sum: %s": "la suma: %s",
-		"the guess, as the points come in": "la estimación, a medida que llegan los puntos",
+		"the guess, as the points come in": "la estimación, punto a punto",
 		"one point in each cell of a grid": "un punto en cada celda de una cuadrícula",
 		"shape": "forma",
 		"the sum:": "la suma:",
