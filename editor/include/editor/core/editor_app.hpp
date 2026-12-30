@@ -78,6 +78,10 @@ namespace editor {
 		void draw_toolbar();
 		void draw_status_bar();
 		void draw_raytracer_settings();
+		// The noise filter's row, in the Raytracer Settings and in the export dialogs: one
+		// setting. Without an image to filter (`image` false: a debug view), or a GPU to do
+		// it, it's disabled and its help says why.
+		void draw_noise_filter_row(bool image, const char* help);
 		void draw_modals();
 		// PNG-export + animation-render dialogs and their progress/render loops
 		// (defined in editor_offline_render.cpp).
@@ -427,6 +431,7 @@ namespace editor {
 			raytrail::systems::RaytracerSystem::Compare compare = raytrail::systems::RaytracerSystem::Compare::None;
 			float compare_split = 0.5f;
 			raytrail::render::Shown triangles_shown = raytrail::render::Shown::Lit;
+			bool noise_filter = false;
 			float aperture = 0.0f, focus_distance = 10.0f;
 			int cost_scale = 50;
 			float noise_scale = 0.1f;

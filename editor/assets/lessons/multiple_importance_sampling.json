@@ -75,7 +75,7 @@
         {
             "title": "Each way's share",
             "text": [
-                "The marked pixel's path, played back. Where its bounce ray lands on the big light, the caption says what share of the light's glow it adds; the shadow ray aimed at the same light counted the rest.",
+                "The marked point's path, played back. Where its bounce ray lands on the big light, the caption says what share of the light's glow it adds; the shadow ray aimed at the same light counted the rest.",
                 "Click the shadow ray toward the big light: the Path Inspector gives its share too. For any direction, the two shares add up to all of the light."
             ],
             "try": [
@@ -83,7 +83,7 @@
             ],
             "setup": {
                 "compare": "off",
-                "inspect": { "at": [ -0.917, 0.0, 2.458 ] },
+                "inspect": { "point": [ -0.917, 0.0, 2.458 ] },
                 "play": true,
                 "trail_view": true
             }

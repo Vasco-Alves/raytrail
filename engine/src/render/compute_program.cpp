@@ -186,4 +186,17 @@ namespace raytrail::render {
 		m_State = State::None;
 	}
 
+	void image_writes_barrier() {
+		constexpr unsigned int kGlTextureFetchBarrierBit = 0x00000008;
+		constexpr unsigned int kGlShaderImageAccessBarrierBit = 0x00000020;
+		constexpr unsigned int kGlTextureUpdateBarrierBit = 0x00000100;
+		using MemoryBarrierFn = void (RAYTRAIL_GL_APIENTRY*)(unsigned int);
+		static const MemoryBarrierFn barrier = [] {
+			MemoryBarrierFn fn = nullptr;
+			if (!load(fn, "glMemoryBarrier")) raytrail::logger::warn("glMemoryBarrier unavailable: GPU samples may read stale data");
+			return fn;
+		}();
+		if (barrier) barrier(kGlShaderImageAccessBarrierBit | kGlTextureFetchBarrierBit | kGlTextureUpdateBarrierBit);
+	}
+
 } // namespace raytrail::render

@@ -86,6 +86,9 @@ namespace editor {
 		void draw_inverse_cdf(FigureCanvas& c, const lessons::Figure& f);
 		void draw_mis_weights(FigureCanvas& c, const lessons::Figure& f);
 		void draw_roulette(FigureCanvas& c, const lessons::Figure& f);
+		// And its noise filter (learn/figures_filter.cpp).
+		void draw_noise_filter(FigureCanvas& c, const lessons::Figure& f);
+		void draw_filter_passes(FigureCanvas& c, const lessons::Figure& f);
 		// Speed (learn/figures_speed.cpp).
 		void draw_slabs(FigureCanvas& c, const lessons::Figure& f);
 		void draw_box_3d(FigureCanvas& c, const lessons::Figure& f);
@@ -123,8 +126,9 @@ namespace editor {
 		bool pick_ray_target();
 		// And for a light figure's.
 		bool pick_light_target();
-		// And for a figure of Less noise.
+		// And for a figure of Less noise, and of its noise filter.
 		bool pick_noise_target();
+		bool pick_filter_target();
 		// And for one of Speed.
 		bool pick_speed_target();
 		// And for one of drawing with triangles.
@@ -213,7 +217,7 @@ namespace editor {
 		float m_Distance = 2.0f;                // falloff: the screen's distance from the bulb
 		float m_SkyU = 0.62f, m_SkyV = 0.36f;   // sky_map: the direction, as its place on the map
 		float m_SkyTurn = 0.0f;                 // sky_map: the sky's turn, in degrees
-		uint32_t m_SkySeed = 1u;                // sky_map: its draws of directions
+		uint32_t m_SkySamples = 0;              // sky_map: how many directions it has drawn
 		std::vector<ImVec2> m_SkyDots;          // sky_map: the directions drawn, as places on the map
 		float m_SkyDotsTurn = 0.0f;             // the turn they were drawn at
 		float m_Wall[3] = { 0.8f, 0.2f, 0.2f }; // tint: the wall's colour, its albedo
@@ -239,6 +243,9 @@ namespace editor {
 		float m_Aim = -0.45f;           // mis_weights: the direction marked, in radians from the normal
 		float m_Lobe = 0.12f;           // mis_weights: the lobe's width, in radians
 		float m_Weight = 1.0f;          // roulette: a path that goes on carries its light times this
+		float m_FilterSamples = 4.0f;   // noise_filter: the picture's samples per pixel
+		int m_PixelX = 38, m_PixelY = 20; // noise_filter: the pixel marked, across the picture and down it
+		float m_Passes = 4.0f;          // filter_passes: how many
 
 		// Speed's figures.
 		float m_Play = 0.0f;       // bvh, growth, cut: how long what they show has been playing

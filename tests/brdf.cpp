@@ -53,12 +53,12 @@ namespace {
 		for (const Case& c : kCases) {
 			if (c.roughness < 0.05f) continue; // the lobe is nearly a delta: f and pdf are huge
 			const Shading s = make_shading(kNormal, tilt(kNormal, c.theta), c.color, c.roughness, c.metallic);
-			uint32_t seed = 12345u;
+			RandomPairs random{ 12345u };
 			int checked = 0;
 			for (int i = 0; i < 2000; ++i) {
 				Vector3 l, w;
 				bool specular;
-				if (!brdf_sample(s, 1.0f, seed, l, w, specular)) continue;
+				if (!brdf_sample(s, 1.0f, random.pair(), l, w, specular)) continue;
 				const Vector3 f_all = brdf_eval(s, l, s.alpha);
 				const Vector3 f_diffuse = brdf_eval(s, l, 0.0f);
 				const float n_l = Vector3DotProduct(s.n, l);
@@ -81,13 +81,13 @@ namespace {
 			const Shading s = make_shading(kNormal, tilt(kNormal, c.theta), c.color, c.roughness, c.metallic);
 			const int n = 400000;
 
-			uint32_t seed = 777u;
+			RandomPairs random{ 777u };
 			double sampled = 0.0;
 			int kept = 0;
 			for (int i = 0; i < n; ++i) {
 				Vector3 l, w;
 				bool specular;
-				if (brdf_sample(s, s.p_spec, seed, l, w, specular)) {
+				if (brdf_sample(s, s.p_spec, random.pair(), l, w, specular)) {
 					sampled += w.y;
 					++kept;
 				}
@@ -96,11 +96,12 @@ namespace {
 
 			Vector3 t, b;
 			orthonormal_basis(s.n, t, b);
-			seed = 4242u;
+			random = { 4242u };
 			double uniform = 0.0, pdf_integral = 0.0;
 			for (int i = 0; i < n; ++i) {
-				const float z = random_float(seed);
-				const float phi = 2.0f * PI * random_float(seed);
+				const Vector2 u = random.pair();
+				const float z = u.x;
+				const float phi = 2.0f * PI * u.y;
 				const float r = std::sqrt(std::max(0.0f, 1.0f - z * z));
 				const Vector3 l = Vector3Normalize(Vector3Add(Vector3Add(Vector3Scale(t, r * std::cos(phi)),
 					Vector3Scale(b, r * std::sin(phi))), Vector3Scale(s.n, z)));
@@ -128,13 +129,13 @@ namespace {
 				for (float f0 : { 0.04f, 1.0f }) {
 					// Metallic, so F0 is the base colour.
 					const Shading s = make_shading(n, tilt(n, std::acos(n_v)), { f0, f0, f0 }, roughness, 1.0f);
-					uint32_t seed = 31u;
+					RandomPairs random{ 31u };
 					double sum = 0.0;
 					const int count = 50000;
 					for (int i = 0; i < count; ++i) {
 						Vector3 l, w;
 						bool specular;
-						if (brdf_sample(s, 1.0f, seed, l, w, specular)) sum += w.y;
+						if (brdf_sample(s, 1.0f, random.pair(), l, w, specular)) sum += w.y;
 					}
 					const double actual = sum / count;
 					const double fit = specular_albedo(s.f0, s.n_v, roughness).y;
@@ -156,13 +157,13 @@ namespace {
 			for (float metallic : { 0.0f, 0.5f, 1.0f }) {
 				for (float theta : { 0.0f, 0.6f, 1.2f, 1.5f }) {
 					const Shading s = make_shading(kNormal, tilt(kNormal, theta), { 1.0f, 1.0f, 1.0f }, roughness, metallic);
-					uint32_t seed = 99u;
+					RandomPairs random{ 99u };
 					double albedo = 0.0;
 					const int n = 100000;
 					for (int i = 0; i < n; ++i) {
 						Vector3 l, w;
 						bool specular;
-						if (brdf_sample(s, s.p_spec, seed, l, w, specular)) albedo += w.y;
+						if (brdf_sample(s, s.p_spec, random.pair(), l, w, specular)) albedo += w.y;
 					}
 					albedo /= n;
 					check(albedo <= 1.02, "a white surface reflects at most what it receives", albedo, 1.0);
@@ -183,11 +184,11 @@ namespace {
 			for (float theta : { 0.0f, 1.55f, 1.5707f }) {
 				for (float roughness : { 0.0f, 0.2f, 1.0f }) {
 					const Shading s = make_shading(n, tilt(n, theta), { 1.0f, 0.5f, 0.2f }, roughness, 0.5f);
-					uint32_t seed = 5u;
+					RandomPairs random{ 5u };
 					for (int i = 0; i < 2000; ++i) {
 						Vector3 l, w;
 						bool specular;
-						if (!brdf_sample(s, s.p_spec, seed, l, w, specular)) continue;
+						if (!brdf_sample(s, s.p_spec, random.pair(), l, w, specular)) continue;
 						check(finite(l) && finite(w), "sampled direction and weight are finite");
 						check(std::abs(Vector3Length(l) - 1.0f) < 1e-3f, "sampled direction is unit length", Vector3Length(l), 1.0);
 						check(finite(brdf_eval(s, l, std::max(s.alpha, SHARP_ALPHA))), "eval is finite");

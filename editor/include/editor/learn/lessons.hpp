@@ -209,6 +209,15 @@
 //                  paths played out, what they bring back with and without the roulette;
 //                  "weight": the bet, going on with a chance q carrying w times the light,
 //                  as an area, q wide and w tall, and its average; w on a slider.
+//   "noise_filter": a small noisy picture and the same one filtered, each with how far it is
+//                  from the finished one; a pixel marked, dragged, and the ones that count for
+//                  it. The filter averages them all alike, but for what it is told of them:
+//                  "shape": which way each faces, and how far it is; "paint": its colour, the
+//                  albedo; "light": how noisy it is. "samples": how many the picture has per
+//                  pixel, on a slider.
+//   "filter_passes": a row of the picture and what each of the filter's passes makes of it,
+//                  reading five pixels, one, two, four and eight apart; the way down of the
+//                  one under the mouse. "passes": how many, on a slider.
 //   "slabs":       a box and a ray aimed at it, and under them the times t it is between
 //                  the box's sides (it sweeps by itself until dragged). "shape": a shape of
 //                  triangles in the box, and what is tested; "slab": between the left and
@@ -330,6 +339,8 @@
 //                  ({k}; random: 0.25, 0.5 or 0.75)
 //   "roulette":    { "fair": q }: a path goes on with the chance q: set w so that, on
 //                  average, it carries the light it had ({k}; random: one of a few)
+//   "filter_passes": { "reach": k }: set as few passes as it takes for the pixel k away to
+//                  count ({k}; random: 1 to 30)
 //   "slabs":       { "through": k }: aim the ray so that it is in the box for k units ({k};
 //                  random: 1 to 3, by halves)
 //   "bvh":         { "walk": k }: for the k-th of twelve rays, click the leaves whose shapes
@@ -368,9 +379,11 @@
 //   "samples":        how many samples the preview accumulates (1-500)
 //   "max_bounces":    bounces per path (1-16)
 //   "features":       { "gi", "soft_shadows", "reflections", "refraction": true or false }
-//   "techniques":     { "nee", "cosine", "roulette", "mis", "bvh": true or false }
-//   "compare":        "off", "nee", "cosine", "roulette", "mis" or "bvh": splits the view;
-//                     "triangles": past the split, the real-time view
+//   "techniques":     { "nee", "cosine", "roulette", "mis", "spread", "bvh": true or false }
+//   "noise_filter":   true smooths what is left of the image's noise (Raytracer Settings > Sampling)
+//   "compare":        "off", "nee", "cosine", "roulette", "mis", "spread", "bvh" or "filter" (the
+//                     noise filter): splits the view; "triangles": past the split, the real-time
+//                     view
 //   "compare_split":  where the split is, across the image (0-1)
 //   "triangles":      what the real-time view shows there: the "image", "each" triangle in a
 //                     colour of its own, or the "distances"
@@ -462,7 +475,8 @@ namespace editor::lessons {
 		std::optional<int> samples;
 		std::optional<int> max_bounces;
 		std::optional<bool> gi, soft_shadows, reflections, refraction;
-		std::optional<bool> nee, cosine, roulette, mis, bvh;
+		std::optional<bool> nee, cosine, roulette, mis, spread, bvh;
+		std::optional<bool> noise_filter;
 		std::optional<Compare> compare;
 		std::optional<float> compare_split;
 		std::optional<raytrail::render::Shown> triangles;
@@ -484,7 +498,7 @@ namespace editor::lessons {
 			Space, Cross, Matrix, Transform, Frames, Projection,
 			Normal, Closest, PixelSamples, Scatter, Gamma, Reflect, Refract, Camera, Lens,
 			Shadow, Lambert, Falloff, SkyMap, Bounce, Tint, Series, Hemisphere,
-			MonteCarlo, Estimator, InverseCdf, MisWeights, Roulette,
+			MonteCarlo, Estimator, InverseCdf, MisWeights, Roulette, NoiseFilter, FilterPasses,
 			Slabs, Box3d, Bvh, Growth, BoxChance, Cut, Copies,
 			Coverage, Barycentric, PerspectiveMix, DepthBuffer, DepthSteps, Journey, Clip, Faces,
 			Facets, Highlight, ShadowMap };

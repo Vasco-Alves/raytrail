@@ -119,8 +119,8 @@ namespace editor::lessons {
 
 		const std::pair<const char*, Compare> kCompares[] = {
 			{ "off", Compare::None }, { "nee", Compare::Nee }, { "cosine", Compare::Cosine },
-			{ "roulette", Compare::Roulette }, { "mis", Compare::Mis }, { "bvh", Compare::Bvh },
-			{ "triangles", Compare::Triangles },
+			{ "roulette", Compare::Roulette }, { "mis", Compare::Mis }, { "spread", Compare::Spread },
+			{ "bvh", Compare::Bvh }, { "filter", Compare::Filter }, { "triangles", Compare::Triangles },
 		};
 
 		const std::pair<const char*, Shown> kShown[] = {
@@ -233,6 +233,8 @@ namespace editor::lessons {
 			{ "inverse_cdf", Figure::Kind::InverseCdf, { "pdf", "samples" }, { { "send", 1, "a number" } } },
 			{ "mis_weights", Figure::Kind::MisWeights, { "weights", "roughness" }, { { "split", 1, "a number" } } },
 			{ "roulette", Figure::Kind::Roulette, { "chance", "average", "weight" }, { { "fair", 1, "a number" } } },
+			{ "noise_filter", Figure::Kind::NoiseFilter, { "shape", "paint", "light", "samples" }, {} },
+			{ "filter_passes", Figure::Kind::FilterPasses, { "passes" }, { { "reach", 1, "a number" } } },
 			{ "slabs", Figure::Kind::Slabs, { "shape", "slab", "slabs" }, { { "through", 1, "a number" } } },
 			{ "box_3d", Figure::Kind::Box3d, {}, {} },
 			{ "bvh", Figure::Kind::Bvh, { "tree", "walk" }, { { "walk", 1, "a number" } } },
@@ -401,7 +403,8 @@ namespace editor::lessons {
 						{ "reflections", &s.reflections }, { "refraction", &s.refraction } });
 				else if (key == "techniques")
 					get_flags(value, key, { { "nee", &s.nee }, { "cosine", &s.cosine }, { "roulette", &s.roulette },
-						{ "mis", &s.mis }, { "bvh", &s.bvh } });
+						{ "mis", &s.mis }, { "spread", &s.spread }, { "bvh", &s.bvh } });
+				else if (key == "noise_filter") s.noise_filter = get_bool(value, key);
 				else if (key == "compare") s.compare = get_name(value, key, kCompares);
 				else if (key == "compare_split") s.compare_split = get_number(value, key, 0.0f, 1.0f);
 				else if (key == "triangles") s.triangles = get_name(value, key, kShown);
@@ -873,7 +876,8 @@ namespace editor::lessons {
 		s.samples = 100;
 		s.max_bounces = 4;
 		s.gi = s.soft_shadows = s.reflections = s.refraction = true;
-		s.nee = s.cosine = s.roulette = s.mis = s.bvh = true;
+		s.nee = s.cosine = s.roulette = s.mis = s.spread = s.bvh = true;
+		s.noise_filter = false;
 		s.compare = Compare::None;
 		s.compare_split = 0.5f;
 		s.triangles = Shown::Lit;
@@ -910,7 +914,9 @@ namespace editor::lessons {
 		take(base.cosine, over.cosine);
 		take(base.roulette, over.roulette);
 		take(base.mis, over.mis);
+		take(base.spread, over.spread);
 		take(base.bvh, over.bvh);
+		take(base.noise_filter, over.noise_filter);
 		take(base.compare, over.compare);
 		take(base.compare_split, over.compare_split);
 		take(base.triangles, over.triangles);

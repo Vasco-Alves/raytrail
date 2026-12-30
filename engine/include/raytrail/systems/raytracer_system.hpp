@@ -9,6 +9,7 @@
 #include <raytrail/render/environment_map.hpp>
 #include <raytrail/render/gpu_timer.hpp>
 #include <raytrail/render/gpu_types.hpp>
+#include <raytrail/render/noise_filter.hpp>
 #include <raytrail/render/path_record.hpp>
 #include <raytrail/scene/environment.hpp>
 #include <algorithm>
@@ -87,7 +88,7 @@ namespace raytrail::systems {
 		bool       compiling() const { return m_Compiling; }
 		// The build `view` renders with through the BVH or not, with a sky that
 		// has a map or not, is compiled.
-		bool       gpu_build_ready(DebugView view, bool bvh, bool map) const { return build_of(view, bvh, map).program.id() != 0; }
+		bool       gpu_build_ready(DebugView view, bool bvh, bool map) const { return build_of(kernel_of(view), bvh, map).program.id() != 0; }
 		// Returns false (and logs an error) when the file can't be written.
 		bool       export_to_png(const std::string& filepath);
 
@@ -189,6 +190,26 @@ namespace raytrail::systems {
 		bool  accumulate = true;
 		int   preview_samples = 50;
 		float resolution_scale = 0.5f;
+
+		// --- Noise filter (render/noise_filter.hpp) ---
+		// Smooths what is left of the noise in the image, once its samples are averaged and
+		// before the tone curve: in the Image view and in RT Play. It runs on the GPU,
+		// whichever of the two traces, and leaves the samples as they are: off again, the
+		// image is as it was. It does need more of each than the image, the square of its
+		// light and what it saw on the way (the guides), so an accumulation that began
+		// without them starts over, once, when it's turned on. Off, none of it is made or run.
+		bool noise_filter = false;
+		// Filter only the finished image, with the last of the samples asked for; those before
+		// it show as they are. For an export, which nobody watches: filtering an image takes as
+		// long as a few samples.
+		bool filter_finished_only = false;
+		// The GPU can: it has the filter's shaders and, as far as is known, they compile.
+		bool can_filter() const { return gpu_ready() && m_Filter.has_source() && !m_FilterFailed; }
+		// The image shows filtered, or one side of the split does.
+		bool filtering() const { return filters(debug_view, compare); }
+		// What the filter works from, read back from the GPU once the image has all its samples
+		// (empty: they weren't traced for it). For the tests, which compare it with filter_noise.
+		raytrail::render::NoisyImage noisy_image() const;
 
 		// --- Real-time play settings ---
 		// Used by render_realtime_frame (the editor's "RT Play" mode and the
@@ -338,6 +359,11 @@ namespace raytrail::systems {
 		//            way only: a lobe sharper than SHARP_ROUGHNESS by the bounce,
 		//            the others by the shadow ray, so glossy reflections of large
 		//            emitters are noisier.
+		//   spread   the random numbers of a pixel's samples, spread evenly over what
+		//            each choice can give (Sobol's points, with Owen's scrambling:
+		//            low-discrepancy sampling). Off, independent numbers, which bunch
+		//            up here and leave gaps there: the same image, noisier, the more
+		//            so the more samples there are.
 		//   bvh      every ray finds what it hits through the BVH. Off, it tests
 		//            every shape in turn (a model still walks its own BVH of
 		//            triangles, or the GPU would take seconds a frame): the same
@@ -349,18 +375,21 @@ namespace raytrail::systems {
 			bool cosine = true;
 			bool roulette = true;
 			bool mis = true;
+			bool spread = true;
 			bool bvh = true;
 			bool operator==(const Techniques&) const = default;
 			int bits() const { // as the kernel reads them (the BVH's is its build, not a bit it reads)
-				return (nee ? 1 : 0) | (cosine ? 2 : 0) | (roulette ? 4 : 0) | (mis ? 8 : 0) | (bvh ? 16 : 0);
+				return (nee ? 1 : 0) | (cosine ? 2 : 0) | (roulette ? 4 : 0) | (mis ? 8 : 0) | (bvh ? 16 : 0) | (spread ? 32 : 0);
 			}
 		};
 		Techniques techniques;
 		// Split screen: from `compare_split` of the width (0..1) on, the image
-		// renders with one technique the other way, to compare the two. Triangles is
-		// for a host that shows its rasterized view there (render::render_world): the
-		// tracer's own image is whole, the same as without a comparison.
-		enum class Compare { None, Nee, Cosine, Roulette, Mis, Bvh, Triangles };
+		// renders with one technique the other way, to compare the two. Filter shows the
+		// same samples there with the noise filter the other way (noise_filter).
+		// Triangles is for a host that shows its rasterized view there
+		// (render::render_world): the tracer's own image is whole, the same as
+		// without a comparison.
+		enum class Compare { None, Nee, Cosine, Roulette, Mis, Spread, Bvh, Filter, Triangles };
 		Compare compare = Compare::None;
 		float compare_split = 0.5f;
 		// The techniques of that side: the others', with the compared one the other way.
@@ -370,6 +399,7 @@ namespace raytrail::systems {
 			else if (c == Compare::Cosine) t.cosine = !t.cosine;
 			else if (c == Compare::Roulette) t.roulette = !t.roulette;
 			else if (c == Compare::Mis) t.mis = !t.mis;
+			else if (c == Compare::Spread) t.spread = !t.spread;
 			else if (c == Compare::Bvh) t.bvh = !t.bvh;
 			return t;
 		}
@@ -379,15 +409,21 @@ namespace raytrail::systems {
 			return std::clamp(static_cast<int>(std::lround(compare_split * static_cast<float>(width))), 0, width);
 		}
 		// The first one that renders with the compared techniques (none: the width).
-		int compare_column(int width) const { return compare == Compare::Triangles ? width : split_column(width); }
+		int compare_column(int width) const {
+			return compare == Compare::Filter || compare == Compare::Triangles ? width : split_column(width);
+		}
 		// The techniques column x of a width-wide image renders with.
 		Techniques techniques_at(int x, int width) const { return x < compare_column(width) ? techniques : compared_techniques(); }
 		// The GPU has every build `view` needs with these techniques and this
 		// comparison (each side's, through the BVH or not), under the sky as last
-		// taken: showing it that way compiles nothing.
+		// taken and with the noise filter as it's set: showing it that way compiles
+		// nothing.
 		bool gpu_builds_ready(DebugView view, const Techniques& tech, Compare cmp) const {
-			const auto ready = [&](bool bvh) { return gpu_build_ready(view, bvh, m_EnvMap != nullptr); };
-			return ready(tech.bvh) && (cmp == Compare::None || ready(flipped(tech, cmp).bvh));
+			const bool filtered = filters(view, cmp);
+			const auto ready = [&](Kernel kind, bool bvh) { return build_of(kind, bvh, m_EnvMap != nullptr).program.id() != 0; };
+			const Kernel kind = filtered ? Kernel::Noise : kernel_of(view);
+			return ready(kind, tech.bvh) && (cmp == Compare::None || ready(kind, flipped(tech, cmp).bvh))
+				&& (!filtered || (ready(Kernel::Guides, true) && m_Filter.state() == raytrail::render::ComputeProgram::State::Ready));
 		}
 
 		// What one sample of the whole image takes, in milliseconds: the GPU's time, or
@@ -436,7 +472,7 @@ namespace raytrail::systems {
 		// `tech`: the techniques it's traced with (those of its side of the image).
 		// `record`, when given, receives a vertex for every ray (the path inspector);
 		// `rays`, when given, counts the rays the path traces (the Bounces view).
-		Vector3 trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, const Techniques& tech,
+		Vector3 trace_ray(const raytrail::raytracing::Ray& ray, int depth, raytrail::raytracing::RandomPairs& random, const Techniques& tech,
 			float bounce_pdf = 0.0f, Vector3 throughput = Vector3{ 1.0f, 1.0f, 1.0f },
 			raytrail::raytracing::PathRecord* record = nullptr, int* rays = nullptr, const Vector3* left_from = nullptr);
 		// The bounces whose light trace_ray adds, and how much of each: it
@@ -452,7 +488,7 @@ namespace raytrail::systems {
 
 		// One sample of a debug view for a camera ray, on the CPU: the value the
 		// view averages (store_debug in raytracer.comp does the same).
-		Vector3 debug_sample(DebugView view, const raytrail::raytracing::Ray& ray, uint32_t& seed, const Techniques& tech);
+		Vector3 debug_sample(DebugView view, const raytrail::raytracing::Ray& ray, raytrail::raytracing::RandomPairs& random, const Techniques& tech);
 
 		// Visibility along a shadow ray: colored transmittance reaching the light
 		// (zero if an opaque surface blocks it; tinted by any glass it crosses).
@@ -480,7 +516,7 @@ namespace raytrail::systems {
 		// rays find what blocks them through the BVH.
 		// `sky`: a shadow ray toward the sky's map too (sky_sampled).
 		// `shadows`, when given, receives every light sample that got a shadow ray.
-		Vector3 direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, uint32_t& seed,
+		Vector3 direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, raytrail::raytracing::RandomPairs& random,
 			float p_spec, bool cosine, bool mis, bool bvh, bool sky, std::vector<raytrail::raytracing::ShadowSample>* shadows = nullptr);
 
 		// The scene's sky along `dir` (unit length), as last taken (m_Environment):
@@ -496,7 +532,11 @@ namespace raytrail::systems {
 		// ambient fill and the mirror's reflection, which counts all it finds.)
 		bool sky_sampled() const { return m_EnvMap && m_EnvMap->can_sample() && enable_indirect; }
 
-		raytrail::raytracing::Ray generate_camera_ray(int x, int y, int width, int height, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform, uint32_t frame_count, uint32_t& seed);
+		raytrail::raytracing::Ray generate_camera_ray(int x, int y, int width, int height, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform, raytrail::raytracing::RandomPairs& random);
+
+		// The random numbers of a pixel's sample k in an accumulation that starts from
+		// scratch, as on_update draws them, by the techniques of the pixel's side.
+		raytrail::raytracing::RandomPairs pixel_random(int x, int y, int width, int sample) const;
 
 	private:
 		int m_Width = 0;
@@ -616,10 +656,42 @@ namespace raytrail::systems {
 		raytrail::render::GpuTimer m_SampleTimer;
 		float m_CpuSampleMs = -1.0f;
 		bool m_SampledOnGpu = true;
-		void render_gpu_path(raytrail::Registry& registry, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform);
+
+		// --- Noise filter ---
+		raytrail::render::NoiseFilter m_Filter;
+		bool m_FilterFailed = false; // a shader it needs didn't compile: the image goes without
+		// Whether the image shows filtered, or a part of it: what noise_filter and Compare ask.
+		bool filters(DebugView view, Compare cmp) const {
+			return view == DebugView::Image && (noise_filter || cmp == Compare::Filter) && can_filter();
+		}
+		// The samples accumulated so far have what the filter needs: decided with the first,
+		// and kept until they start over, so that turning it off and on again takes no more.
+		bool m_ForFilter = false;
+		bool m_Burst = false;      // in render_realtime_frame, whose every image is a finished one
+		int  m_Guides = 0;         // samples of the guides so far; of them, those that are
+		int  m_ExtraGuides = 0;    // more than the image has
+		int  m_OwnGuides = 0;      // the image's samples whose own have been traced
+		int  m_FilteredAt = 0;     // the samples the filtered image was made from (0: none is)
+		// How the image shows, to draw it again only when it changes.
+		struct Shown {
+			int samples = 0, split = 0;
+			bool left = false, right = false; // filtered, on each side of the split
+			bool operator==(const Shown&) const = default;
+		};
+		Shown m_ShownAs;
+		std::vector<Vector4> m_CpuSums; // the CPU's accumulation, on its way to the GPU
+		// The image is to be filtered at so many samples: all of them, or enough more than the
+		// last time.
+		bool filter_due(int samples) const;
+		// The guides of the samples traced since the last time, of the `samples` there are, and
+		// some more if the image is short of them; once the filter needs them, or there are a
+		// few to trace in one go.
+		void add_guides(const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform, int samples);
+		// Draws the image from the accumulation of so many samples, filtered where it should.
+		void draw_filtered(int samples);
 
 		// Compute-shader uniform locations, queried once when a build is ready
-		// instead of every frame — render_gpu_path runs every frame
+		// instead of every frame — trace_on_gpu runs every frame
 		// in RT Play, and a glGetUniformLocation per uniform per frame is pure
 		// overhead since the locations never change.
 		struct GpuUniformLocs {
@@ -637,6 +709,7 @@ namespace raytrail::systems {
 			int debug_view = -1, debug_scale = -1; // the debug build only
 			int noise_scale = -1;                  // the Noise build only
 			int num_primitives = -1;               // the builds without the BVH only
+			int first_frame = -1, guide_samples = -1, guide_enough = -1; // the guides' only
 		};
 		static void cache_gpu_uniform_locations(unsigned int program, GpuUniformLocs& loc);
 
@@ -647,7 +720,9 @@ namespace raytrail::systems {
 			Image,     // the image, and its light by bounce
 			CameraRay, // the views of the camera ray's hit: Normals, Albedo, BVH Cost
 			Bounces,   // the whole path, and how far it went
-			Noise,     // the image's trace, with the squares of its samples summed
+			Noise,     // the image's trace, with the squares of its samples summed: also what
+			           // the noise filter works from
+			Guides,    // and what that filter goes by: what each sample sees, no light traced
 			Count
 		};
 		static Kernel kernel_of(DebugView view) {
@@ -662,17 +737,29 @@ namespace raytrail::systems {
 		// technique switched off); and of those that trace paths, [1] for a sky with
 		// an HDR map (ENV_MAP), whose code would make an image under a gradient sky
 		// 3% slower on an Intel UHD (measured).
+		// The guides, which say what is there and not how fast it is found, are always
+		// traced through the BVH.
 		Build m_Builds[static_cast<size_t>(Kernel::Count)][2][2];
-		const Build& build_of(DebugView view, bool bvh, bool map) const {
-			return m_Builds[static_cast<size_t>(kernel_of(view))][bvh ? 0 : 1][map && traces_paths(view) ? 1 : 0];
+		const Build& build_of(Kernel kind, bool bvh, bool map) const {
+			return m_Builds[static_cast<size_t>(kind)][bvh || kind == Kernel::Guides ? 0 : 1][map && kind != Kernel::CameraRay ? 1 : 0];
 		}
-		Build& build_of(DebugView view, bool bvh, bool map) {
-			return const_cast<Build&>(static_cast<const RaytracerSystem*>(this)->build_of(view, bvh, map));
+		Build& build_of(Kernel kind, bool bvh, bool map) {
+			return const_cast<Build&>(static_cast<const RaytracerSystem*>(this)->build_of(kind, bvh, map));
 		}
-		// The build a view renders with now, through the BVH or not: starts
-		// compiling it the first time, and says how it's going.
-		raytrail::render::ComputeProgram::State update_build(DebugView view, bool bvh);
+		// One of them, for the sky there is now: starts compiling it the first time,
+		// and says how it's going.
+		raytrail::render::ComputeProgram::State update_build(Kernel kind, bool bvh);
 		void unload_builds();
+		// The samples that the guides' build takes in one go (guide_samples in raytracer.comp):
+		// `own` of the image's, from the `first` on, and `extras` that it doesn't have.
+		struct GuideSamples {
+			int first = 1, own = 0, first_extra = 1, extras = 0;
+			bool enough = false; // there are guides enough: its own go to the image's sums only
+		};
+		// Traces a sample of every pixel on the GPU, the accumulation's `m_FrameCount`-th, and
+		// adds it to its sums; or, the guides' build, all of `guides` to theirs.
+		void trace_on_gpu(Kernel kind, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform,
+			const GuideSamples& guides);
 	};
 
 } // namespace raytrail::systems

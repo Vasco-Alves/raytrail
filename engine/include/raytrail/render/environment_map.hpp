@@ -15,6 +15,8 @@
 // bilinear, wrapping across (u) and clamped at the poles (v), as the GPU's
 // sampler filters (raytracer.comp's sample_sky, sky.fs).
 
+#include "raytrail/render/random.hpp"
+
 #include <raylib.h>
 
 #include <cstdint>
@@ -61,10 +63,10 @@ namespace raytrail::render {
 
 		// Whether it has light to sample.
 		bool can_sample() const { return !alias.empty(); }
-		// Draws a direction by the sky's light (four random numbers from `seed`):
-		// a unit `dir`, turned by `rotation_degrees`, and the density it was drawn
-		// with, per unit solid angle. False when it can't sample.
-		bool sample(uint32_t& seed, float rotation_degrees, Vector3& dir, float& pdf) const;
+		// Draws a direction by the sky's light, with two random numbers: a unit
+		// `dir`, turned by `rotation_degrees`, and the density it was drawn with,
+		// per unit solid angle. False when it can't sample.
+		bool sample(const raytrail::raytracing::RandomBits& bits, float rotation_degrees, Vector3& dir, float& pdf) const;
 		// That density for any unit direction: the texels' chances blended there
 		// (chance_at) times the texels in all, over the solid angle a texel's
 		// (u, v) square covers there, 2 pi^2 sin(polar) / (W H). 0 when it can't

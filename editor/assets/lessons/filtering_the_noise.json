@@ -1,0 +1,121 @@
+{
+    "title": "Filtering the noise",
+    "summary": "When there is no time for more samples: each pixel averaged with the ones that are like it, and how a filter tells the noise from edges, paint and shadows.",
+    "scene": "scenes/room.json",
+    "steps": [
+        {
+            "title": "Borrowed samples",
+            "text": [
+                "The room, with 4 samples per pixel. Halving this noise takes 16, and halving it again, 64. A frame of a game, or each frame of an animation, can't always wait for them.",
+                "But look at the back wall. Each of its pixels had its own luck, and they all show the same wall, under nearly the same light: what a pixel's neighbours found says something about it too. The average of 25 of them is as good as 100 samples, without tracing one more path. Borrowing samples like that, once the image is traced, is what a **noise filter** does, also called a *denoiser*."
+            ],
+            "try": [
+                "Turn Noise Filter on (Raytracer Settings, Sampling), then off and on again: the samples stay as they are, and only how they are shown changes."
+            ],
+            "setup": {
+                "camera": { "position": [ 0.0, 2.0, 7.6 ], "target": [ 0.0, 1.95, 0.0 ], "fov": 42 },
+                "sky": 0,
+                "ambient": 0,
+                "samples": 4
+            }
+        },
+        {
+            "title": "Averaging them all",
+            "text": [
+                "A small picture, to see it pixel by pixel. On the left, as its 4 samples have it; on the right, each pixel averaged with those around it. The violet shows which ones count for the marked pixel: the brighter, the more. The numbers say how far each picture is from the finished one, and how many samples would get it as near.",
+                "The noise is gone, and nearly everything else with it. An average of pixels that show different things is a blur: the wall takes light from the ball, and the ball from the wall."
+            ],
+            "try": [
+                "Drag the marked pixel across the picture: the ones that count go with it, whatever they show."
+            ],
+            "figure": { "kind": "noise_filter" }
+        },
+        {
+            "title": "Only the same surface",
+            "text": [
+                "What's noisy is the light, which a path has to find. Which surface a pixel shows isn't: the ray from the camera is enough to tell which way it faces and how far away it is. They are the filter's **guides**.",
+                "So a pixel counts for less the more its surface differs from the marked one's: $$w = e^{-d^2}$$ where $d$ is how much their normals and their distances differ, leaving out the slope of a floor that gets farther row by row. When both are the same, $w$ is 1; past an edge, it's next to nothing. The violet stops at the edges now, and so does the blur."
+            ],
+            "try": [
+                "Drag the marked pixel onto the board: the wall behind it faces the same way and has the same colour, and only the distance tells them apart.",
+                "Drag it onto the ball: few pixels around there face nearly the same way, so few count, and the ball keeps more of its noise than the wall."
+            ],
+            "figure": { "kind": "noise_filter", "show": [ "shape" ] }
+        },
+        {
+            "title": "The paint aside",
+            "text": [
+                "The last picture lost the floor's tiles: they face the same way, and side by side they are as far away. Their colours differ, but the light that falls on them hardly does: a dark tile just gives less of it back. That share is its **albedo**, and the camera's ray finds it too.",
+                "So the filter takes the paint off before it averages. It divides each pixel by its albedo, and what's left is the light alone; it averages that, and multiplies by the albedo at the end. No average can blur a texture then, and the tiles are back. It compares the albedos as well: where the colour changes, the surface often does too."
+            ],
+            "try": [
+                "Drag the marked pixel from a light tile to a dark one: only the tiles of its own colour count."
+            ],
+            "figure": { "kind": "noise_filter", "show": [ "shape", "paint" ] }
+        },
+        {
+            "title": "Noise or shadow?",
+            "text": [
+                "One thing was still missing: the shadows. No guide knows about them, since the wall in the shade is the same wall. Only the light can tell, and the light is what's noisy.",
+                "But how noisy it is can be known. A pixel's own samples say how far their average may be from the truth: about $\\sigma/\\sqrt{N}$, as in *Noise*. When two pixels differ by no more than that explains, it's luck, and they count for each other; when they differ by much more, it's a shadow, and they don't. The board's shadow is back on the wall."
+            ],
+            "try": [
+                "Drag the marked pixel into that shadow, on the right: the pixels in the light hardly count any more.",
+                "Raise $N$, the samples: the less noise there is, the finer the differences the filter can tell, and the nearer the picture gets."
+            ],
+            "figure": { "kind": "noise_filter", "show": [ "shape", "paint", "light", "samples" ] }
+        },
+        {
+            "title": "Many pixels, few reads",
+            "text": [
+                "With so few samples a pixel needs hundreds of others, and reading hundreds of them for every pixel takes too long. So the filter reads 25 at a time, in four passes. The first reads the 5 by 5 pixels around each one. The second does the same with what the first made, two pixels apart, and each of those already has 25 in it. The third reads them four apart, and the fourth eight.",
+                "The figure is one row of the picture, at the top, and what each pass makes of it: each pixel comes from five of those above it, or from 25 in the whole picture. In all, 100 reads, and 3721 pixels that count. The method is called *à trous*, French for \"with holes\"."
+            ],
+            "try": [
+                "Move the mouse along the top row: the yellow line is how that pixel's light gets to the bottom.",
+                "Take passes away with the slider: with each one less, light gets there from about half as far."
+            ],
+            "figure": { "kind": "filter_passes", "show": [ "passes" ] }
+        },
+        {
+            "title": "Your turn",
+            "text": [
+                "The first pass reads up to 2 pixels away, the second 4 further, the third 8 and the fourth 16. With $n$ passes, light gets to a pixel from as far as $$2 + 4 + \\ldots + 2^n = 2\\,(2^n - 1)$$ pixels."
+            ],
+            "task": "The yellow pixel is {k} away. Set as few passes as it takes for its light to get to the bottom.",
+            "figure": { "kind": "filter_passes", "show": [ "passes" ], "goal": { "reach": "random" } }
+        },
+        {
+            "title": "Raytrail's filter",
+            "text": [
+                "The view is split: filtered on the left, as its 4 samples have it on the right. Raytrail's filter does all that the figures showed. It also holds back pixels far brighter than everything around them, and it sets aside what the camera sees directly, through glass or in a mirror, such as a lamp or the sky: that isn't light on a surface.",
+                "It takes about as long however many samples the image has, so it's worth most where samples are dear: a game, an animation, a slow graphics card. In a scene as simple as this one, a fast card traces hundreds of samples in a blink."
+            ],
+            "try": [
+                "Drag the line in the view across the balls."
+            ],
+            "setup": {
+                "compare": "filter",
+                "noise_filter": true
+            }
+        },
+        {
+            "title": "What it gets wrong",
+            "text": [
+                "A filtered image isn't quite the image. What the filter can't tell from noise, it smooths as well. Where little light arrives, up in the corners and near the ceiling, it leaves soft blotches, different ones in each frame of an animation. A faint reflection goes with the noise, and a pixel on an edge, with few like it around, keeps some of its own.",
+                "Only more samples cure that. The more there are, the less noise is left to smooth, and the nearer the two images are: with the filter on, the image still settles on the right one."
+            ],
+            "try": [
+                "Raise Preview Samples (Raytracer Settings, Sampling) to 16, then to 64, and watch the blotches fade."
+            ],
+            "setup": {
+                "compare": "off"
+            }
+        }
+    ],
+    "references": [
+        { "title": "Edge-Avoiding À-Trous Wavelet Transform for fast Global Illumination Filtering", "by": "Holger Dammertz, Daniel Sewtz, Johannes Hanika and Hendrik Lensch", "url": "https://jo.dreggn.org/home/2010_atrous.pdf" },
+        { "title": "Spatiotemporal Variance-Guided Filtering: Real-Time Reconstruction for Path-Traced Global Illumination", "by": "Christoph Schied and others", "url": "https://cg.ivd.kit.edu/svgf.php" },
+        { "title": "Open Image Denoise, a filter made with neural networks", "by": "Intel", "url": "https://www.openimagedenoise.org/" }
+    ]
+}

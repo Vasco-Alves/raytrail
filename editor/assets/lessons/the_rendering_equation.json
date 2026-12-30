@@ -48,14 +48,14 @@
             "title": "Light arriving is light leaving",
             "text": [
                 "$L_i$, the light arriving at $\\mathbf{P}$ along a direction $\\omega$, is the light leaving the first point $\\mathbf{Q}$ that direction meets, back toward $\\mathbf{P}$: $$L_i(\\mathbf{P}, \\omega) = L_o(\\mathbf{Q}, -\\omega)$$ And $\\mathbf{Q}$'s light comes from everything round it, by the same equation. The unknown is on both sides: the equation is recursive, and every bounce of a path is one more turn of it.",
-                "Beside this page, a pixel's path again, from the camera to the ceiling, down to the floor and on: at each point it meets, one more turn of the equation."
+                "Beside this page, a path again, from the camera to the ceiling, down to the floor and on: at each point it meets, one more turn of the equation."
             ],
             "try": [
                 "Press play in the Path Inspector to follow the path a step at a time."
             ],
             "figure": { "kind": "hemisphere", "show": [ "light", "recursion" ] },
             "setup": {
-                "inspect": { "at": [ 1.1, 4.0, 1.0 ] },
+                "inspect": { "point": [ -0.46, 4.0, -0.94 ] },
                 "path_samples": 0,
                 "path_steps": 0,
                 "play": true

@@ -174,17 +174,27 @@ namespace raytrail::render {
 		return top + (bottom - top) * fy;
 	}
 
-	bool EnvironmentMap::sample(uint32_t& seed, float rotation_degrees, Vector3& dir, float& pdf) const {
+	bool EnvironmentMap::sample(const raytrail::raytracing::RandomBits& bits, float rotation_degrees, Vector3& dir, float& pdf) const {
 		if (!can_sample()) return false;
-		// The texel, as raytracer.comp's sample_env draws it (the same random numbers in the same order).
+		// The texel, as raytracer.comp's sample_env draws it: the first number picks
+		// one, the second keeps it or takes its alias, and what is left of each is as
+		// random.
 		const uint32_t n = static_cast<uint32_t>(alias.size());
-		uint32_t i = raytrail::raytracing::pcg_hash(seed) % n;
-		if (raytrail::raytracing::random_float(seed) >= alias_keep[i]) i = alias[i];
+		const uint64_t picked = static_cast<uint64_t>(bits.x) * n;
+		uint32_t i = static_cast<uint32_t>(picked >> 32);
+		Vector2 r = raytrail::raytracing::RandomBits{ static_cast<uint32_t>(picked), bits.y }.unit();
+		const float keep = alias_keep[i];
+		if (r.y < keep) {
+			r.y /= keep;
+		} else {
+			r.y = std::min((r.y - keep) / (1.0f - keep), 1.0f);
+			i = alias[i];
+		}
 		// A point under its tent: its centre, moved along each axis by an offset
 		// drawn from the tent (wrapping across; folded back at a pole, where the
 		// lookup clamps, so the density there is the clamped blend too).
-		const float u = (static_cast<float>(i % width) + 0.5f + tent(raytrail::raytracing::random_float(seed))) / static_cast<float>(width);
-		float v = (static_cast<float>(i / width) + 0.5f + tent(raytrail::raytracing::random_float(seed))) / static_cast<float>(height);
+		const float u = (static_cast<float>(i % width) + 0.5f + tent(r.x)) / static_cast<float>(width);
+		float v = (static_cast<float>(i / width) + 0.5f + tent(r.y)) / static_cast<float>(height);
 		if (v < 0.0f) v = -v;
 		else if (v > 1.0f) v = 2.0f - v;
 		const float s = std::sin(v * PI);

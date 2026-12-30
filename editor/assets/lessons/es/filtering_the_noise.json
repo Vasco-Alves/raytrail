@@ -1,0 +1,96 @@
+{
+	"title": "Filtrar el ruido",
+	"summary": "Cuando no hay tiempo para más muestras: cada píxel, promediado con los que se le parecen, y cómo distingue un filtro el ruido de los bordes, la pintura y las sombras.",
+	"steps": [
+		{
+			"title": "Muestras prestadas",
+			"text": [
+				"La habitación, con 4 muestras por píxel. Reducir este ruido a la mitad cuesta 16, y otra vez a la mitad, 64. Un fotograma de un juego, o cada uno de los de una animación, no siempre puede esperarlas.",
+				"Pero mira la pared del fondo. Cada uno de sus píxeles ha tenido su propia suerte, y todos muestran la misma pared, bajo casi la misma luz: lo que han encontrado los vecinos de un píxel también dice algo de él. La media de 25 de ellos vale lo que 100 muestras, sin trazar ni un camino más. Tomar muestras prestadas así, con la imagen ya trazada, es lo que hace un **filtro de ruido**, en inglés *denoiser*."
+			],
+			"try": [
+				"Activa el Filtro de ruido (Ajustes del trazador, Muestreo), y luego desactívalo y vuelve a activarlo: las muestras siguen como estaban, y solo cambia cómo se muestran."
+			]
+		},
+		{
+			"title": "La media de todos",
+			"text": [
+				"Una imagen pequeña, para verlo píxel a píxel. A la izquierda, tal como la dejan sus 4 muestras; a la derecha, cada píxel promediado con los que lo rodean. El violeta muestra cuáles cuentan para el píxel marcado: cuanto más brillante, más cuenta. Los números dicen cuánto se aleja cada imagen de la terminada, y con cuántas muestras se acercaría lo mismo.",
+				"El ruido se ha ido, y casi todo lo demás con él. Una media de píxeles que muestran cosas distintas es un borrón: la pared toma luz de la bola, y la bola, de la pared."
+			],
+			"try": [
+				"Arrastra el píxel marcado por la imagen: los que cuentan van con él, muestren lo que muestren."
+			]
+		},
+		{
+			"title": "Solo la misma superficie",
+			"text": [
+				"Lo que tiene ruido es la luz, que un camino tiene que encontrar. Qué superficie muestra un píxel, no: con el rayo de la cámara basta para saber hacia dónde mira y a qué distancia está. Son las **guías** del filtro.",
+				"Así que un píxel cuenta menos cuanto más se diferencia su superficie de la del marcado: $$w = e^{-d^2}$$ donde $d$ es cuánto difieren sus normales y sus distancias, sin contar la inclinación de un suelo que se aleja fila a fila. Cuando las dos son iguales, $w$ vale 1; al otro lado de un borde, casi nada. Ahora el violeta se detiene en los bordes, y el borrón también."
+			],
+			"try": [
+				"Arrastra el píxel marcado hasta la tabla: la pared de detrás mira hacia el mismo lado y es del mismo color, y solo las distingue la distancia.",
+				"Arrástralo hasta la bola: allí hay pocos píxeles alrededor que miren casi hacia el mismo lado, así que cuentan pocos, y la bola conserva más ruido que la pared."
+			]
+		},
+		{
+			"title": "La pintura, aparte",
+			"text": [
+				"En la imagen anterior, el suelo perdió las baldosas: miran hacia el mismo lado, y las que se tocan están a la misma distancia. Sus colores son distintos, pero la luz que les llega apenas cambia: una baldosa oscura solo devuelve menos. Esa fracción es su **albedo**, y el rayo de la cámara también la averigua.",
+				"Así que el filtro quita la pintura antes de promediar. Divide cada píxel por su albedo, y lo que queda es solo la luz; promedia eso, y al final multiplica por el albedo. Así ninguna media puede emborronar una textura, y las baldosas han vuelto. Además, compara los albedos: donde cambia el color, muchas veces cambia también la superficie."
+			],
+			"try": [
+				"Arrastra el píxel marcado de una baldosa clara a una oscura: solo cuentan las baldosas de su mismo color."
+			]
+		},
+		{
+			"title": "¿Ruido o sombra?",
+			"text": [
+				"Aún faltaba una cosa: las sombras. Ninguna guía sabe de ellas, porque la pared a la sombra es la misma pared. Solo puede decirlo la luz, y la luz es lo que tiene ruido.",
+				"Pero cuánto ruido tiene se puede saber. Las propias muestras de un píxel dicen cuánto puede alejarse su media de la verdad: alrededor de $\\sigma/\\sqrt{N}$, como en *Ruido*. Cuando dos píxeles no difieren más de lo que eso explica, es azar, y cuentan el uno para el otro; cuando difieren mucho más, es una sombra, y no cuentan. La sombra de la tabla ha vuelto a la pared."
+			],
+			"try": [
+				"Arrastra el píxel marcado hasta esa sombra, a la derecha: los píxeles iluminados ya casi no cuentan.",
+				"Sube $N$, las muestras: cuanto menos ruido hay, más finas son las diferencias que distingue el filtro, y más se acerca la imagen."
+			]
+		},
+		{
+			"title": "Muchos píxeles, pocas lecturas",
+			"text": [
+				"Con tan pocas muestras, un píxel necesita cientos de otros, y leer cientos de ellos para cada píxel lleva demasiado tiempo. Así que el filtro lee 25 cada vez, en cuatro pasadas. La primera lee los 5 por 5 píxeles alrededor de cada uno. La segunda hace lo mismo con lo que ha dejado la primera, pero de dos en dos píxeles, y cada uno de esos ya lleva 25 dentro. La tercera los lee de cuatro en cuatro, y la cuarta, de ocho en ocho.",
+				"La figura es una fila de la imagen, arriba, y lo que hace de ella cada pasada: cada píxel sale de cinco de los que tiene encima, o de 25 en la imagen entera. En total, 100 lecturas y 3721 píxeles que cuentan. El método se llama *à trous*, «con agujeros» en francés."
+			],
+			"try": [
+				"Mueve el ratón por la fila de arriba: la línea amarilla es el camino que sigue la luz de ese píxel hasta abajo.",
+				"Quita pasadas con el deslizador: con cada una de menos, la luz llega desde la mitad de lejos, más o menos."
+			]
+		},
+		{
+			"title": "Te toca",
+			"text": [
+				"La primera pasada lee hasta a 2 píxeles de distancia; la segunda, 4 más allá; la tercera, 8, y la cuarta, 16. Con $n$ pasadas, a un píxel le llega luz desde una distancia de hasta $$2 + 4 + \\ldots + 2^n = 2\\,(2^n - 1)$$ píxeles."
+			],
+			"task": "El píxel amarillo está a {k} de distancia. Pon las mínimas pasadas con las que su luz llega hasta abajo."
+		},
+		{
+			"title": "El filtro de Raytrail",
+			"text": [
+				"La vista está partida: filtrada a la izquierda, y tal como la dejan sus 4 muestras a la derecha. El filtro de Raytrail hace todo lo que han mostrado las figuras. También frena los píxeles mucho más brillantes que todo lo que los rodea, y aparta lo que la cámara ve directamente, a través de un cristal o en un espejo, como una lámpara o el cielo: eso no es luz sobre una superficie.",
+				"Tarda más o menos lo mismo tenga las muestras que tenga la imagen, así que compensa sobre todo donde las muestras son caras: un juego, una animación, una gráfica lenta. En una escena tan sencilla como esta, una gráfica rápida traza cientos de muestras en un abrir y cerrar de ojos."
+			],
+			"try": [
+				"Arrastra la línea de la vista por encima de las bolas."
+			]
+		},
+		{
+			"title": "En qué se equivoca",
+			"text": [
+				"Una imagen filtrada no es exactamente la imagen. Lo que el filtro no distingue del ruido, también lo suaviza. Donde llega poca luz, arriba en las esquinas y cerca del techo, deja manchas suaves, distintas en cada fotograma de una animación. Un reflejo tenue se va con el ruido, y un píxel de un borde, con pocos parecidos alrededor, conserva parte del suyo.",
+				"Eso solo lo curan más muestras. Cuantas más hay, menos ruido queda por suavizar, y más se parecen las dos imágenes: con el filtro activado, la imagen también acaba siendo la correcta."
+			],
+			"try": [
+				"Sube las Muestras de la vista previa (Ajustes del trazador, Muestreo) a 16, luego a 64, y mira cómo se desvanecen las manchas."
+			]
+		}
+	]
+}

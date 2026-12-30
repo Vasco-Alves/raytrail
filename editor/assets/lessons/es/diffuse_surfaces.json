@@ -16,7 +16,8 @@
 			"title": "Como dice el coseno",
 			"text": [
 				"Las superficies mate de verdad no son exactamente así. La **ley de Lambert** dice que la luz que envía una superficie así en una dirección es proporcional al coseno del ángulo que forma esa dirección con la normal: el máximo recto hacia fuera, cada vez menos hacia la superficie y nada a lo largo de ella. Así que los rebotes deberían salir más a menudo cerca de la normal: en cada dirección, en proporción al coseno de su ángulo.",
-				"*Ray Tracing in One Weekend* los elige con un truco ingenioso: un punto al azar sobre una esfera de radio 1 apoyada en la superficie en $\\mathbf{P}$, con centro en $\\mathbf{P} + \\mathbf{n}$. La dirección de $\\mathbf{P}$ a ese punto sale justo como dice el coseno. El path tracer de Raytrail hace lo mismo, `normalize(n + r)`, con `r` un vector unitario aleatorio. En la figura, la circunferencia es esa esfera, cortada por el centro: en cada dirección, llega tan lejos como la proporción de rebotes que salen hacia allí."
+				"*Ray Tracing in One Weekend* los elige con un truco ingenioso: un punto al azar sobre una esfera de radio 1 apoyada en la superficie en $\\mathbf{P}$, con centro en $\\mathbf{P} + \\mathbf{n}$. La dirección de $\\mathbf{P}$ a ese punto sale justo como dice el coseno: en código, `normalize(n + r)`, con `r` un vector unitario aleatorio. En la figura, la circunferencia es esa esfera, cortada por el centro: en cada dirección, llega tan lejos como la proporción de rebotes que salen hacia allí.",
+				"El path tracer de Raytrail saca las mismas direcciones de otra manera: un punto al azar de un disco de radio 1 apoyado en la superficie, alrededor de $\\mathbf{P}$, que sube en vertical hasta la semiesfera que tiene encima (el **método de Malley**)."
 			],
 			"try": [
 				"Fíjate en cómo las barras crecen hasta tomar la forma de la curva: más altas en el centro, a lo largo de la normal, y bajando hasta desaparecer a los lados."

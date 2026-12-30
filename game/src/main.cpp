@@ -63,6 +63,7 @@ namespace {
 		int rt_samples_per_frame = 8;
 		int rt_bounces = 3;
 		bool rt_lock_noise_pattern = true;
+		bool rt_noise_filter = false;
 		float rt_firefly_clamp = 20.0f;
 		bool rt_soft_shadows = true;
 		bool rt_reflections = true;
@@ -90,6 +91,7 @@ namespace {
 				cfg.rt_samples_per_frame = rt.value("samples_per_frame", cfg.rt_samples_per_frame);
 				cfg.rt_bounces = rt.value("bounces", cfg.rt_bounces);
 				cfg.rt_lock_noise_pattern = rt.value("lock_noise_pattern", cfg.rt_lock_noise_pattern);
+				cfg.rt_noise_filter = rt.value("noise_filter", cfg.rt_noise_filter);
 				cfg.rt_firefly_clamp = rt.value("firefly_clamp", cfg.rt_firefly_clamp);
 				cfg.rt_soft_shadows = rt.value("soft_shadows", cfg.rt_soft_shadows);
 				cfg.rt_reflections = rt.value("reflections", cfg.rt_reflections);
@@ -143,6 +145,7 @@ namespace {
 				m_Raytracer = std::make_unique<raytrail::systems::RaytracerSystem>();
 				m_Raytracer->play_samples_per_frame = m_Config.rt_samples_per_frame;
 				m_Raytracer->lock_noise_pattern = m_Config.rt_lock_noise_pattern;
+				m_Raytracer->noise_filter = m_Config.rt_noise_filter;
 				m_Raytracer->max_bounces = m_Config.rt_bounces;
 				m_Raytracer->resolution_scale = m_Config.rt_resolution_scale;
 				m_Raytracer->exposure = m_Config.exposure;
@@ -158,7 +161,7 @@ namespace {
 				m_Raytracer->on_start(internal_w(raytrail::get_window_width()), internal_h(raytrail::get_window_height()));
 				raytrail::logger::info("Renderer: raytraced (" + std::to_string(m_Raytracer->get_width()) + "x"
 					+ std::to_string(m_Raytracer->get_height()) + " internal, "
-					+ std::to_string(m_Config.rt_samples_per_frame) + " spp/frame)");
+					+ std::to_string(m_Config.rt_samples_per_frame) + " spp/frame" + (m_Config.rt_noise_filter ? ", noise filter)" : ")"));
 			}
 
 			// The runtime IS play mode: start simulating immediately.

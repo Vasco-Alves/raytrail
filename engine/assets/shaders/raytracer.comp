@@ -1,8 +1,20 @@
 #version 430 core
 
+#ifndef GUIDES
 layout(rgba8, binding = 0) uniform image2D img_output;
 // Running sum of the linear (pre-tonemap) samples, in full float precision.
 layout(rgba32f, binding = 1) uniform image2D img_accum;
+#else
+// The build for the noise filter's guides (at the end of the file), which draws nothing: the
+// running sums of what its samples see, as render::NoisyImage describes them.
+layout(rgba32f, binding = 0) uniform image2D img_own_albedo;
+layout(rgba32f, binding = 1) uniform image2D img_own_seen;
+layout(rgba32f, binding = 2) uniform image2D img_albedo;
+layout(rgba32f, binding = 3) uniform image2D img_seen;
+layout(rgba32f, binding = 4) uniform image2D img_faces;
+layout(rgba32f, binding = 5) uniform image2D img_ground;
+layout(r32f,    binding = 6) uniform image2D img_ground_squares;
+#endif
 
 // ============================================================================
 // WRITTEN FOR A GPU
@@ -34,10 +46,10 @@ layout(rgba32f, binding = 1) uniform image2D img_accum;
 //   No array indexed at run time but walk_stack, whose comment tells why. A second
 //   stack: 1.8 times slower.
 //
-// And there is a size not to pass: over some 4,000 instructions in the builds for a sky
+// And there is a size not to pass: over some 4,200 instructions in the builds for a sky
 // with a map, or 3,700 in the others, NVIDIA's compiler gives a thread fewer registers
 // and keeps what doesn't fit in memory, whatever was added, even code that never runs:
-// 1.3 times slower. The largest of each, Noise's, have 3,944 and 3,472.
+// from 1.05 to 1.3 times slower. The largest of each, Noise's, have 4,000 and 3,568.
 
 // ============================================================================
 // MEMORY STRUCTURES (must match gpu_types.hpp exactly)
@@ -106,8 +118,17 @@ uniform vec3  cam_fwd;
 uniform vec3  cam_up;
 uniform vec3  cam_right;
 uniform float cam_fov_scale;
+#ifndef GUIDES
 uniform uint  frame_count;
 uniform uint  total_frames;
+#else
+// The guides' build takes several samples at once: these two go from one to the next.
+uint frame_count = 1u, total_frames = 0u;
+uniform uint  first_frame;   // the first sample's total_frames
+uniform ivec4 guide_samples; // which it takes, counting from 1 as frame_count: of the image's own,
+                             // y from the x-th on; and w more, from the z-th on, past its last
+uniform int   guide_enough;  // 1: there are guides enough, and its own count only for the image
+#endif
 uniform int   max_bounces;
 uniform int   num_point_lights;
 uniform int   num_dir_lights;
@@ -179,8 +200,9 @@ float bounce_weight(int bounce) {
 // Techniques (RaytracerSystem::Techniques, the lab's toggles): bit 1 next
 // event estimation, 2 cosine-weighted diffuse bounces (else uniform over the
 // hemisphere), 4 the Russian roulette, 8 multiple importance sampling of the
-// emitters (with next event estimation, soft shadows and GI). All on for the
-// image as usual. A uniform, not chosen per pixel: holding one more value
+// emitters (with next event estimation, soft shadows and GI), 32 each pixel's
+// random numbers spread evenly over its samples (else independent ones). All on
+// for the image as usual. A uniform, not chosen per pixel: holding one more value
 // through the loop would make the kernel 4% slower (measured). So the split
 // screen is two dispatches, each over its columns (column_offset to column_end)
 // with its side's techniques; without one, a dispatch covers every column.
@@ -191,6 +213,7 @@ const int TECH_NEE = 1;
 const int TECH_COSINE = 2;
 const int TECH_ROULETTE = 4;
 const int TECH_MIS = 8;
+const int TECH_SPREAD = 32;
 
 #ifdef NO_BVH
 // The build without the BVH (Techniques::bvh off): every ray tests every
@@ -259,16 +282,43 @@ uint pcg_hash(inout uint seed) {
     seed = (word >> 22u) ^ word;
     return seed;
 }
-float random_float(inout uint seed) { return float(pcg_hash(seed)) / 4294967295.0; }
-vec3 random_unit_vector(inout uint seed) {
-    vec3 unit = vec3(0.0, 1.0, 0.0);
-    for (int i = 0; i < 32; i++) {
-        vec3 p = vec3(random_float(seed)*2.0-1.0, random_float(seed)*2.0-1.0, random_float(seed)*2.0-1.0);
-        float lsq = dot(p, p);
-        if (lsq > 0.001 && lsq <= 1.0) { unit = p * inversesqrt(lsq); break; }
-    }
-    return unit;
+// Owen's scrambling (1995) of a number whose bits come in reverse: each one is flipped or
+// not by those below it alone. By hashing (Laine and Karras 2011, with Vegdahl's constants).
+uint owen_scramble(uint x, uint seed) {
+    x ^= x * 0x3d20adeau;
+    x += seed;
+    x *= (seed >> 16u) | 1u;
+    x ^= x * 0x05526c56u;
+    x ^= x * 0x53a22864u;
+    return x;
 }
+// The next two random numbers of the path, in 32 bits each (RandomPairs on the CPU: the same
+// ones). A path takes a pair for each choice it makes: a point of a light, where a bounce
+// goes, whether it goes on.
+// Independent numbers bunch up here and leave gaps there, and much of an image's noise is
+// that. So the pairs that a pixel's samples take for the same choice are points of Sobol's
+// sequence: the first 4, 16, 64... of them, and each as many that follow, fall one to each
+// cell of a grid over the unit square. `seed` is then the same in all those samples (see
+// main). Its hash, another for each choice, shuffles the order they take the points in, so
+// that one choice tells nothing of the next, and scrambles the points, so that each pixel
+// has its own (Burley 2020). With a new seed in each sample, they are independent numbers.
+uvec2 random_bits(inout uint seed) {
+    uint h = pcg_hash(seed);
+    uint i = bitfieldReverse(owen_scramble(bitfieldReverse(frame_count - 1u), h * 0x9E3779B9u));
+    // Point i, with its bits in reverse: x is i, and y the product of its bits and Pascal's
+    // triangle, odd or even.
+    uint y = i ^ (i >> 16u);
+    y ^= (y >> 8u) & 0x00FF00FFu;
+    y ^= (y >> 4u) & 0x0F0F0F0Fu;
+    y ^= (y >> 2u) & 0x33333333u;
+    y ^= (y >> 1u) & 0x55555555u;
+    return bitfieldReverse(uvec2(owen_scramble(i, h), owen_scramble(y, bitfieldReverse(h))));
+}
+// The same, from 0 to 1 (never 1).
+vec2 to_unit(uvec2 bits) { return vec2(bits >> 8u) * (1.0 / 16777216.0); }
+vec2 random_pair(inout uint seed) { return to_unit(random_bits(seed)); }
+// A point of the unit disk, drawn evenly.
+vec2 in_disk(vec2 u) { return sqrt(u.x) * vec2(cos(2.0 * PI * u.y), sin(2.0 * PI * u.y)); }
 float halton(uint index, uint base) {
     float f = 1.0, r = 0.0;
     while (index > 0u) { f /= float(base); r += f * float(index % base); index /= base; }
@@ -300,21 +350,26 @@ float env_chance(float u, float v) {
 float env_tent(float r) {
     return r < 0.5 ? sqrt(2.0 * r) - 1.0 : 1.0 - sqrt(2.0 * (1.0 - r));
 }
-// A direction drawn by the sky's light, the same random numbers in the same
-// order as EnvironmentMap::sample: a texel picked uniformly, kept or traded
-// for its alias by the alias table (so each comes with a chance in proportion
-// to its light), then a point under its tent (folded back at the poles). And
-// its density per unit solid angle: the chances blended there, times the
-// texels in all, over 2 pi^2 sin(polar).
+// A direction drawn by the sky's light, as EnvironmentMap::sample draws it: a
+// texel picked uniformly, kept or traded for its alias by the alias table (so
+// each comes with a chance in proportion to its light), then a point under its
+// tent (folded back at the poles). Two random numbers do: what is left of each
+// once it has chosen is as random as it was. And its density per unit solid
+// angle: the chances blended there, times the texels in all, over 2 pi^2
+// sin(polar).
 vec3 env_direction(float u, float v);
-bool sample_env(inout uint seed, out vec3 dir, out float pdf) {
+bool sample_env(uvec2 bits, out vec3 dir, out float pdf) {
     uint w = uint(env_size.x);
     uint n = w * uint(env_size.y);
-    uint i = pcg_hash(seed) % n;
+    uint i, left;
+    umulExtended(bits.x, n, i, left); // bits.x / 2^32 of the texels: how many whole ones, and the rest
     vec4 e = texelFetch(env_sampling, ivec2(int(i % w), int(i / w)), 0);
-    if (random_float(seed) >= e.r) i = uint(e.g);
-    float u = (float(i % w) + 0.5 + env_tent(random_float(seed))) / float(env_size.x);
-    float v = (float(i / w) + 0.5 + env_tent(random_float(seed))) / float(env_size.y);
+    vec2 r = to_unit(uvec2(left, bits.y));
+    bool keep = r.y < e.r;
+    r.y = keep ? r.y / e.r : (r.y - e.r) / (1.0 - e.r);
+    if (!keep) i = uint(e.g);
+    float u = (float(i % w) + 0.5 + env_tent(r.x)) / float(env_size.x);
+    float v = (float(i / w) + 0.5 + env_tent(min(r.y, 1.0))) / float(env_size.y);
     v = v < 0.0 ? -v : (v > 1.0 ? 2.0 - v : v);
     float s = sin(v * PI);
     pdf = s > 0.0 ? env_chance(u, v) * float(n) / (2.0 * PI * PI * s) : 0.0;
@@ -791,23 +846,20 @@ void orthonormal_basis(vec3 n, out vec3 t, out vec3 b) {
 }
 
 // A microfacet normal drawn from the normals of the GGX surface that are
-// visible from v (local space, z up), as in Heitz 2018.
-vec3 sample_ggx_vndf(vec3 v, float a, float u1, float u2) {
+// visible from v (local space, z up), as in Heitz 2018, by a point drawn in the
+// unit disk.
+vec3 sample_ggx_vndf(vec3 v, float a, vec2 p) {
     // The view direction stretched to the hemisphere configuration, and a basis
     // around it (any one when it is the pole).
     vec3 vh = normalize(vec3(a * v.x, a * v.y, v.z));
     float lensq = vh.x * vh.x + vh.y * vh.y;
     vec3 t1 = lensq > 0.0 ? vec3(-vh.y, vh.x, 0.0) * inversesqrt(lensq) : vec3(1.0, 0.0, 0.0);
     vec3 t2 = cross(vh, t1);
-    // A point on the projected area of the visible hemisphere.
-    float r = sqrt(clamp(u1, 0.0, 1.0));
-    float phi = 2.0 * PI * u2;
-    float p1 = r * cos(phi);
+    // Moved onto the projected area of the visible hemisphere.
     float s = 0.5 * (1.0 + vh.z);
-    float p2 = (1.0 - s) * sqrt(max(0.0, 1.0 - p1 * p1)) + s * r * sin(phi);
+    p.y = (1.0 - s) * sqrt(max(0.0, 1.0 - p.x * p.x)) + s * p.y;
     // Back onto the hemisphere, then unstretched.
-    float p3 = sqrt(max(0.0, 1.0 - p1 * p1 - p2 * p2));
-    vec3 nh = t1 * p1 + t2 * p2 + vh * p3;
+    vec3 nh = t1 * p.x + t2 * p.y + vh * sqrt(max(0.0, 1.0 - dot(p, p)));
     return normalize(vec3(a * nh.x, a * nh.y, max(0.0, nh.z)));
 }
 
@@ -900,9 +952,10 @@ vec3 brdf_eval(vec3 n, vec3 v, GPUMaterial mat, vec3 l, float p_light, bool mis)
 // false, uniformly over the hemisphere). weight is f * cos / pdf of the lobe
 // taken, divided by the chance of taking it, and pdf that lobe's density for l
 // times that chance (multiple importance sampling weighs with it). False when
-// the direction falls below the surface: the path ends there.
+// the direction falls below the surface: the path ends there. Two random numbers
+// do: what is left of the first once it has picked the lobe is as random.
 bool brdf_sample(vec3 n, vec3 v, GPUMaterial mat, bool reflections, bool cosine,
-                 inout uint seed, out vec3 l, out vec3 weight, out bool specular, out float pdf) {
+                 vec2 u, out vec3 l, out vec3 weight, out bool specular, out float pdf) {
     float m = clamp(mat.metallic, 0.0, 1.0);
     float n_v = max(dot(n, v), 1e-4);
     vec3 f0 = specular_f0(mat.base_color, m);
@@ -912,15 +965,15 @@ bool brdf_sample(vec3 n, vec3 v, GPUMaterial mat, bool reflections, bool cosine,
     float ws = luminance(E);
     float wd = luminance(mat.base_color * (vec3(1.0) - E)) * (1.0 - m);
     float p_spec = reflections ? ((ws + wd > 0.0) ? ws / (ws + wd) : 1.0) : 0.0;
-    specular = random_float(seed) < p_spec;
+    specular = u.x < p_spec;
+    u.x = min(specular ? u.x / p_spec : (u.x - p_spec) / (1.0 - p_spec), 1.0);
+    vec2 p = in_disk(u);
+    vec3 t, b;
+    orthonormal_basis(n, t, b);
     bool above;
     if (specular) {
         float alpha = ggx_alpha(mat.roughness);
-        vec3 t, b;
-        orthonormal_basis(n, t, b);
-        float u1 = random_float(seed);
-        float u2 = random_float(seed);
-        vec3 hl = sample_ggx_vndf(vec3(dot(v, t), dot(v, b), n_v), alpha, u1, u2);
+        vec3 hl = sample_ggx_vndf(vec3(dot(v, t), dot(v, b), n_v), alpha, p);
         vec3 h = t * hl.x + b * hl.y + n * hl.z;
         float v_h = dot(v, h);
         l = normalize(h * (2.0 * v_h) - v); // v mirrored about h
@@ -933,10 +986,12 @@ bool brdf_sample(vec3 n, vec3 v, GPUMaterial mat, bool reflections, bool cosine,
     } else {
         float p_diffuse = 1.0 - p_spec;
         above = p_diffuse > 0.0;
-        // Cosine-weighted: f * cos / pdf is the albedo itself. Uniform over the
-        // hemisphere (pdf 1/2pi): the albedo times 2 cos.
-        vec3 r = random_unit_vector(seed);
-        l = cosine ? normalize(n + r) : (dot(r, n) < 0.0 ? -r : r);
+        // Cosine-weighted, the point of the disk straight up on the hemisphere (Malley):
+        // f * cos / pdf is the albedo itself. Uniform over the hemisphere (pdf 1/2pi),
+        // the height evenly from 0 to 1: the albedo times 2 cos.
+        float up = 1.0 - u.x;
+        vec3 d = cosine ? vec3(p, sqrt(up)) : vec3(p * sqrt(1.0 + up), up);
+        l = t * d.x + b * d.y + n * d.z;
         weight = mat.base_color * (vec3(1.0) - E) * ((1.0 - m) * (cosine ? 1.0 : 2.0 * dot(n, l)) / p_diffuse);
         pdf = p_diffuse * (cosine ? max(dot(n, l), 0.0) * INV_PI : 0.5 * INV_PI);
     }
@@ -985,20 +1040,20 @@ const float FILLS_VIEW = 1.95;
 // which hard shadows keep, with its distance, and goes out as the drawn one's, with one
 // over its density in omega. False when the plane isn't sampled: from its own plane it's
 // a line, and see FILLS_VIEW.
-bool sample_plane(GPUEmitter em, vec3 lvec, bool mis, inout uint seed, inout vec3 dir, inout float dist, out float omega) {
+bool sample_plane(GPUEmitter em, vec3 lvec, bool mis, vec2 u, inout vec3 dir, inout float dist, out float omega) {
     vec3  to = vec3(dot(lvec, em.along), dot(lvec, em.across), dot(lvec, em.up));
     float h = abs(to.z), v = to.y;
     float t0 = half_tangent(v - em.half_width, h), t1 = half_tangent(v + em.half_width, h);
     bool  ok = h >= 1e-4 && !(mis && t1 - t0 > FILLS_VIEW);
     bool  drawn = ok && soft_shadows == 1;
     if (drawn) {
-        float t = mix(t0, t1, random_float(seed));
+        float t = mix(t0, t1, u.x);
         v = clamp(2.0 * t * h / max(1.0 - t * t, 1e-12), v - em.half_width, v + em.half_width);
     }
     vec3 row = plane_row(em, to, v, t1 - t0);
     omega = row.z;
     if (drawn) {
-        float s = mix(row.x, row.y, random_float(seed));
+        float s = mix(row.x, row.y, u.y);
         float k = sqrt(max(1.0 - s * s, 1e-12)) * inversesqrt(h * h + v * v);
         dir = em.along * s + (em.across * v + em.up * to.z) * k;
         dist = 1.0 / k;
@@ -1074,6 +1129,9 @@ bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout 
     max_t = 1e38;
     stop_t = 1e38;
     target = -1;
+    // Its random numbers, whichever way it draws with them, if it does.
+    uvec2 bits = random_bits(seed);
+    vec2  r = to_unit(bits);
     // What `light` is times, but for the BRDF; and the density ldir was drawn with,
     // 0 for a light no ray can hit.
     float scale = 0.0, unit = 1.0, p_light = 0.0;
@@ -1109,7 +1167,7 @@ bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout 
         // The sky's map, as one more emitter: a direction drawn by its light
         // (sample_env), toward its sun more often than not. It is far away, as a
         // directional light: anything opaque on the way hides it.
-        ok = sample_env(seed, ldir, p_light);
+        ok = sample_env(bits, ldir, p_light);
         light = sample_sky(ldir);
     }
 #endif
@@ -1130,7 +1188,7 @@ bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout 
         float dist = length(lvec), slack = em.radius;
         ldir = lvec / dist;
         if (em.half_length > 0.0) {
-            ok = sample_plane(em, lvec, mis, seed, ldir, dist, scale);
+            ok = sample_plane(em, lvec, mis, r, ldir, dist, scale);
             slack = 0.01 * dist;
         } else {
             // The cone its bounding sphere fills, and its solid angle: 1 - cos_max as
@@ -1157,18 +1215,16 @@ bool sample_light(int i, vec3 from, vec3 normal, vec3 view, int material, inout 
     }
     // In one place for every light: the compiler would write it out once for each.
     if (around) {
-        float r1 = random_float(seed), r2 = random_float(seed);
-        float phi = 2.0 * PI * r2;
-        vec3 a = abs(ldir.x) > 0.9 ? vec3(0,1,0) : vec3(1,0,0);
-        vec3 u = normalize(cross(ldir, a));
-        vec3 v = cross(ldir, u);
+        float phi = 2.0 * PI * r.y;
+        vec3 u, v;
+        orthonormal_basis(ldir, u, v);
         if (directional < 0) {
-            at += (u * cos(phi) + v * sin(phi)) * (disk * sqrt(r1));
+            at += (u * cos(phi) + v * sin(phi)) * (disk * sqrt(r.x));
         } else {
             // Evenly inside the cone. A cos_max of 1 leaves ldir as it is.
-            float cos_t = 1.0 - r1 * (1.0 - cos_max);
+            float cos_t = 1.0 - r.x * (1.0 - cos_max);
             float sin_t = sqrt(max(0.0, 1.0 - cos_t * cos_t));
-            ldir = normalize(u * cos(phi) * sin_t + v * sin(phi) * sin_t + ldir * cos_t);
+            ldir = (u * cos(phi) + v * sin(phi)) * sin_t + ldir * cos_t;
         }
     }
     float falloff = 1.0;
@@ -1249,10 +1305,17 @@ bool scatter_glass(inout Ray ray, HitInfo hit, GPUMaterial glass, inout uint see
     vec3  udir  = normalize(ray.direction);
     float cos_t = min(dot(-udir, hit.normal), 1.0);
     vec3 new_dir = refract(udir, hit.normal, eta); // 0 when the light can't get out: it all reflects
-    bool reflected = new_dir == vec3(0.0) || schlick(cos_t, eta) > random_float(seed);
+    float chance = new_dir == vec3(0.0) ? 1.0 : schlick(cos_t, eta);
+    vec2  u = random_pair(seed);
+    bool  reflected = u.x < chance;
     if (reflected) new_dir = reflect(udir, hit.normal);
-    if (glass.roughness > 0.0)
-        new_dir = normalize(new_dir + random_unit_vector(seed)*glass.roughness);
+    if (glass.roughness > 0.0) {
+        // Moved to a point drawn evenly on a ball around its end (what is left of
+        // the first random number is as random): the unit disk, wrapped around it.
+        u.x = min(reflected ? u.x / chance : (u.x - chance) / (1.0 - chance), 1.0);
+        float up = 1.0 - u.x;
+        new_dir = normalize(new_dir + vec3(in_disk(u) * (2.0 * sqrt(up)), 2.0 * up - 1.0) * glass.roughness);
+    }
     // On the side it goes on by: the surface's own, whatever a model's mixed normal says.
     float side = dot(new_dir, hit.own_normal) < 0.0 ? -hit.lift : hit.lift;
     ray.origin    = ray.origin + ray.direction * hit.t + hit.own_normal * side;
@@ -1309,20 +1372,30 @@ void store_debug(ivec2 px, vec3 value) {
 // ============================================================================
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
+// It begins with the camera ray of this sample of a pixel, and the seed of all its random
+// numbers. The guides' build, which takes several samples in one go, has that part as a
+// function. (Were it one here too, the image's program would grow by three instructions.)
+#ifdef GUIDES
+Ray camera_ray(ivec2 pixel_coords, ivec2 dims, out uint seed) {
+#else
 void main() {
     ivec2 pixel_coords = ivec2(gl_GlobalInvocationID.xy);
     pixel_coords.y += row_offset; // dispatches cover horizontal bands of the image
     pixel_coords.x += column_offset; // and the columns of one side of a split screen
     ivec2 dims = imageSize(img_output);
     if (pixel_coords.x >= min(dims.x, column_end) || pixel_coords.y >= dims.y) return;
+    uint seed;
+#endif
 
-    // Per-pixel, per-sample seed. The frame is hashed rather than added as
-    // frame * constant: an additive seed made pixel i + constant at sample f
-    // replay pixel i's sample f + 1, so pairs of pixels shared all but one of
-    // their random sequences.
+    // Per-pixel seed: for spread samples, the same in all of an accumulation's,
+    // its first one's (see random_bits); else each sample's own. The frame is
+    // hashed rather than added as frame * constant: an additive seed made pixel
+    // i + constant at sample f replay pixel i's sample f + 1, so pairs of pixels
+    // shared all but one of their random sequences.
     uint frame_hash = total_frames;
+    if ((techniques & TECH_SPREAD) != 0) frame_hash -= frame_count - 1u;
     pcg_hash(frame_hash);
-    uint seed = uint(pixel_coords.y * dims.x + pixel_coords.x) ^ frame_hash;
+    seed = uint(pixel_coords.y * dims.x + pixel_coords.x) ^ frame_hash;
 
     float jitter_x = halton(frame_count, 2u) - 0.5;
     float jitter_y = halton(frame_count, 3u) - 0.5;
@@ -1339,13 +1412,13 @@ void main() {
         vec3 focal_point = cam_pos + ray.direction * focus_distance;
         // Per-pixel lens sample (not per-frame): otherwise every pixel shares one lens
         // point each frame and the whole image lurches around instead of blurring.
-        float lens_r = aperture * sqrt(random_float(seed));
-        float lens_a = 2.0 * PI * random_float(seed);
-        vec3 lens_off = cam_right * (cos(lens_a) * lens_r) + cam_up * (sin(lens_a) * lens_r);
+        vec2 lens = in_disk(random_pair(seed)) * aperture;
+        vec3 lens_off = cam_right * lens.x + cam_up * lens.y;
         ray.origin = cam_pos + lens_off;
         ray.direction = normalize(focal_point - ray.origin);
     }
 
+#ifndef GUIDES
 #ifdef DEBUG_CAMERA_RAY
     // Normals, albedo and BVH cost: what the camera ray finds (black where it
     // finds nothing) or what finding it cost. This build leaves out the path.
@@ -1501,7 +1574,7 @@ void main() {
                 float pdf = 0.0;
                 if (enable_indirect == 1) {
                     bounced = brdf_sample(normal, view, mat, enable_reflections == 1, (techniques & TECH_COSINE) != 0,
-                                          seed, new_dir, weight, specular, pdf);
+                                          random_pair(seed), new_dir, weight, specular, pdf);
                 } else if (enable_reflections == 1) {
                     new_dir  = reflect(-view, normal);
                     weight   = specular_albedo(f0, n_v, mat.roughness) * (1.0 - clamp(mat.roughness, 0.0, 1.0));
@@ -1541,7 +1614,7 @@ void main() {
             if (bounce >= 3 && enable_indirect == 1 && (techniques & TECH_ROULETTE) != 0) {
                 float p_continue = min(max(throughput.r, max(throughput.g, throughput.b)), 1.0);
                 if (p_continue < 1.0) {
-                    alive = random_float(seed) < p_continue;
+                    alive = random_pair(seed).x < p_continue;
                     throughput /= p_continue;
                 }
             }
@@ -1593,3 +1666,241 @@ void main() {
 #endif
 #endif
 }
+
+#else
+    return ray;
+}
+
+// ============================================================================
+// THE NOISE FILTER'S GUIDES (render/noise_filter.hpp)
+// ============================================================================
+// Where a pixel's light comes from: the surface it leaves, or what the camera sees straight,
+// the sky or a lamp. Glass and mirrors show others' light, so a guide goes on through them.
+
+// A sample of them, or the sum of several.
+struct Guide {
+    vec4 own_albedo; // what the surface it ended on reflects, of each colour; whether it is one
+    vec4 own_seen;   // the light it saw straight; the square of its luminance
+    vec4 albedo;     // the same two, of both the ways at the first glass
+    vec3 seen;
+    vec4 faces;      // the surface's normal; how much of it is a surface
+    vec4 ground;     // its albedo; one over its distance
+};
+const Guide NO_GUIDE = Guide(vec4(0.0), vec4(0.0), vec4(0.0), vec3(0.0), vec4(0.0), vec4(0.0));
+
+// All that a surface reflects of the light around it: both its lobes.
+vec3 reflectance(GPUMaterial mat, float n_v) {
+    vec3 f0 = specular_f0(mat.base_color, mat.metallic);
+    return diffuse_albedo(mat.base_color, mat.metallic, f0, n_v, mat.roughness) + specular_albedo(f0, n_v, mat.roughness);
+}
+
+// A metal smooth enough to see in it what it reflects, rather than itself.
+bool is_mirror(GPUMaterial mat) {
+    return mat.metallic > 0.5 && mat.roughness < 0.1 && enable_reflections == 1;
+}
+
+// A sample's guide, from the image's own camera ray and random numbers. It looks up to four
+// ways, one ray a turn as main's loop:
+//
+//   0  The way the image's path went: what is divided and taken off the image has to be
+//      what its samples found, no other. So this one draws the same random numbers, in the
+//      same order, as far as that path goes from one mirror or glass to the next.
+//   1  The likeliest way, with no luck in it: through the first glass, unless none goes
+//      through, and the next. To compare pixels by: a guide as noisy as the image is none.
+//   2  What that first glass reflects. The two count each for its part of the light.
+//   3  The image's path again, but the other way at its first glass. What goes back into the
+//      image is these two, each for its part: a glass ball reflects a twentieth of a lamp,
+//      which by luck alone a few samples would see here and miss in the next pixel.
+//
+// Where the camera ray finds neither mirror nor glass, as nearly always, the first is all
+// there is; and it is all that is asked for with `just_own`.
+Guide trace_guide(Ray camera, uint seed, bool just_own) {
+    Guide guide = NO_GUIDE;
+    float reflected = 0.0; // the part of the light that the first glass reflects
+    bool  has_other = false;
+    uint  first_seed = seed;
+
+    Ray   ray = camera;
+    int   way = 0, bounce = 0;
+    float dist = 0.0, part = 1.0, bounce_pdf = 0.0;
+    bool  met_glass = false, met_mirror = false;
+    vec3  through = vec3(1.0), left_from = vec3(0.0);
+    while (way < 4) {
+        HitInfo hit;
+        bool  found = traverse_scene(ray, 1e38, 0.0, -1, hit);
+        bool  goes_on = false, on_surface = false, by_luck = way == 0 || way == 3;
+        vec3  light = vec3(0.0), albedo = vec3(0.0);
+        if (!found) {
+            light = through * sample_sky(ray.direction) * sky_share(ray.direction, bounce_pdf);
+        } else {
+            GPUMaterial mat = load_material(hit.mat_index);
+            float n_v = max(dot(hit.normal, -ray.direction), 1e-4);
+            bool  more = by_luck || bounce < 6; // enough to look through three balls
+            dist += hit.t;
+            if (mat.emission > 0.0) {
+                vec3 dir = ray.origin == left_from ? ray.direction : normalize(ray.origin + ray.direction * hit.t - left_from);
+                light = through * mat.base_color * (mat.emission * emitter_share(left_from, dir, mat, bounce_pdf));
+            } else if (mat.transmission > 0.0 && more) {
+                if (!hit.front_face) through *= absorption(mat, hit.t);
+                float eta  = hit.front_face ? 1.0 / mat.ior : mat.ior;
+                vec3  into = ray.direction, dir = refract(into, hit.normal, eta), end = ray.origin + into * hit.t;
+                bool  all_back = dir == vec3(0.0), back = all_back;
+                float share = all_back ? 1.0 : schlick(min(n_v, 1.0), eta); // of what comes back off it
+                if (by_luck) {
+                    back = scatter_glass(ray, hit, mat, seed);
+                    if (!met_glass) {
+                        has_other = !all_back;
+                        if (way == 3) back = !back;
+                        part = back ? share : 1.0 - share;
+                    }
+                    if (back) bounce_pdf = 0.0;
+                } else if (!met_glass) {
+                    reflected = all_back ? 0.0 : share;
+                    back = all_back || way == 2;
+                    part = way == 1 ? 1.0 - reflected : reflected;
+                }
+                if (!by_luck || (way == 3 && !met_glass)) {
+                    if (back) dir = reflect(into, hit.normal);
+                    if (by_luck && mat.roughness > 0.0) { // as scatter_glass spreads it
+                        vec2  u  = random_pair(seed);
+                        float up = 1.0 - u.x;
+                        dir = normalize(dir + vec3(in_disk(u) * (2.0 * sqrt(up)), 2.0 * up - 1.0) * mat.roughness);
+                    }
+                    float side = dot(dir, hit.own_normal) < 0.0 ? -hit.lift : hit.lift;
+                    ray.origin    = end + hit.own_normal * side;
+                    ray.direction = normalize(dir);
+                }
+                met_glass = true;
+                goes_on = true;
+            } else if (is_mirror(mat) && more) {
+                vec3  dir = reflect(ray.direction, hit.normal), weight = specular_albedo(specular_f0(mat.base_color, mat.metallic), n_v, mat.roughness);
+                bool  specular = true;
+                float pdf = 0.0;
+                met_mirror = true;
+                goes_on = true;
+                if (by_luck) {
+                    for (int i = light_count(); i > 0; --i) pcg_hash(seed); // what sample_light draws for each light
+                }
+                if (by_luck && enable_indirect == 1) {
+                    goes_on = brdf_sample(hit.normal, -ray.direction, mat, true, (techniques & TECH_COSINE) != 0,
+                                          random_pair(seed), dir, weight, specular, pdf);
+                } else if (by_luck) {
+                    weight *= 1.0 - mat.roughness;
+                }
+                if (specular) {
+                    float back = min(hit.lift / max(dot(-ray.direction, hit.own_normal), 1e-6), 0.5 * hit.t);
+                    left_from = ray.origin + ray.direction * (hit.t - back) + hit.own_normal * hit.rise;
+                    ray.origin    = left_from;
+                    ray.direction = dir;
+                    through      *= weight;
+                    bool mis = (techniques & (TECH_NEE | TECH_MIS)) == (TECH_NEE | TECH_MIS) && soft_shadows == 1 && enable_indirect == 1;
+                    bounce_pdf = mis ? max(pdf, 1e-30) : 0.0;
+                } else {
+                    goes_on = false;
+                    on_surface = true; // the little it scatters: its own light
+                }
+            } else {
+                on_surface = true;
+            }
+            if (on_surface) albedo = through * (mat.transmission > 0.0 ? vec3(1.0) : reflectance(mat, n_v));
+        }
+        if (goes_on && by_luck) {
+            // As far as the image's path goes: main's Russian roulette, and its last bounce.
+            if (bounce >= 3 && enable_indirect == 1 && (techniques & TECH_ROULETTE) != 0) {
+                float p_continue = min(max(through.r, max(through.g, through.b)), 1.0);
+                if (p_continue < 1.0) {
+                    goes_on = random_pair(seed).x < p_continue;
+                    through /= p_continue;
+                }
+            }
+            goes_on = goes_on && bounce < max_bounces;
+        }
+        if (goes_on) {
+            bounce++;
+        } else {
+            // This way ends here.
+            bool looked = met_glass || met_mirror; // through or into something
+            if (by_luck) {
+                float lum = luminance(light);
+                if (firefly_clamp > 0.0 && lum > firefly_clamp) {
+                    light *= firefly_clamp / lum; // as main does with the sample
+                    lum = firefly_clamp;
+                }
+                vec4 surface = vec4(albedo, on_surface ? 1.0 : 0.0);
+                if (way == 0) {
+                    guide.own_albedo = surface;
+                    guide.own_seen = vec4(light, lum * lum);
+                }
+                guide.albedo += part * surface;
+                guide.seen   += part * light;
+            }
+            if (on_surface && (!by_luck || !looked)) {
+                guide.faces  += part * vec4(hit.normal, 1.0);
+                guide.ground += part * vec4(albedo, 1.0 / max(dist * dot(camera.direction, cam_fwd), 1e-6));
+            }
+            // And the next, if it would be another.
+            if (way == 0) way = looked && !just_own ? 1 : 4;
+            else          way = way == 1 && reflected > 0.0 ? 2 : way < 3 && has_other ? 3 : 4;
+            seed = first_seed;
+            ray = camera;
+            bounce = 0;
+            dist = 0.0;
+            part = 1.0;
+            bounce_pdf = 0.0;
+            met_glass = false;
+            met_mirror = false;
+            through = vec3(1.0);
+            left_from = vec3(0.0);
+        }
+    }
+    return guide;
+}
+
+// Adds to a running sum, or starts it. (A macro: a function can't take an image it reads.)
+#define ADD_TO(sums, value) imageStore(sums, px, (value) + (fresh ? vec4(0.0) : imageLoad(sums, px)))
+
+void main() {
+    ivec2 dims = imageSize(img_own_albedo), px = ivec2(gl_GlobalInvocationID.xy) + ivec2(column_offset, row_offset);
+    if (px.x >= min(dims.x, column_end) || px.y >= dims.y) return;
+
+    // Several samples in one go, summed on the way: reading and writing the sums takes a
+    // third of the time of a dispatch of one (measured).
+    Guide all = NO_GUIDE;
+    float squares = 0.0, squares_near = 0.0;
+    for (int i = 0; i < guide_samples.y + guide_samples.w; ++i) {
+        bool is_own = i < guide_samples.y;
+        frame_count  = uint(is_own ? guide_samples.x + i : guide_samples.z + i - guide_samples.y);
+        total_frames = first_frame + frame_count - 1u;
+        uint  seed;
+        Ray   ray = camera_ray(px, dims, seed);
+        bool  just_own = is_own && guide_enough == 1;
+        Guide g = trace_guide(ray, seed, just_own);
+        if (is_own) {
+            all.own_albedo += g.own_albedo;
+            all.own_seen   += g.own_seen;
+        }
+        if (!just_own) {
+            all.albedo += g.albedo;
+            all.seen   += g.seen;
+            all.faces  += g.faces;
+            all.ground += g.ground;
+            float lum = luminance(g.ground.rgb);
+            squares      += lum * lum;
+            squares_near += g.ground.a * g.ground.a;
+        }
+    }
+    // The image's first sample starts the sums.
+    bool fresh = guide_samples.x == 1 && guide_samples.y > 0;
+    if (guide_samples.y > 0) {
+        ADD_TO(img_own_albedo, all.own_albedo);
+        ADD_TO(img_own_seen, all.own_seen);
+    }
+    if (guide_enough == 0 || guide_samples.w > 0) {
+        ADD_TO(img_albedo, all.albedo);
+        ADD_TO(img_seen, vec4(all.seen, squares_near));
+        ADD_TO(img_faces, all.faces);
+        ADD_TO(img_ground, all.ground);
+        ADD_TO(img_ground_squares, vec4(squares));
+    }
+}
+#endif

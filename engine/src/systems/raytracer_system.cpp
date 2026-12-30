@@ -20,21 +20,18 @@ namespace raytrail::systems {
 
 	namespace {
 		// Uniformly samples a direction within the cone of half-angle acos(cos_max)
-		// around `dir`. cos_max == 1 returns `dir` exactly (a hard, point-like sample);
-		// smaller cos_max widens the cone, which softens shadows as samples accumulate.
-		Vector3 sample_cone(const Vector3& dir, float cos_max, uint32_t& seed) {
-			float r1 = raytrail::raytracing::random_float(seed);
-			float r2 = raytrail::raytracing::random_float(seed);
-			float cos_t = 1.0f - r1 * (1.0f - cos_max);
+		// around `dir`, with two random numbers. cos_max == 1 returns `dir` exactly (a
+		// hard, point-like sample); smaller cos_max widens the cone, which softens
+		// shadows as samples accumulate.
+		Vector3 sample_cone(const Vector3& dir, float cos_max, const Vector2& r) {
+			float cos_t = 1.0f - r.x * (1.0f - cos_max);
 			float sin_t = std::sqrt(std::max(0.0f, 1.0f - cos_t * cos_t));
-			float phi = 2.0f * PI * r2;
-			Vector3 a = (std::abs(dir.x) > 0.9f) ? Vector3{ 0.0f, 1.0f, 0.0f } : Vector3{ 1.0f, 0.0f, 0.0f };
-			Vector3 u = Vector3Normalize(Vector3CrossProduct(dir, a));
-			Vector3 v = Vector3CrossProduct(dir, u);
-			Vector3 s = Vector3Add(
-				Vector3Add(Vector3Scale(u, std::cos(phi) * sin_t), Vector3Scale(v, std::sin(phi) * sin_t)),
+			const Vector2 around = raytrail::raytracing::on_circle(r.y);
+			Vector3 u, v;
+			raytrail::raytracing::orthonormal_basis(dir, u, v);
+			return Vector3Add(
+				Vector3Add(Vector3Scale(u, around.x * sin_t), Vector3Scale(v, around.y * sin_t)),
 				Vector3Scale(dir, cos_t));
-			return Vector3Normalize(s);
 		}
 
 		// --- Glowing planes ---
@@ -95,22 +92,21 @@ namespace raytrail::systems {
 		// the centre's, which hard shadows keep, with its distance, and goes out as
 		// the drawn one's, with one over its density in omega. False when the plane
 		// isn't sampled: from its own plane it's a line, and see FILLS_VIEW.
-		bool sample_plane(const GPUEmitter& em, const Vector3& lvec, bool soft, bool mis, uint32_t& seed,
+		bool sample_plane(const GPUEmitter& em, const Vector3& lvec, bool soft, bool mis, const Vector2& r,
 			Vector3& dir, float& dist, float& omega) {
-			using raytrail::raytracing::random_float;
 			const Vector3 to = in_plane_axes(em, lvec);
 			const float h = std::abs(to.z), y0 = to.y - em.half_width, y1 = to.y + em.half_width;
 			const float t0 = half_tangent(y0, h), t1 = half_tangent(y1, h);
 			if (h < 1e-4f || (mis && t1 - t0 > FILLS_VIEW)) return false;
 			float v = to.y;
 			if (soft) {
-				const float t = Lerp(t0, t1, random_float(seed));
+				const float t = Lerp(t0, t1, r.x);
 				v = std::clamp(2.0f * t * h / std::max(1.0f - t * t, 1e-12f), y0, y1);
 			}
 			const PlaneRow row = plane_row(em, to, v, t1 - t0);
 			omega = row.omega;
 			if (soft) {
-				const float s = Lerp(row.start, row.end, random_float(seed));
+				const float s = Lerp(row.start, row.end, r.y);
 				const float k = std::sqrt(std::max(1.0f - s * s, 1e-12f)) / std::sqrt(h * h + v * v);
 				dir = Vector3Add(Vector3Scale(em.along, s),
 					Vector3Scale(Vector3Add(Vector3Scale(em.across, v), Vector3Scale(em.up, to.z)), k));
@@ -163,29 +159,11 @@ namespace raytrail::systems {
 			return (word >> 22u) ^ word;
 		}
 
-		// glMemoryBarrier isn't wrapped by rlgl: load it once through rlgl's loader.
-#if defined(_WIN32)
-#define RAYTRAIL_GL_APIENTRY __stdcall
-#else
-#define RAYTRAIL_GL_APIENTRY
-#endif
-		using GlMemoryBarrierFn = void (RAYTRAIL_GL_APIENTRY*)(unsigned int);
-		constexpr unsigned int kGlTextureFetchBarrierBit = 0x00000008;
-		constexpr unsigned int kGlShaderImageAccessBarrierBit = 0x00000020;
-		constexpr unsigned int kGlTextureUpdateBarrierBit = 0x00000100;
-
-		// Makes the compute shader's image writes visible to what reads them
-		// next: the following sample's imageLoad of the running sum, the UI
-		// sampling the output texture, and exports reading it back. Without it
-		// the order is undefined by the GL spec (it merely happens to work on
-		// some drivers).
-		void image_writes_barrier() {
-			static const GlMemoryBarrierFn barrier = []() {
-				auto fn = reinterpret_cast<GlMemoryBarrierFn>(rlGetProcAddress("glMemoryBarrier"));
-				if (!fn) raytrail::logger::warn("glMemoryBarrier unavailable: GPU samples may read stale data");
-				return fn;
-			}();
-			if (barrier) barrier(kGlShaderImageAccessBarrierBit | kGlTextureFetchBarrierBit | kGlTextureUpdateBarrierBit);
+		// What the seeds of a sample hash: the frame it's taken in (counted since the
+		// tracer began, and shifted by the salt); or, for a pixel's numbers to be spread
+		// over its samples (Techniques::spread), their first one's. As raytracer.comp does.
+		uint32_t seed_frame(uint32_t frame, uint32_t sample, bool spread) {
+			return pcg_mix(spread ? frame - sample : frame);
 		}
 
 		// The colour a debug view shows for the average of its samples (as
@@ -220,6 +198,7 @@ namespace raytrail::systems {
 		if (IsWindowReady()) {
 			unload_builds();
 			m_SampleTimer.unload();
+			m_Filter.unload();
 		}
 	}
 
@@ -257,6 +236,10 @@ namespace raytrail::systems {
 			for (auto& walk : kind)
 				for (Build& b : walk)
 					if (b.program.state() == raytrail::render::ComputeProgram::State::Failed) b.program.unload();
+		std::string filter = raytrail::fs::read_text("engine://shaders/noise_filter.comp");
+		if (filter.empty()) raytrail::logger::error("Failed to load noise_filter.comp: no noise filter");
+		m_Filter.set_source(std::move(filter));
+		m_FilterFailed = m_ForFilter = false;
 		if (gpu_ready()) {
 			recreate_accum_texture();
 			if (m_SpecularLutTexture == 0) m_SpecularLutTexture = raytrail::raytracing::create_specular_albedo_texture();
@@ -308,24 +291,28 @@ namespace raytrail::systems {
 		l.debug_scale = loc("debug_scale");
 		l.noise_scale = loc("noise_scale");
 		l.num_primitives = loc("num_primitives");
+		l.first_frame = loc("first_frame");
+		l.guide_samples = loc("guide_samples");
+		l.guide_enough = loc("guide_enough");
 	}
 
-	raytrail::render::ComputeProgram::State RaytracerSystem::update_build(DebugView view, bool bvh) {
+	raytrail::render::ComputeProgram::State RaytracerSystem::update_build(Kernel kind, bool bvh) {
 		using State = raytrail::render::ComputeProgram::State;
-		const bool map = m_EnvMap && traces_paths(view);
-		Build& b = build_of(view, bvh, map);
+		const bool map = m_EnvMap && kind != Kernel::CameraRay; // (which meets no sky)
+		Build& b = build_of(kind, bvh, map);
 		if (b.program.state() == State::None) {
 			// The shader's own source with the build's defines after its #version
 			// line (#line keeps the compiler's line numbers those of the file).
 			std::string defines, name;
-			switch (kernel_of(view)) {
+			switch (kind) {
 			case Kernel::CameraRay: defines = "#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n"; name = "the camera ray's views"; break;
 			case Kernel::Bounces: defines = "#define DEBUG_VIEWS\n"; name = "the Bounces view"; break;
-			case Kernel::Noise: defines = "#define NOISE_VIEW\n"; name = "the Noise view"; break;
+			case Kernel::Noise: defines = "#define NOISE_VIEW\n"; name = "the image and its noise"; break;
+			case Kernel::Guides: defines = "#define GUIDES\n"; name = "the noise filter's guides"; break;
 			default: name = "the image"; break;
 			}
 			if (map) { defines += "#define ENV_MAP\n"; name += " under an HDR sky"; }
-			if (!bvh) { defines += "#define NO_BVH\n"; name += ", without the BVH"; }
+			if (!bvh && kind != Kernel::Guides) { defines += "#define NO_BVH\n"; name += ", without the BVH"; }
 			std::string source = m_KernelSource;
 			const size_t eol = source.find('\n');
 			source.insert(eol == std::string::npos ? source.size() : eol + 1, defines + "#line 2\n");
@@ -334,7 +321,7 @@ namespace raytrail::systems {
 		if (b.program.state() == State::Compiling) {
 			const State now = b.program.update(!compile_in_background);
 			if (now == State::Ready) cache_gpu_uniform_locations(b.program.id(), b.loc);
-			else if (now == State::Failed) raytrail::logger::warn("The path tracer renders it on the CPU instead");
+			else if (now == State::Failed && !m_ForFilter) raytrail::logger::warn("The path tracer renders it on the CPU instead");
 		}
 		return b.program.state();
 	}
@@ -375,6 +362,8 @@ namespace raytrail::systems {
 			rlUnloadTexture(m_EnvSamplingTexture);
 			m_EnvSamplingTexture = 0;
 		}
+		m_Filter.release();
+		m_ForFilter = false;
 
 		// (The shader's builds stay for the next on_start: see there.)
 		m_HasImage = m_Compiling = false;
@@ -439,6 +428,7 @@ namespace raytrail::systems {
 		m_OutputTexture = LoadTextureFromImage(img);
 		UnloadImage(img);
 		recreate_accum_texture();
+		m_Filter.release(); // (made again with the first sample, if it's on)
 
 		m_FrameCount = 1;
 		++m_RestartCount;
@@ -494,6 +484,7 @@ namespace raytrail::systems {
 		debug_view = DebugView::Image; // a game shows its image, as it's usually made
 		techniques = Techniques{};
 		compare = Compare::None;
+		m_Burst = true;
 
 		// With a locked pattern the per-pixel seed salt restarts identically
 		// every frame (it still varies across the N samples *within* a frame),
@@ -529,6 +520,7 @@ namespace raytrail::systems {
 		debug_view = saved_view;
 		techniques = saved_techniques;
 		compare = saved_compare;
+		m_Burst = false;
 	}
 
 	bool RaytracerSystem::focus_on_ray(raytrail::Registry& /*registry*/, const Vector3& origin, const Vector3& dir) {
@@ -556,13 +548,9 @@ namespace raytrail::systems {
 		record.sample = std::max(0, sample);
 		if (m_BVH.empty() || width < 1 || height < 1 || x < 0 || y < 0 || x >= width || y >= height) return record;
 
-		// The seed and sub-pixel jitter of sample k in an accumulation that
-		// starts from scratch, as on_update draws them.
-		const uint32_t k = static_cast<uint32_t>(record.sample);
-		const uint32_t frame_hash = pcg_mix(k + seed_salt * 1000003u);
-		uint32_t seed = static_cast<uint32_t>(y * width + x) ^ frame_hash;
-		const raytrail::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, k + 1, seed);
-		record.radiance = trace_ray(ray, 0, seed, techniques_at(x, width), 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
+		raytrail::raytracing::RandomPairs random = pixel_random(x, y, width, record.sample);
+		const raytrail::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, random);
+		record.radiance = trace_ray(ray, 0, random, techniques_at(x, width), 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
 
 		record.clamped = clamp_firefly(record.radiance);
 		return record;
@@ -575,10 +563,12 @@ namespace raytrail::systems {
 		if (m_BVH.empty() || !(length > 0.0f)) return record;
 
 		// Sample k's random numbers, hashed apart from any pixel's (a pixel's
-		// seed is its index xor the hash of k).
-		uint32_t seed = pcg_mix(pcg_mix(static_cast<uint32_t>(record.sample) + seed_salt * 1000003u) ^ 0x9E3779B9u);
+		// seed is its index xor the hash of the frame).
+		const Techniques tech = compared ? compared_techniques() : techniques;
+		const uint32_t k = static_cast<uint32_t>(record.sample);
+		raytrail::raytracing::RandomPairs random{ pcg_mix(seed_frame(k + seed_salt * 1000003u, k, tech.spread) ^ 0x9E3779B9u), k };
 		const raytrail::raytracing::Ray unit = { ray.origin, Vector3Scale(ray.direction, 1.0f / length) };
-		record.radiance = trace_ray(unit, 0, seed, compared ? compared_techniques() : techniques, 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
+		record.radiance = trace_ray(unit, 0, random, tech, 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, &record);
 		record.clamped = clamp_firefly(record.radiance);
 		return record;
 	}
@@ -602,15 +592,9 @@ namespace raytrail::systems {
 		PixelProbe probe;
 		if (m_BVH.empty() || width < 1 || height < 1 || x < 0 || y < 0 || x >= width || y >= height) return probe;
 
-		// Sample k's camera ray in a fresh accumulation, as inspect_pixel draws it.
-		const auto camera_ray = [&](int k, uint32_t& seed) {
-			seed = static_cast<uint32_t>(y * width + x) ^ pcg_mix(static_cast<uint32_t>(k) + seed_salt * 1000003u);
-			return generate_camera_ray(x, y, width, height, camera, cam_transform, static_cast<uint32_t>(k) + 1, seed);
-		};
-
 		// The first sample's camera ray: what it hits, and what that cost.
-		uint32_t seed = 0;
-		const raytrail::raytracing::Ray ray = camera_ray(0, seed);
+		raytrail::raytracing::RandomPairs random = pixel_random(x, y, width, 0);
+		const raytrail::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, random);
 		const Vector3 inv_dir = {
 			1.0f / (std::abs(ray.direction.x) > 1e-8f ? ray.direction.x : 1e-8f),
 			1.0f / (std::abs(ray.direction.y) > 1e-8f ? ray.direction.y : 1e-8f),
@@ -635,9 +619,10 @@ namespace raytrail::systems {
 		double sum = 0.0, squares = 0.0;
 		const Techniques tech = techniques_at(x, width);
 		for (int k = 0; k < probe.paths; ++k) {
-			const raytrail::raytracing::Ray path_ray = camera_ray(k, seed);
+			random = pixel_random(x, y, width, k);
+			const raytrail::raytracing::Ray path_ray = generate_camera_ray(x, y, width, height, camera, cam_transform, random);
 			int rays = 0;
-			const Vector3 light = clamp_firefly(trace_ray(path_ray, 0, seed, tech, 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays));
+			const Vector3 light = clamp_firefly(trace_ray(path_ray, 0, random, tech, 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays));
 			bounces += std::max(0, rays - 1);
 			const double lum = raytrail::raytracing::luminance(light);
 			sum += lum;
@@ -655,14 +640,19 @@ namespace raytrail::systems {
 	Vector3 RaytracerSystem::sample_pixel(const raytrail::components::CameraComponent& camera,
 		const raytrail::components::TransformComponent& cam_transform, int x, int y, int width, int height, int sample) {
 		if (m_BVH.empty() || width < 1 || height < 1 || x < 0 || y < 0 || x >= width || y >= height) return {};
-		// inspect_pixel's sample: the same seed and jitter, so the same path.
-		const uint32_t k = static_cast<uint32_t>(std::max(0, sample));
-		uint32_t seed = static_cast<uint32_t>(y * width + x) ^ pcg_mix(k + seed_salt * 1000003u);
-		const raytrail::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, k + 1, seed);
+		// inspect_pixel's sample: the same random numbers and jitter, so the same path.
+		raytrail::raytracing::RandomPairs random = pixel_random(x, y, width, sample);
+		const raytrail::raytracing::Ray ray = generate_camera_ray(x, y, width, height, camera, cam_transform, random);
 		m_Shown = shown_bounces();
-		const Vector3 light = trace_ray(ray, 0, seed, techniques_at(x, width));
+		const Vector3 light = trace_ray(ray, 0, random, techniques_at(x, width));
 		m_Shown = all_bounces();
 		return clamp_firefly(light);
+	}
+
+	raytrail::raytracing::RandomPairs RaytracerSystem::pixel_random(int x, int y, int width, int sample) const {
+		// Sample k of an accumulation that starts from scratch is taken in frame k.
+		const uint32_t k = static_cast<uint32_t>(std::max(0, sample));
+		return { static_cast<uint32_t>(y * width + x) ^ seed_frame(k + seed_salt * 1000003u, k, techniques_at(x, width).spread), k };
 	}
 
 	void RaytracerSystem::prepare_cpu_scene(raytrail::Registry& registry) {
@@ -672,7 +662,8 @@ namespace raytrail::systems {
 	}
 
 	bool RaytracerSystem::export_to_png(const std::string& filepath) {
-		if (current_backend == RenderBackend::GPU && m_OutputTexture.id != 0) {
+		// (The noise filter draws there too, whichever of the two traced the samples.)
+		if ((current_backend == RenderBackend::GPU || m_ForFilter) && m_OutputTexture.id != 0) {
 			m_PixelData.resize(m_Width * m_Height);
 			auto* pixels = (::Color*)rlReadTexturePixels(
 				m_OutputTexture.id, m_Width, m_Height, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
@@ -738,44 +729,79 @@ namespace raytrail::systems {
 			reset_accumulation();
 		}
 
+		// The noise filter needs more of each sample than the image does: if it's turned on over
+		// samples without it, they start over. (Not when it's turned off, which only shows
+		// them another way.)
+		const bool filtered = filters(debug_view, compare);
+		if (filtered && !m_ForFilter && get_sample_count() > 0) reset_accumulation();
+
 		if (accumulate && get_sample_count() >= preview_samples) {
+			if (m_ForFilter) {
+				add_guides(camera, cam_transform, get_sample_count()); // (fewer were asked for: this many are all)
+				draw_filtered(get_sample_count());                     // if it's to show another way now
+			}
 			m_ActiveRegistry = nullptr;
 			return; // We've reached target quality — let the CPU rest.
 		}
-
 
 		// The GPU renders each kind of view, and each side of the image without the
 		// BVH, with a build of the shader of its own: while one it needs compiles,
 		// there's nothing to render with (compile_in_background). It leaves the view
 		// to the CPU when one failed.
+		using State = raytrail::render::ComputeProgram::State;
 		const DebugView view = debug_view;
 		const bool image_light = traces_image(view);
-		bool on_gpu = current_backend == RenderBackend::GPU && gpu_ready();
-		m_Compiling = false;
-		if (on_gpu) {
-			using State = raytrail::render::ComputeProgram::State;
-			// (Both sides' first, so that they compile at the same time.)
-			const State left = update_build(view, techniques.bvh);
-			const State right = compare_column(m_Width) < m_Width ? update_build(view, compared_techniques().bvh) : left;
-			on_gpu = left != State::Failed && right != State::Failed;
-			if (on_gpu && (left == State::Compiling || right == State::Compiling)) {
-				m_Compiling = true;
-				m_HasImage = false;
-				m_ActiveRegistry = nullptr;
-				return;
+		bool on_gpu = current_backend == RenderBackend::GPU && gpu_ready(), compiling = false;
+		// (Both sides' builds first, so that they compile at the same time.)
+		const auto update_sides = [&](Kernel kind) {
+			const State left = update_build(kind, techniques.bvh);
+			const State right = compare_column(m_Width) < m_Width ? update_build(kind, compared_techniques().bvh) : left;
+			if (left == State::Failed || right == State::Failed) return State::Failed;
+			return left == State::Compiling || right == State::Compiling ? State::Compiling : State::Ready;
+		};
+		if (m_FrameCount == 1) m_ForFilter = filtered;
+		if (m_ForFilter) {
+			// For the filter, the image's trace with the squares of its samples, the guides
+			// and its own steps. Without any of them, the image goes on without it.
+			const State image = on_gpu ? update_sides(Kernel::Noise) : State::Ready;
+			const State guides = update_build(Kernel::Guides, true), steps = m_Filter.update(!compile_in_background);
+			if (image == State::Failed || guides == State::Failed || steps == State::Failed) {
+				raytrail::logger::warn("The path tracer renders without the noise filter");
+				m_FilterFailed = true;
+				m_ForFilter = false;
+			} else {
+				compiling = image == State::Compiling || guides == State::Compiling || steps == State::Compiling;
 			}
+		}
+		const Kernel kind = m_ForFilter ? Kernel::Noise : kernel_of(view);
+		if (on_gpu && !m_ForFilter) {
+			const State image = update_sides(kind);
+			on_gpu = image != State::Failed;
+			compiling = image == State::Compiling;
+		}
+		m_Compiling = compiling;
+		if (m_Compiling) {
+			m_HasImage = false;
+			m_ActiveRegistry = nullptr;
+			return;
+		}
+		if (m_FrameCount == 1) {
+			// The first sample: the filter's textures, only for as long as they're used.
+			if (m_ForFilter) m_Filter.prepare(m_Width, m_Height);
+			else m_Filter.release();
+			m_Guides = m_ExtraGuides = m_OwnGuides = m_FilteredAt = 0;
+			m_ShownAs = {};
 		}
 		const bool timed = compare == Compare::Triangles;
 		m_SampledOnGpu = on_gpu;
 		if (on_gpu) {
 			if (timed) m_SampleTimer.begin();
-			render_gpu_path(registry, camera, cam_transform);
+			trace_on_gpu(kind, camera, cam_transform, {});
 			if (timed) m_SampleTimer.end();
 		} else {
 			const auto started = std::chrono::steady_clock::now();
 			std::vector<int> rows(m_Height);
 			std::iota(rows.begin(), rows.end(), 0);
-			const uint32_t frame_hash = pcg_mix(static_cast<uint32_t>(m_TotalFramesRendered) + seed_salt * 1000003u);
 			const float heat_scale = debug_scale();
 			// The bounces the image adds (all of them, but in LightByBounce),
 			// for this trace only: the inspector's paths keep all their light.
@@ -783,23 +809,22 @@ namespace raytrail::systems {
 			// The techniques of each side of the image (one, without a comparison).
 			const Techniques left = techniques, right = compared_techniques();
 			const int right_from = compare_column(m_Width);
+			// Which sample of its accumulation this is, and what each side's seeds hash.
+			const uint32_t frame = m_TotalFramesRendered + seed_salt * 1000003u, sample = static_cast<uint32_t>(m_FrameCount - 1);
+			const uint32_t left_hash = seed_frame(frame, sample, left.spread), right_hash = seed_frame(frame, sample, right.spread);
+			if (m_ForFilter) m_CpuSums.resize(m_AccumulationBuffer.size());
 
 			std::for_each(std::execution::par_unseq, rows.begin(), rows.end(), [&](int y) {
 				for (int x = 0; x < m_Width; ++x) {
 					int index = y * m_Width + x;
 					const Techniques& tech = x < right_from ? left : right;
-
-					uint32_t seed = static_cast<uint32_t>(y * m_Width + x) ^ frame_hash;
-
-					// Generate the QMC anti-aliased camera ray.
-					// m_FrameCount drives the Halton sequence (starts at 1, never 0,
-					// which avoids the degenerate (0,0) sample at the pixel center).
-					raytrail::raytracing::Ray ray = generate_camera_ray(x, y, m_Width, m_Height, camera, cam_transform, m_FrameCount, seed);
+					raytrail::raytracing::RandomPairs random{ static_cast<uint32_t>(index) ^ (x < right_from ? left_hash : right_hash), sample };
+					raytrail::raytracing::Ray ray = generate_camera_ray(x, y, m_Width, m_Height, camera, cam_transform, random);
 
 					// Trace and accumulate.
 					Vector3 light;
 					if (image_light) {
-						light = trace_ray(ray, 0, seed, tech);
+						light = trace_ray(ray, 0, random, tech);
 
 						// Firefly clamp: cap one sample's brightness so rare ultra-bright paths
 						// don't leave permanent noise specks (0 disables).
@@ -811,7 +836,7 @@ namespace raytrail::systems {
 							}
 						}
 					} else {
-						light = debug_sample(view, ray, seed, tech);
+						light = debug_sample(view, ray, random, tech);
 					}
 
 					m_AccumulationBuffer[index].x += light.x;
@@ -820,6 +845,12 @@ namespace raytrail::systems {
 					if (image_light) {
 						const float lum = raytrail::raytracing::luminance(light);
 						m_AccumulationSquares[index] += lum * lum;
+					}
+					if (m_ForFilter) {
+						// The GPU draws it, filtered or not: below.
+						const Vector3& sum = m_AccumulationBuffer[index];
+						m_CpuSums[index] = { sum.x, sum.y, sum.z, m_AccumulationSquares[index] };
+						continue;
 					}
 
 					Vector3 avg = {
@@ -876,10 +907,17 @@ namespace raytrail::systems {
 				m_CpuSampleMs = m_CpuSampleMs < 0.0f ? ms : m_CpuSampleMs + 0.2f * (ms - m_CpuSampleMs);
 			}
 
-			// CPU path: upload the pixel buffer to the texture.
-			UpdateTexture(m_OutputTexture, m_PixelData.data());
+			// CPU path: upload the pixel buffer to the texture; or the sums, as the GPU's own
+			// trace would have left them, for the noise filter.
+			if (m_ForFilter) rlUpdateTexture(m_AccumTextureId, 0, 0, m_Width, m_Height, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, m_CpuSums.data());
+			else UpdateTexture(m_OutputTexture, m_PixelData.data());
 		}
 		// GPU path writes directly into m_OutputTexture via compute shader — no upload needed.
+
+		if (m_ForFilter) {
+			add_guides(camera, cam_transform, m_FrameCount);
+			draw_filtered(m_FrameCount);
+		}
 
 		m_HasImage = true;
 
@@ -889,18 +927,87 @@ namespace raytrail::systems {
 		m_ActiveRegistry = nullptr;
 	}
 
+	// ====================================================================
+	// THE NOISE FILTER
+	// ====================================================================
+
+	bool RaytracerSystem::filter_due(int samples) const {
+		// Filtering takes as long as a few samples. So while they come in, only when there
+		// are an eighth more than the last time: with fewer it would hardly change.
+		if (!accumulate || samples >= preview_samples) return samples != m_FilteredAt;
+		return !filter_finished_only && !m_Burst && (m_FilteredAt == 0 || samples >= m_FilteredAt + std::max(1, m_FilteredAt / 8));
+	}
+
+	void RaytracerSystem::add_guides(const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform, int samples) {
+		constexpr int most = raytrail::render::NoiseFilter::kGuideSamples;
+		constexpr int together = 8; // in one go they take a third less than one at a time (measured)
+		const int target = accumulate ? std::max(1, preview_samples) : 1, own = samples - m_OwnGuides;
+		const bool needed = samples >= target || ((noise_filter || compare == Compare::Filter) && filter_due(samples));
+		if (own <= 0 || (own < together && !needed)) return;
+
+		// Those of the image's samples, with their random numbers. They are guides too, as far
+		// as these are short.
+		const int counted = std::min(own, most - m_Guides);
+		m_Guides += counted;
+
+		// A guide costs a fraction of a sample, and a few samples' alone are noisy where glass,
+		// an edge or a lens out of focus mix surfaces. So there are more: four for each, up to
+		// all that help. If only the finished image is filtered, as many as it lacks, spread
+		// over its samples; and a frame of a game, which has no time for them all, twice its own.
+		// They are those of the samples that would come after the last one, new to the image.
+		int goal = 5 * samples;
+		if (filter_finished_only || m_Burst) {
+			const int missing = std::max(0, (m_Burst ? std::clamp(2 * target, 4, 16) : most) - target);
+			goal = samples + (missing * std::min(samples, target) + target - 1) / target;
+		}
+		const int extras = std::max(0, std::min(goal, most) - m_Guides);
+		if (counted + extras > 0)
+			trace_on_gpu(Kernel::Guides, camera, cam_transform, { m_OwnGuides + 1, counted, target + m_ExtraGuides + 1, extras });
+		if (own > counted)
+			trace_on_gpu(Kernel::Guides, camera, cam_transform, { m_OwnGuides + counted + 1, own - counted, 1, 0, true });
+		m_Guides += extras;
+		m_ExtraGuides += extras;
+		m_OwnGuides = samples;
+	}
+
+	void RaytracerSystem::draw_filtered(int samples) {
+		if (m_Burst && samples < preview_samples) return; // a game's frame, which nobody sees before its last sample
+		// Each side of the split: as the setting says, or the other way beyond it.
+		Shown now{ samples, split_column(m_Width), noise_filter, compare == Compare::Filter ? !noise_filter : noise_filter };
+		const bool due = (now.left || now.right) && filter_due(samples);
+		if (now == m_ShownAs && !due) return;
+		m_ShownAs = now;
+		const raytrail::render::NoiseFilter::Taken taken{ samples, m_OwnGuides, m_Guides };
+
+		if (due) {
+			// The two sides of a comparison of techniques are an image each: the noise of one
+			// isn't the other's.
+			const int parted = compare_column(m_Width);
+			m_Filter.run(m_AccumTextureId, taken, 0, parted);
+			m_Filter.run(m_AccumTextureId, taken, parted, m_Width);
+			m_FilteredAt = samples;
+		}
+		const bool have = m_FilteredAt > 0; // (an export's first samples show as they are)
+		m_Filter.show(m_AccumTextureId, taken, exposure, m_OutputTexture.id, now.split, now.left && have, now.right && have);
+	}
+
+	raytrail::render::NoisyImage RaytracerSystem::noisy_image() const {
+		if (!m_ForFilter || get_sample_count() < 1) return {};
+		return m_Filter.read(m_AccumTextureId, { get_sample_count(), m_OwnGuides, m_Guides });
+	}
+
 	raytrail::raytracing::Ray RaytracerSystem::generate_camera_ray(
 		int x, int y, int width, int height,
 		const raytrail::components::CameraComponent& camera,
 		const raytrail::components::TransformComponent& cam_transform,
-		uint32_t frame_count, uint32_t& seed) {
+		raytrail::raytracing::RandomPairs& random) {
 
-		// Halton(base-2) for X, Halton(base-3) for Y.
-		// frame_count starts at 1, so we never evaluate the degenerate (0, 0)
-		// sample — which would always land exactly at the pixel centre and
-		// produce structured aliasing instead of smooth convergence.
-		float jitter_x = raytrail::raytracing::halton(frame_count, 2) - 0.5f;
-		float jitter_y = raytrail::raytracing::halton(frame_count, 3) - 0.5f;
+		// Halton(base-2) for X, Halton(base-3) for Y, from the sequence's second
+		// point on: the first is the degenerate (0, 0) — which would always land
+		// exactly at the pixel centre and produce structured aliasing instead of
+		// smooth convergence.
+		float jitter_x = raytrail::raytracing::halton(random.sample + 1, 2) - 0.5f;
+		float jitter_y = raytrail::raytracing::halton(random.sample + 1, 3) - 0.5f;
 
 		float ndc_x = (2.0f * (x + 0.5f + jitter_x) / static_cast<float>(width)) - 1.0f;
 		float ndc_y = 1.0f - (2.0f * (y + 0.5f + jitter_y) / static_cast<float>(height));
@@ -931,13 +1038,12 @@ namespace raytrail::systems {
 
 		// Depth of field: jitter the ray origin over a lens disk and re-aim it at the
 		// focal plane, so points off that plane blur. Accumulation averages it into bokeh.
-		// The lens sample MUST be per-pixel (random_float(seed)) — using a per-frame
+		// The lens sample MUST be per-pixel (random.pair()) — using a per-frame
 		// value would render every pixel through the same lens point each frame, making
 		// the whole image lurch around between frames instead of blurring smoothly.
 		Vector3 focal_point = Vector3Add(eye, Vector3Scale(dir, focus_distance));
-		float lens_r = aperture * std::sqrt(raytrail::raytracing::random_float(seed));
-		float lens_a = 2.0f * PI * raytrail::raytracing::random_float(seed);
-		Vector3 lens_offset = Vector3Add(Vector3Scale(right, std::cos(lens_a) * lens_r), Vector3Scale(true_up, std::sin(lens_a) * lens_r));
+		const Vector2 lens = raytrail::raytracing::in_disk(random.pair());
+		Vector3 lens_offset = Vector3Add(Vector3Scale(right, lens.x * aperture), Vector3Scale(true_up, lens.y * aperture));
 		Vector3 new_origin = Vector3Add(eye, lens_offset);
 		return { new_origin, Vector3Normalize(Vector3Subtract(focal_point, new_origin)) };
 	}
@@ -1068,8 +1174,8 @@ namespace raytrail::systems {
 		return 1.0f / (2.0f * PI * sin2 / (1.0f + cos_max)); // 1 - cos_max, without the cancellation
 	}
 
-	Vector3 RaytracerSystem::direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin, uint32_t& seed,
-		float p_spec, bool cosine, bool mis, bool bvh, bool sky, std::vector<raytrail::raytracing::ShadowSample>* shadows) {
+	Vector3 RaytracerSystem::direct_light(const raytrail::raytracing::Shading& s, const Vector3& shadow_origin,
+		raytrail::raytracing::RandomPairs& random, float p_spec, bool cosine, bool mis, bool bvh, bool sky, std::vector<raytrail::raytracing::ShadowSample>* shadows) {
 		using namespace raytrail::raytracing;
 		Vector3 direct = { 0.0f, 0.0f, 0.0f };
 		// Adds one light sample's contribution (and records it for the inspector).
@@ -1114,11 +1220,14 @@ namespace raytrail::systems {
 		// The lights come from the same flattened lists the GPU reads (world
 		// position, linear colour, direction toward the light), built with the
 		// BVH, so no shading point walks the registry or converts a colour.
+		// Each one draws a pair of random numbers, needed or not, as the GPU does:
+		// the next choice's are then always the same ones.
 
 		// ---- Point lights: sample a disk of `radius` for soft shadows; 1/d² falloff ----
 		int light_index = -1;
 		for (const auto& l : m_GPUPointLights) {
 			++light_index;
+			const Vector2 r = random.pair();
 			const Vector3& lcolor = l.color;
 			const Vector3& light_pos = l.position;
 			Vector3 to_l = Vector3Subtract(light_pos, shadow_origin);
@@ -1130,13 +1239,11 @@ namespace raytrail::systems {
 			// center (deterministic → noise-free, crisp shadow edge).
 			Vector3 sample_pos = light_pos;
 			if (enable_soft_shadows) {
-				Vector3 a = (std::abs(ldir_c.x) > 0.9f) ? Vector3{ 0.0f, 1.0f, 0.0f } : Vector3{ 1.0f, 0.0f, 0.0f };
-				Vector3 u = Vector3Normalize(Vector3CrossProduct(ldir_c, a));
-				Vector3 vv = Vector3CrossProduct(ldir_c, u);
-				float   rr = l.radius * std::sqrt(random_float(seed));
-				float   phi = 2.0f * PI * random_float(seed);
+				Vector3 u, v;
+				orthonormal_basis(ldir_c, u, v);
+				const Vector2 at = in_disk(r);
 				sample_pos = Vector3Add(light_pos,
-					Vector3Add(Vector3Scale(u, std::cos(phi) * rr), Vector3Scale(vv, std::sin(phi) * rr)));
+					Vector3Add(Vector3Scale(u, at.x * l.radius), Vector3Scale(v, at.y * l.radius)));
 			}
 
 			Vector3 lvec = Vector3Subtract(sample_pos, shadow_origin);
@@ -1160,8 +1267,9 @@ namespace raytrail::systems {
 		light_index = -1;
 		for (const auto& dl : m_GPUDirLights) {
 			++light_index;
+			const Vector2 r = random.pair();
 			const Vector3& lcolor = dl.color;
-			Vector3 ldir = enable_soft_shadows ? sample_cone(dl.direction, dl.cos_angular, seed) : dl.direction;
+			Vector3 ldir = enable_soft_shadows ? sample_cone(dl.direction, dl.cos_angular, r) : dl.direction;
 			float   ndotl = std::max(0.0f, Vector3DotProduct(s.n, ldir));
 			if (ndotl <= 0.0f) continue;
 			const Vector3 f = brdf_eval(s, ldir, light_alpha);
@@ -1186,6 +1294,7 @@ namespace raytrail::systems {
 		light_index = -1;
 		for (const auto& em : m_GPUEmitters) {
 			++light_index;
+			const Vector2 r = random.pair();
 			Vector3 lvec = Vector3Subtract(em.position, shadow_origin);
 			float   dist = Vector3Length(lvec);
 			if (dist < 1e-4f) continue;
@@ -1195,7 +1304,7 @@ namespace raytrail::systems {
 			float   omega = 0.0f;               // one over the density of that direction
 			float   reach = 0.0f, range = 0.0f; // how far the emitter is, at least, and at most
 			if (em.half_length > 0.0f) {
-				if (!sample_plane(em, lvec, enable_soft_shadows, mis, seed, ldir, dist, omega)) continue;
+				if (!sample_plane(em, lvec, enable_soft_shadows, mis, r, ldir, dist, omega)) continue;
 				reach = dist;
 				range = enable_soft_shadows ? 1.01f * dist : dist; // but for the rounding, there
 			} else {
@@ -1208,7 +1317,7 @@ namespace raytrail::systems {
 				// 1 - cos_max as sin2 / (1 + cos_max): the same, but a small distant
 				// emitter keeps its solid angle instead of rounding to none.
 				omega = 2.0f * PI * sin2 / (1.0f + cos_max);
-				if (enable_soft_shadows) ldir = sample_cone(ldir, cos_max, seed);
+				if (enable_soft_shadows) ldir = sample_cone(ldir, cos_max, r);
 				// The emitter lies inside its bounding sphere, so it is reached before
 				// the sphere's far side if at all. A hard shadow's ray ends at the centre.
 				reach = std::max(dist - em.radius, 0.0f);
@@ -1238,7 +1347,7 @@ namespace raytrail::systems {
 		if (sky) {
 			Vector3 ldir{};
 			float p_light = 0.0f;
-			if (m_EnvMap->sample(seed, m_Environment.rotation, ldir, p_light)) {
+			if (m_EnvMap->sample(random.bits(), m_Environment.rotation, ldir, p_light)) {
 				const float ndotl = Vector3DotProduct(s.n, ldir);
 				float share = 1.0f;
 				const Vector3 f = ndotl > 0.0f ? hit_light_brdf(ldir, p_light, share) : Vector3{};
@@ -1255,11 +1364,12 @@ namespace raytrail::systems {
 		return direct;
 	}
 
-	Vector3 RaytracerSystem::debug_sample(DebugView view, const raytrail::raytracing::Ray& ray, uint32_t& seed, const Techniques& tech) {
+	Vector3 RaytracerSystem::debug_sample(DebugView view, const raytrail::raytracing::Ray& ray, raytrail::raytracing::RandomPairs& random,
+		const Techniques& tech) {
 		using namespace raytrail::raytracing;
 		if (view == DebugView::Bounces) {
 			int rays = 0;
-			trace_ray(ray, 0, seed, tech, 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
+			trace_ray(ray, 0, random, tech, 0.0f, Vector3{ 1.0f, 1.0f, 1.0f }, nullptr, &rays);
 			return { static_cast<float>(std::max(0, rays - 1)), 0.0f, 0.0f };
 		}
 
@@ -1279,8 +1389,8 @@ namespace raytrail::systems {
 		return hit->base_color;
 	}
 
-	Vector3 RaytracerSystem::trace_ray(const raytrail::raytracing::Ray& ray, int depth, uint32_t& seed, const Techniques& tech,
-		float bounce_pdf, Vector3 throughput, raytrail::raytracing::PathRecord* record, int* rays, const Vector3* left_from) {
+	Vector3 RaytracerSystem::trace_ray(const raytrail::raytracing::Ray& ray, int depth, raytrail::raytracing::RandomPairs& random,
+		const Techniques& tech, float bounce_pdf, Vector3 throughput, raytrail::raytracing::PathRecord* record, int* rays, const Vector3* left_from) {
 		using namespace raytrail::raytracing;
 
 		// Hits 0..max_bounces are shaded, as in the GPU loop (bounce <= max_bounces):
@@ -1406,7 +1516,7 @@ namespace raytrail::systems {
 			if (depth < 3 || !enable_indirect || !tech.roulette) return 1.0f;
 			const float p_continue = std::min(1.0f, std::max({ next_throughput.x, next_throughput.y, next_throughput.z }));
 			if (p_continue >= 1.0f) return 1.0f;
-			return random_float(seed) < p_continue ? 1.0f / p_continue : 0.0f;
+			return random.pair().x < p_continue ? 1.0f / p_continue : 0.0f;
 		};
 
 		// ==========================================
@@ -1433,18 +1543,21 @@ namespace raytrail::systems {
 
 			bool cannot_refract = refraction_ratio * sin_theta > 1.0f;
 
-			Vector3 bounce_dir;
-			bool reflected = false;
-			if (cannot_refract || reflectance(cos_theta, refraction_ratio) > random_float(seed)) {
-				bounce_dir = Vector3Normalize(Vector3Reflect(unit_dir, p.normal));
-				reflected = true;
-			} else {
-				bounce_dir = Vector3Normalize(refract(unit_dir, p.normal, refraction_ratio));
-			}
+			const float chance = cannot_refract ? 1.0f : reflectance(cos_theta, refraction_ratio);
+			Vector2 u = random.pair();
+			const bool reflected = u.x < chance;
+			Vector3 bounce_dir = Vector3Normalize(reflected ? Vector3Reflect(unit_dir, p.normal)
+				: refract(unit_dir, p.normal, refraction_ratio));
 
 			if (p.roughness > 0.0f) {
+				// Moved to a point drawn evenly on a ball around its end (what is left
+				// of the first random number is as random): the unit disk, wrapped
+				// around it.
+				u.x = std::min(reflected ? u.x / chance : (u.x - chance) / (1.0f - chance), 1.0f);
+				const Vector2 d = in_disk(u);
+				const float up = 1.0f - u.x, out = 2.0f * std::sqrt(up);
 				bounce_dir = Vector3Normalize(Vector3Add(
-					bounce_dir, Vector3Scale(random_unit_vector(seed), p.roughness)));
+					bounce_dir, Vector3Scale({ d.x * out, d.y * out, 2.0f * up - 1.0f }, p.roughness)));
 			}
 
 			// On the side it goes on by: the surface's own, whatever a model's mixed
@@ -1466,7 +1579,7 @@ namespace raytrail::systems {
 
 			// A shadow ray crosses glass too, so what it took of a light it still
 			// took (bounce_pdf); but only this ray finds the light glass reflects.
-			Vector3 found = trace_ray({ bounce_origin, bounce_dir }, depth + 1, seed, tech, reflected ? 0.0f : bounce_pdf,
+			Vector3 found = trace_ray({ bounce_origin, bounce_dir }, depth + 1, random, tech, reflected ? 0.0f : bounce_pdf,
 				Vector3Scale(next_throughput, survival), record, rays, left_from ? left_from : &ray.origin);
 			return { found.x * weight.x * survival, found.y * weight.y * survival, found.z * weight.z * survival };
 		}
@@ -1485,7 +1598,7 @@ namespace raytrail::systems {
 		// centre) and the bounce from the BRDF (GI: not the Lite mirror).
 		const float p_spec = enable_reflections ? s.p_spec : 0.0f;
 		const bool mis = tech.nee && tech.mis && enable_indirect && enable_soft_shadows;
-		Vector3 local = tech.nee ? direct_light(s, shadow_origin, seed, p_spec, tech.cosine, mis, tech.bvh, sky_sampled(),
+		Vector3 local = tech.nee ? direct_light(s, shadow_origin, random, p_spec, tech.cosine, mis, tech.bvh, sky_sampled(),
 			record ? &vertex().shadows : nullptr) : Vector3{ 0.0f, 0.0f, 0.0f };
 
 		// Ambient fill (sky-derived, art-directable) on the diffuse part.
@@ -1519,7 +1632,7 @@ namespace raytrail::systems {
 			specular = true;
 			if (std::max({ weight.x, weight.y, weight.z }) <= 0.0f) return local;
 			if (record) vertex().next = PathVertex::Next::Mirror;
-		} else if (!brdf_sample(s, p_spec, seed, bounce_dir, weight, specular, tech.cosine)) {
+		} else if (!brdf_sample(s, p_spec, random.pair(), bounce_dir, weight, specular, tech.cosine)) {
 			if (record) vertex().below_surface = true;
 			return local; // drawn below the surface: the path ends
 		} else if (record) {
@@ -1551,7 +1664,7 @@ namespace raytrail::systems {
 		} else if (tech.nee && !(specular && s.sharp)) {
 			next_pdf = -1.0f;
 		}
-		Vector3 found = trace_ray({ shadow_origin, bounce_dir }, depth + 1, seed, tech, next_pdf,
+		Vector3 found = trace_ray({ shadow_origin, bounce_dir }, depth + 1, random, tech, next_pdf,
 			Vector3Scale(next_throughput, survival), record, rays);
 
 		// ==========================================
@@ -1892,7 +2005,8 @@ namespace raytrail::systems {
 		up(m_ssboEmitters, m_capEmitters, m_GPUEmitters, &de, sizeof(de));
 	}
 
-	void RaytracerSystem::render_gpu_path(raytrail::Registry& registry, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform) {
+	void RaytracerSystem::trace_on_gpu(Kernel kind, const raytrail::components::CameraComponent& camera, const raytrail::components::TransformComponent& cam_transform,
+		const GuideSamples& guides) {
 
 		// Each side of the image renders with the build of the kernel its view
 		// and its techniques need (on_update made sure they exist): the image's
@@ -1915,8 +2029,10 @@ namespace raytrail::systems {
 		// of its light.
 		const ShownBounces shown = shown_bounces();
 		int max_b = shown.last;
-		// The shader hashes this into each pixel's seed; the salt shifts the streams.
-		const uint32_t seed_frame = m_TotalFramesRendered + seed_salt * 1000003u;
+		// The shader hashes this into each pixel's seed; the salt shifts the streams. (The
+		// guides count from the accumulation's first sample.)
+		const uint32_t seed_frame = m_TotalFramesRendered + seed_salt * 1000003u, first_frame = seed_frame - static_cast<uint32_t>(m_FrameCount - 1);
+		const int guide_samples[4] = { guides.first, guides.own, guides.first_extra, guides.extras }, guide_enough = guides.enough ? 1 : 0;
 		const float noise = std::max(noise_max, 1e-6f);
 		const int view = static_cast<int>(debug_view);
 		const float scale = debug_scale();
@@ -1958,8 +2074,12 @@ namespace raytrail::systems {
 		rlBindShaderBuffer(m_ssboPointLights, 5);
 		rlBindShaderBuffer(m_ssboDirLights, 6);
 		rlBindShaderBuffer(m_ssboEmitters, 7);
-		rlBindImageTexture(m_OutputTexture.id, 0, m_OutputTexture.format, false);
-		rlBindImageTexture(m_AccumTextureId, 1, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, false);
+		if (kind == Kernel::Guides) {
+			m_Filter.bind_guides(); // the sums it adds to, instead of those two
+		} else {
+			rlBindImageTexture(m_OutputTexture.id, 0, m_OutputTexture.format, false);
+			rlBindImageTexture(m_AccumTextureId, 1, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, false);
+		}
 		rlActiveTextureSlot(lut_unit);
 		rlEnableTexture(m_SpecularLutTexture);
 		// (Without a map, raylib's white texel: no build that runs then samples it.)
@@ -1981,6 +2101,10 @@ namespace raytrail::systems {
 			rlSetUniform(loc.first_weight, &shown.first_weight, RL_SHADER_UNIFORM_FLOAT, 1);
 			rlSetUniform(loc.last_weight, &shown.last_weight, RL_SHADER_UNIFORM_FLOAT, 1);
 			rlSetUniform(loc.noise_scale, &noise, RL_SHADER_UNIFORM_FLOAT, 1);
+			// The guides'.
+			rlSetUniform(loc.first_frame, &first_frame, RL_SHADER_UNIFORM_UINT, 1);
+			rlSetUniform(loc.guide_samples, guide_samples, RL_SHADER_UNIFORM_IVEC4, 1);
+			rlSetUniform(loc.guide_enough, &guide_enough, RL_SHADER_UNIFORM_INT, 1);
 
 			rlSetUniform(loc.cam_pos, &eye, RL_SHADER_UNIFORM_VEC3, 1);
 			rlSetUniform(loc.cam_fwd, &fwd, RL_SHADER_UNIFORM_VEC3, 1);
@@ -2034,7 +2158,8 @@ namespace raytrail::systems {
 		// over its columns, with its techniques: the kernel reads them as a
 		// uniform (see raytracer.comp), and a side without the BVH with that
 		// build. Without one, one side: the whole image.
-		const int budget_px = 2'000'000 / std::max(1, max_bounces);
+		// (A sample's guide takes no longer than a bounce.)
+		const int budget_px = 2'000'000 / std::max(1, kind == Kernel::Guides ? guides.own + guides.extras : max_bounces);
 		int band_rows = std::max(1, budget_px / std::max(1, m_Width));
 		band_rows = std::max(8, (band_rows / 8) * 8); // align to the 8x8 workgroup
 
@@ -2045,7 +2170,7 @@ namespace raytrail::systems {
 		const GpuUniformLocs* loc = nullptr;
 		for (const auto& side : sides) {
 			if (side.to <= side.from) continue;
-			const Build& build = build_of(debug_view, side.tech.bvh, m_EnvMap != nullptr);
+			const Build& build = build_of(kind, side.tech.bvh, m_EnvMap != nullptr);
 			if (build.program.id() == 0) continue; // (on_update checked; never, then)
 			if (build.program.id() != enabled) {
 				enabled = build.program.id();
@@ -2064,7 +2189,7 @@ namespace raytrail::systems {
 				rlComputeShaderDispatch(group_x, (unsigned int)std::ceil(rows / 8.0f), 1);
 			}
 		}
-		image_writes_barrier();
+		raytrail::render::image_writes_barrier();
 
 		rlDisableShader();
 	}

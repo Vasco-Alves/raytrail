@@ -123,6 +123,7 @@ namespace {
 			{ R"({ "inspect": { "pixel": [ 0, 0, 0 ] } })", { "\"inspect\"", "\"pixel\"" } },
 			{ R"({ "cost_scale": 0 })", { "\"cost_scale\"", "from 1 to 100000" } },
 			{ R"({ "noise_scale": 0.01 })", { "\"noise_scale\"", "from 0.1 to 1000" } },
+			{ R"({ "noise_filter": "yes" })", { "\"noise_filter\"", "true or false" } },
 			{ R"({ "sky": 3 })", { "\"sky\"", "from 0 to 2" } },
 			{ R"({ "ambient": -1 })", { "\"ambient\"", "from 0 to 1" } },
 			{ R"({ "walk_bvh": "yes" })", { "\"walk_bvh\"", "true or false" } },
@@ -838,7 +839,9 @@ namespace {
 			{ "title": "B", "text": "x", "figure": { "kind": "estimator", "show": [ "shape", "spread" ] } },
 			{ "title": "C", "text": "x", "task": "t", "figure": { "kind": "inverse_cdf", "show": [ "pdf", "samples" ], "goal": { "send": -45 } } },
 			{ "title": "D", "text": "x", "task": "t", "figure": { "kind": "mis_weights", "show": [ "weights", "roughness" ], "goal": { "split": 0.5 } } },
-			{ "title": "E", "text": "x", "task": "t", "figure": { "kind": "roulette", "show": [ "chance", "average", "weight" ], "goal": { "fair": "random" } } }
+			{ "title": "E", "text": "x", "task": "t", "figure": { "kind": "roulette", "show": [ "chance", "average", "weight" ], "goal": { "fair": "random" } } },
+			{ "title": "F", "text": "x", "figure": { "kind": "noise_filter", "show": [ "shape", "paint", "light", "samples" ] } },
+			{ "title": "G", "text": "x", "task": "t", "figure": { "kind": "filter_passes", "show": [ "passes" ], "goal": { "reach": "random" } } }
 		] })"), error);
 		check(lesson.has_value(), "the figures of Less noise and their goals parse " + error);
 		if (lesson) {
@@ -854,6 +857,11 @@ namespace {
 				"a share of the light for the shadow rays");
 			check(s[4].figure && s[4].figure->kind == Figure::Kind::Roulette && s[4].figure->goal == "fair" && s[4].figure->random,
 				"a random chance to make a fair bet of");
+			check(s[5].figure && s[5].figure->kind == Figure::Kind::NoiseFilter && s[5].figure->goal.empty() && s[5].figure->shows("shape") &&
+					s[5].figure->shows("paint") && s[5].figure->shows("light"),
+				"what the noise filter goes by, no exercise");
+			check(s[6].figure && s[6].figure->kind == Figure::Kind::FilterPasses && s[6].figure->goal == "reach" && s[6].figure->random,
+				"a random pixel for as few passes to hear");
 		}
 
 		const struct {
@@ -864,6 +872,9 @@ namespace {
 			{ R"({ "kind": "monte_carlo", "goal": { "shrink": [ 2, 4 ] } })", { "\"shrink\"", "a number" } },
 			{ R"({ "kind": "mis_weights", "goal": { "share": 0.5 } })", { "\"share\"", "\"split\"" } },
 			{ R"({ "kind": "roulette", "show": [ "bet" ] })", { "\"bet\"", "\"chance\"", "\"weight\"" } },
+			{ R"({ "kind": "noise_filter", "show": [ "normals" ] })", { "\"normals\"", "\"shape\"", "\"paint\"" } },
+			{ R"({ "kind": "noise_filter", "goal": { "reach": 5 } })", { "\"noise_filter\"", "no exercise" } },
+			{ R"({ "kind": "filter_passes", "goal": { "passes": 3 } })", { "\"passes\"", "\"reach\"" } },
 		};
 		for (const auto& m : mistakes) {
 			const std::string text = R"({ "title": "T", "steps": [ { "title": "A", "text": "x", "task": "t", "figure": )" +
@@ -928,22 +939,26 @@ namespace {
 		std::string error;
 		const auto lesson = parse(nlohmann::json::parse(R"({ "title": "T", "scene": "s.json", "steps": [
 			{ "title": "A", "text": "x", "setup": { "view": "normals", "samples": 10, "play": true } },
-			{ "title": "B", "text": "y", "setup": { "samples": 20, "techniques": { "nee": false } } },
+			{ "title": "B", "text": "y", "setup": { "samples": 20, "techniques": { "nee": false, "spread": false } } },
 			{ "title": "C", "text": "z", "setup": { "view": "image", "inspect": { "at": [ 1, 2, 3 ] }, "compare": "nee", "noise_scale": 25, "sky": 0 } },
-			{ "title": "D", "text": "w", "setup": { "inspect": { "point": [ 4, 5, 6 ] }, "walk_bvh": true } }
+			{ "title": "D", "text": "w", "setup": { "inspect": { "point": [ 4, 5, 6 ] }, "walk_bvh": true, "compare": "spread", "noise_filter": true } },
+			{ "title": "E", "text": "v", "setup": { "compare": "filter" } }
 		] })"), error);
-		check(lesson.has_value(), "a lesson of three steps parses " + error);
+		check(lesson.has_value(), "a lesson of five steps parses " + error);
 		if (!lesson) return;
-		const Setup s0 = setup_at(*lesson, 0), s1 = setup_at(*lesson, 1), s2 = setup_at(*lesson, 2), s3 = setup_at(*lesson, 3);
+		const Setup s0 = setup_at(*lesson, 0), s1 = setup_at(*lesson, 1), s2 = setup_at(*lesson, 2), s3 = setup_at(*lesson, 3), s4 = setup_at(*lesson, 4);
 		check(s0.view == DebugView::Normals && s0.samples == 10 && s0.play, "a step sets up what it says");
-		check(s1.view == DebugView::Normals && s1.samples == 20 && s1.nee == false && !s1.play,
+		check(s1.view == DebugView::Normals && s1.samples == 20 && s1.nee == false && s1.spread == false && s1.mis == true && !s1.play,
 			"the next step keeps what it doesn't change, but not play, which is the step's own");
 		check(s2.view == DebugView::Image && s2.samples == 20 && s2.nee == false && s2.compare == Compare::Nee &&
 			s2.inspect && s2.inspect->kind == Inspect::Kind::Pixel && s2.inspect->at.y == 2.0f &&
 			s2.noise_scale && *s2.noise_scale == 0.25f && s2.sky == 0.0f, "a later step adds up every step before it");
 		check(s3.inspect && s3.inspect->kind == Inspect::Kind::Point && s3.inspect->at.z == 6.0f && s3.walk_bvh == true &&
-			s3.sky == 0.0f, "a point inspected, and the BVH walked, over what the steps before set");
-		check(s0.compare == Compare::None && s0.nee == true && s0.gi == true && s0.inspect &&
+			s3.sky == 0.0f && s3.compare == Compare::Spread && s3.spread == false,
+			"a point inspected, the BVH walked and the random numbers compared, over what the steps before set");
+		check(s2.noise_filter == false && s3.noise_filter == true && s4.noise_filter == true && s4.compare == Compare::Filter,
+			"the noise filter is off until a step turns it on, and compares with the image without it");
+		check(s0.compare == Compare::None && s0.nee == true && s0.spread == true && s0.gi == true && s0.inspect &&
 			s0.inspect->kind == Inspect::Kind::None && s0.walk_bvh == false && s0.render == true &&
 			!s0.sky && !s0.ambient,
 			"what no step sets comes from the lesson's defaults (the sky from the lesson's scene)");

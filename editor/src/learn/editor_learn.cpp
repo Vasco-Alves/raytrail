@@ -46,6 +46,7 @@ namespace editor {
 		lab.compare = rt.compare;
 		lab.compare_split = rt.compare_split;
 		lab.triangles_shown = m_ViewportPanel.triangles.shown;
+		lab.noise_filter = rt.noise_filter;
 		lab.aperture = rt.aperture;
 		lab.focus_distance = rt.focus_distance;
 		lab.cost_scale = rt.bvh_cost_max;
@@ -71,6 +72,7 @@ namespace editor {
 		rt.enable_refraction = lab.refraction;
 		rt.compare_split = lab.compare_split;
 		m_ViewportPanel.triangles.shown = lab.triangles_shown;
+		rt.noise_filter = lab.noise_filter;
 		rt.aperture = lab.aperture;
 		rt.focus_distance = lab.focus_distance;
 		rt.bvh_cost_max = lab.cost_scale;
@@ -242,6 +244,7 @@ namespace editor {
 		if (s.refraction) rt.enable_refraction = *s.refraction;
 		if (s.compare_split) rt.compare_split = *s.compare_split;
 		if (s.triangles) m_ViewportPanel.triangles.shown = *s.triangles;
+		if (s.noise_filter) rt.noise_filter = *s.noise_filter;
 		if (s.aperture) rt.aperture = *s.aperture;
 		if (s.focus_distance) rt.focus_distance = *s.focus_distance;
 		auto techniques = rt.techniques;
@@ -249,6 +252,7 @@ namespace editor {
 		if (s.cosine) techniques.cosine = *s.cosine;
 		if (s.roulette) techniques.roulette = *s.roulette;
 		if (s.mis) techniques.mis = *s.mis;
+		if (s.spread) techniques.spread = *s.spread;
 		if (s.bvh) techniques.bvh = *s.bvh;
 		set_tracer(s.view.value_or(rt.debug_view), techniques, s.compare.value_or(rt.compare));
 

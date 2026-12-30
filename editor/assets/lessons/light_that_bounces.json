@@ -27,7 +27,7 @@
             "title": "The first bounce",
             "text": [
                 "Bounce 1 alone: the light that reaches each point after bouncing once off another surface. The ceiling glows now, lit by the floor beneath it, and the shadows fill with the light of the walls.",
-                "The marked pixel is on the ceiling, which the panel hardly lights: it hangs from it. The pixel's path goes on. Its bounce ray leaves the ceiling and lands below, and from there a shadow ray finds the panel. That light, carried back up the path, is what the ceiling shows. The figure draws the same: bounces leaving $\\mathbf{P}$, a shadow ray from where each lands, and the average of what they bring back, the light the ceiling shows at $\\mathbf{P}$."
+                "The marked point is on the ceiling, which the panel hardly lights: it hangs from it. The path goes on. Its bounce ray leaves the ceiling and lands below, and from there a shadow ray finds the panel. That light, carried back up the path, is what the ceiling shows. The figure draws the same: bounces leaving $\\mathbf{P}$, a shadow ray from where each lands, and the average of what they bring back, the light the ceiling shows at $\\mathbf{P}$."
             ],
             "try": [
                 "Press play in the Path Inspector to follow the path again, a sentence for each step."
@@ -35,7 +35,7 @@
             "figure": { "kind": "bounce", "show": [ "direct", "path", "colour" ] },
             "setup": {
                 "light_bounce": 1,
-                "inspect": { "at": [ 1.1, 4.0, 1.0 ] },
+                "inspect": { "point": [ -0.46, 4.0, -0.94 ] },
                 "play": true,
                 "trail_view": true
             }

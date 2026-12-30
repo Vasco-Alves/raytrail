@@ -219,6 +219,7 @@ namespace editor {
 			case Compare::Cosine: return t.cosine ? tr("Diffuse bounces by the cosine") : tr("Uniform diffuse bounces");
 			case Compare::Roulette: return t.roulette ? tr("Russian roulette") : tr("No Russian roulette");
 			case Compare::Mis: return t.mis ? tr("Multiple importance sampling") : tr("No multiple importance sampling");
+			case Compare::Spread: return t.spread ? tr("Random numbers spread evenly") : tr("Independent random numbers");
 			case Compare::Bvh: return t.bvh ? "BVH" : tr("No BVH: every shape tested");
 			default: return "";
 			}
@@ -258,8 +259,16 @@ namespace editor {
 		}
 		std::array<SplitTag, 2> split_tags(ImVec2 origin, float x, raytrail::systems::RaytracerSystem& rt, const ViewportPanel::TrianglesSide& triangles) {
 			using raytrail::render::Shown;
+			using Compare = raytrail::systems::RaytracerSystem::Compare;
 			const float top = origin.y + 10.0f * ui::ui_scale();
-			if (rt.compare != raytrail::systems::RaytracerSystem::Compare::Triangles)
+			if (rt.compare == Compare::Filter) {
+				// (What it can't do, said where it's missed.)
+				const char* note = !rt.can_filter() ? tr("This GPU can't run it") : !rt.filtering() ? tr("Only the Image view is filtered") : "";
+				const char *with = tr("Noise filter"), *without = tr("No noise filter");
+				return { split_tag(rt.noise_filter ? with : without, rt.noise_filter ? note : "", false, x, top, true),
+					split_tag(rt.noise_filter ? without : with, rt.noise_filter ? "" : note, false, x, top, false) };
+			}
+			if (rt.compare != Compare::Triangles)
 				return { split_tag(technique_tag(rt.compare, rt.techniques), "", false, x, top, true),
 					split_tag(technique_tag(rt.compare, rt.compared_techniques()), "", false, x, top, false) };
 			const float ms = rt.sample_ms();
@@ -389,6 +398,8 @@ namespace editor {
 				ImGui::Text(tr("\xC2\xB1 %.1f%% after %d samples"), error * 100.0f, n);
 				ImGui::TextColored(ui::col::text_dim, tr("\xC2\xB1 %.1f%% after %d: four times the samples, half the error"),
 					error * 50.0f, n * 4);
+				if (rt.techniques_at(x, w).spread)
+					ImGui::TextColored(ui::col::text_dim, "%s", tr("or less: its random numbers are spread evenly"));
 				ImGui::TextColored(ui::col::text_dim, tr("one sample strays \xC2\xB1 %.0f%% from the mean (over %d paths)"),
 					probe.sigma / probe.mean * 100.0f, probe.paths);
 				break;
@@ -719,7 +730,8 @@ namespace editor {
 				m_SplitDragging = false;
 			} else if (m_SplitDragging && ImGui::GetIO().MouseDelta.x != 0.0f && m_Bounds.x > 0.0f) {
 				raytracer->compare_split = std::clamp((ImGui::GetMousePos().x - viewportPos.x) / m_Bounds.x, 0.02f, 0.98f);
-				if (!by_triangles) raytracer->reset_accumulation(); // (with triangles, the traced image is whole)
+				// (With triangles, or the noise filter, the samples are the same on both sides.)
+				if (!by_triangles && raytracer->compare != raytrail::systems::RaytracerSystem::Compare::Filter) raytracer->reset_accumulation();
 			}
 		} else {
 			m_SplitDragging = false;

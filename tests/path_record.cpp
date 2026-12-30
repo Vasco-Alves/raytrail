@@ -947,25 +947,28 @@ int main() {
 		const auto agree = [](const Estimate& a, const Estimate& b) {
 			return std::abs(a.mean - b.mean) <= 4.0 * std::sqrt(a.error * a.error + b.error * b.error);
 		};
-		Techniques no_nee, uniform, no_roulette;
+		Techniques no_nee, uniform, no_roulette, independent;
 		no_nee.nee = false;
 		uniform.cosine = false;
 		no_roulette.roulette = false;
+		independent.spread = false;
 		// The emitter's light only: next event estimation is what finds it at once.
 		const Estimate dark = estimate(Techniques{}, 256, 0.0f), e_nee = estimate(no_nee, 256, 0.0f);
 		// Under the sky, light from every side: the cosine sends the bounces where it counts most.
 		const Estimate sky = estimate(Techniques{}, 256, 1.0f), e_uniform = estimate(uniform, 256, 1.0f);
-		const Estimate e_roulette = estimate(no_roulette, 256, 1.0f);
+		const Estimate e_roulette = estimate(no_roulette, 256, 1.0f), e_independent = estimate(independent, 256, 1.0f);
 		std::printf("[path_record] the same light by each technique (mean +- error, noise): %.4f +- %.4f, %.3f with NEE, "
 			"%.4f +- %.4f, %.3f without (the emitter only); %.4f +- %.4f, %.3f by the cosine, %.4f +- %.4f, %.3f uniform, "
-			"%.4f +- %.4f, %.3f without the roulette (under the sky)\n", dark.mean, dark.error, dark.noise, e_nee.mean, e_nee.error,
-			e_nee.noise, sky.mean, sky.error, sky.noise, e_uniform.mean, e_uniform.error, e_uniform.noise, e_roulette.mean,
-			e_roulette.error, e_roulette.noise);
+			"%.4f +- %.4f, %.3f without the roulette, %.4f +- %.4f, %.3f with independent random numbers (under the sky)\n",
+			dark.mean, dark.error, dark.noise, e_nee.mean, e_nee.error, e_nee.noise, sky.mean, sky.error, sky.noise, e_uniform.mean, e_uniform.error, e_uniform.noise, e_roulette.mean,
+			e_roulette.error, e_roulette.noise, e_independent.mean, e_independent.error, e_independent.noise);
 		check(dark.mean > 0.0 && agree(dark, e_nee), "without next event estimation, the same light (the emitter found by the bounces)");
 		check(e_nee.noise > 2.0 * dark.noise, "and far noisier");
 		check(agree(sky, e_uniform), "uniform diffuse bounces: the same light");
 		check(e_uniform.noise > sky.noise, "and noisier");
 		check(agree(sky, e_roulette), "without the roulette: the same light");
+		check(agree(sky, e_independent) && std::abs(e_independent.noise - sky.noise) < 0.05 * sky.noise,
+			"with independent random numbers: the same light, and each sample as noisy (spread_samples.cpp: it's their mean that isn't)");
 
 		// What the paths show.
 		bool shadows_off = true, emitter_counted = false, uniform_pdf = true, uniform_seen = false, no_stops = true, stops = false;
@@ -1223,7 +1226,7 @@ int main() {
 		// over the draws 1 / pdf adds up to the sphere's solid angle and
 		// luminance / pdf to the map's light over the sphere (Monte Carlo).
 		if (const auto map = raytrail::render::load_environment_map(wide_sun); map && map->can_sample()) {
-			uint32_t seed = 12345u;
+			raytrail::raytracing::RandomPairs random{ 12345u };
 			const int draws = 400000;
 			int near_sun = 0;
 			double sum_inverse_pdf = 0.0, sum_light = 0.0;
@@ -1231,7 +1234,7 @@ int main() {
 			for (int k = 0; k < draws; ++k) {
 				Vector3 d{};
 				float pdf = 0.0f;
-				if (!map->sample(seed, 30.0f, d, pdf)) continue;
+				if (!map->sample(random.bits(), 30.0f, d, pdf)) continue;
 				const int t = map->texel_index(d, 30.0f);
 				const int tx = t % 64, ty = t / 64;
 				// (A sun texel's draws land within a texel of its centre.)

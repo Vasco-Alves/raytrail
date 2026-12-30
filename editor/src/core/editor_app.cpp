@@ -1795,6 +1795,7 @@ namespace editor {
 			rt["samples_per_frame"] = m_Raytracer.play_samples_per_frame;
 			rt["bounces"] = m_Raytracer.max_bounces;
 			rt["lock_noise_pattern"] = m_Raytracer.lock_noise_pattern;
+			rt["noise_filter"] = m_Raytracer.noise_filter;
 			rt["firefly_clamp"] = m_Raytracer.firefly_clamp;
 			// (The sky isn't here: it's the scene's, saved in its file.)
 			// Feature toggles — the game ships with exactly the look you set here.
@@ -2547,13 +2548,33 @@ namespace editor {
 	// RAYTRACER SETTINGS (Render mode and path-traced Play)
 	// ====================================================================
 
+	namespace {
+		// Going from one comparison to the other leaves the samples as they are: the noise
+		// filter's shows the same ones that the image without a comparison has.
+		bool keeps_samples(raytrail::systems::RaytracerSystem::Compare from, raytrail::systems::RaytracerSystem::Compare to) {
+			using Compare = raytrail::systems::RaytracerSystem::Compare;
+			const auto one_image = [](Compare c) { return c == Compare::None || c == Compare::Filter; };
+			return from == to || (one_image(from) && one_image(to));
+		}
+	}
+
 	void EditorApp::set_tracer(raytrail::systems::DebugView view, raytrail::systems::RaytracerSystem::Techniques techniques,
 		raytrail::systems::RaytracerSystem::Compare compare) {
-		if (view == m_Raytracer.debug_view && techniques == m_Raytracer.techniques && compare == m_Raytracer.compare) return;
+		const bool same = view == m_Raytracer.debug_view && techniques == m_Raytracer.techniques && keeps_samples(m_Raytracer.compare, compare);
 		m_Raytracer.debug_view = view;
 		m_Raytracer.techniques = techniques;
 		m_Raytracer.compare = compare;
-		m_Raytracer.reset_accumulation();
+		if (!same) m_Raytracer.reset_accumulation();
+	}
+
+	void EditorApp::draw_noise_filter_row(bool image, const char* help) {
+		const bool can = m_Raytracer.can_filter();
+		ui::property(tr("Noise Filter"), !can ? tr("It doesn't run on this GPU. It needs compute shaders (OpenGL 4.3).")
+			: !image ? tr("It filters the image, and the View is a debug view.") : help);
+		// (Ticking it restarts nothing here: the tracer does, if its samples lack what it needs.)
+		ImGui::BeginDisabled(!can || !image);
+		ImGui::Checkbox("##NoiseFilter", &m_Raytracer.noise_filter);
+		ImGui::EndDisabled();
 	}
 
 	void EditorApp::draw_raytracer_settings() {
@@ -2565,7 +2586,7 @@ namespace editor {
 		if (rt_play_active) {
 			if (section_header("##RtPlay", ICON_FA_GAMEPAD, tr("Path-Traced Play"))) {
 				if (begin_properties("##RtPlayProps")) {
-					property(tr("Samples / Frame"), tr("Paths traced per pixel each frame. Noise falls with the square root;\nlower the Resolution Scale to afford more."));
+					property(tr("Samples / Frame"), tr("Paths traced per pixel each frame. Four times as many halve the noise, or better;\nlower the Resolution Scale to afford more. The Noise Filter (Sampling) smooths what is left."));
 					ImGui::SliderInt("##SamplesPerFrame", &m_Raytracer.play_samples_per_frame, 1, 64);
 					property(tr("Lock Noise"), tr("Reuse the same sample seeds every frame: residual noise becomes a\nstable dither pattern instead of animated static."));
 					ImGui::Checkbox("##LockNoise", &m_Raytracer.lock_noise_pattern);
@@ -2605,7 +2626,8 @@ namespace editor {
 					"one sample strays, over the square root of the samples) over its mean. Bright pixels need more "
 					"samples, dark ones have converged; the error halves each time the samples quadruple. Glass, "
 					"glossy reflections of lights and corners lit by bounces stay bright longest. With Compare, each "
-					"side shows the noise of its technique.") },
+					"side shows the noise of its technique. Random numbers spread evenly (Techniques) leave less noise "
+					"than it says: it takes the samples for independent.") },
 			};
 			int current = (int)m_Raytracer.debug_view;
 			if (begin_properties("##ViewProps")) {
@@ -2686,6 +2708,14 @@ namespace editor {
 						m_Raytracer.reset_accumulation();
 					}
 				}
+
+				draw_noise_filter_row(rt_play_active || m_Raytracer.debug_view == raytrail::systems::DebugView::Image,
+					tr("Mixes each pixel with the ones around it that show the same surface, as long as they differ by no more\n"
+						"than noise: a few samples look like many more. What it can't tell from noise goes too, such as fine\n"
+						"reflections, and where little light arrives, as indoors, soft blotches stay: with more samples, less of either.\n"
+						"It runs on the GPU, whatever the Backend, over the average of the samples, and leaves them as they are.\n"
+						"Path-traced Play, exports and exported games take it too.\n"
+						"Compare (Techniques) shows it beside the image without it."));
 
 				property(tr("Resolution Scale"), tr("Renders below the viewport resolution: faster, blockier."));
 				if (ImGui::SliderFloat("##ResolutionScale", &m_Raytracer.resolution_scale, 0.1f, 1.0f, "%.2f")) {
@@ -2783,20 +2813,30 @@ namespace editor {
 				ImGui::BeginDisabled(!t.nee);
 				changed |= ImGui::Checkbox("##MIS", &t.mis);
 				ImGui::EndDisabled();
+				property(tr("Random Numbers"), tr("Where a path has a choice, as which way to bounce or which spot of a light to aim at, it takes random\n"
+					"numbers. Spread evenly: each sample's fall where the pixel's samples before it left room (low-discrepancy\n"
+					"sampling: Sobol's points, with Owen's scrambling). Independent: they bunch up in places and leave gaps\n"
+					"in others, the same image, noisier."));
+				int numbers = t.spread ? 0 : 1;
+				const char* kinds[] = { tr("Spread evenly"), tr("Independent") };
+				if (ImGui::Combo("##RandomNumbers", &numbers, kinds, IM_ARRAYSIZE(kinds))) {
+					t.spread = numbers == 0;
+					changed = true;
+				}
 				property(tr("BVH"), tr("The bounding volume hierarchy: boxes inside boxes around the shapes, so a ray tests\n"
 					"only the shapes in the boxes it crosses (Walk the BVH, in the Path Inspector, shows how).\n"
 					"Off: every ray tests every shape, the same image, as slow as the shapes are many.\n"
 					"A model keeps its own BVH of triangles: without it, the GPU would take seconds a frame."));
 				changed |= ImGui::Checkbox("##BVH", &t.bvh);
 				property(tr("Compare"), tr("Splits the view: from the line on (drag it in the view), the image renders\n"
-					"with this technique the other way, or it's the real-time view's.\n"
+					"with this technique, or with the noise filter, the other way, or it's the real-time view's.\n"
 					"The Path Inspector traces with its pixel's side."));
 				int compare = static_cast<int>(m_Raytracer.compare);
 				const char* compares[] = { tr("Off"), tr("Next event estimation"), tr("Diffuse bounces"), tr("Russian roulette"),
-					tr("Multiple importance sampling"), "BVH", tr("Real-time view") };
+					tr("Multiple importance sampling"), tr("Random numbers"), "BVH", tr("Noise filter"), tr("Real-time view") };
 				if (ImGui::Combo("##Compare", &compare, compares, IM_ARRAYSIZE(compares))) {
+					changed |= !keeps_samples(m_Raytracer.compare, static_cast<Compare>(compare));
 					m_Raytracer.compare = static_cast<Compare>(compare);
-					changed = true;
 				}
 				if (m_Raytracer.compare == Compare::Triangles) {
 					property(tr("Its side shows"), tr("The image as the real-time view draws it; each triangle that was sent, in a colour\n"
@@ -2836,11 +2876,28 @@ namespace editor {
 					"all over it, few of which fall in its narrow lobe: the same image, with bright specks in those reflections, "
 					"the more the larger the emitter. With it, the bounces take those reflections, and the shadow rays the rest.");
 				break;
+			case Compare::Spread:
+				about = tr("Independent random numbers bunch up in places and leave gaps in others. Spread evenly, each sample goes "
+					"where the ones before it left room: the same image, less noisy, and the more samples, the wider the "
+					"difference. It's widest where a pixel's light hangs on few choices, as in soft shadows and in the glossy "
+					"reflections of lights, and narrow where the light has bounced many times. View > Noise shows both sides alike: "
+					"it takes every sample for independent.");
+				break;
 			case Compare::Bvh:
 				about = tr("Without the BVH every ray tests every shape, and both sides show the very same image: the BVH changes "
 					"what a ray costs, never what it finds. View > BVH Cost shows the work, the same count everywhere on the side "
 					"without it. With a dozen shapes testing them all can even be faster than walking the tree; with hundreds, "
 					"the BVH is many times faster.");
+				break;
+			case Compare::Filter:
+				about = m_Raytracer.can_filter()
+					? tr("The same samples on both sides, as they are and with the noise filter (Sampling). It mixes each pixel with "
+						"the ones around it that show the same surface, as long as they differ by no more than noise. With few "
+						"samples, look at what it can't tell from noise: the fine detail of reflections fades, and on the walls and "
+						"corners where little light arrives, soft blotches take the noise's place. As the samples add up there is "
+						"less for it to do, and the two sides come to the same image. Only the Image view is filtered.")
+					: tr("The noise filter doesn't run on this GPU, and both sides show the image without it. It needs compute "
+						"shaders (OpenGL 4.3).");
 				break;
 			case Compare::Triangles:
 				about = tr("Two ways to draw the same scene, in as many pixels: the path tracer's rays on the left, and on the right "
@@ -3162,15 +3219,17 @@ namespace editor {
 					"rasterizer: meant for retro, pixelated games (the low internal resolution\n"
 					"buys the samples). Needs a GPU with compute shaders (OpenGL 4.3);\n"
 					"falls back to the (slow) CPU tracer without one.\n\n"
-					"Resolution scale, samples/frame, bounces and exposure are captured\n"
-					"from the current Raytracer Settings at export time; the sky is the scene's."));
+					"Resolution scale, samples/frame, bounces, the noise filter and exposure are\n"
+					"captured from the current Raytracer Settings at export time; the sky is the scene's."));
 				ImGui::Checkbox("##Raytraced", &m_ExportGameRaytraced);
 				if (m_ExportGameRaytraced) {
-					ImGui::SameLine();
-					ImGui::TextColored(col::text_faint, tr("%d x %d internal, %d samples/frame, %d bounces"),
+					ImGui::PushTextWrapPos(0.0f);
+					ImGui::TextColored(col::text_faint, m_Raytracer.noise_filter ? tr("%d x %d internal, %d samples/frame, %d bounces, noise filter")
+						: tr("%d x %d internal, %d samples/frame, %d bounces"),
 						std::max(1, (int)(m_ExportGameW * m_Raytracer.resolution_scale)),
 						std::max(1, (int)(m_ExportGameH * m_Raytracer.resolution_scale)),
 						m_Raytracer.play_samples_per_frame, m_Raytracer.max_bounces);
+					ImGui::PopTextWrapPos();
 				}
 				end_properties();
 			}

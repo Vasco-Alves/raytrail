@@ -1,6 +1,7 @@
 // Compiles the engine's shaders exactly like the runtime does — every build of the
-// raytracer compute shader (as RaytracerSystem::update_build) and the vertex/fragment
-// pairs of the real-time views (as render::init) — and reports whether they link. Compute
+// raytracer compute shader (as RaytracerSystem::update_build), the steps of the noise
+// filter (as render::NoiseFilter::update) and the vertex/fragment pairs of the real-time
+// views (as render::init) — and reports whether they link. Compute
 // shaders need a GL 4.3 context, so this opens a hidden window. Run from a directory that
 // contains assets/shaders/.
 //
@@ -17,6 +18,7 @@
 
 #include <cstdio>
 #include <fstream>
+#include <span>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -38,17 +40,36 @@ int main() {
 
 	bool ok = true;
 
-	// --- Raytracer compute shader ---
-	const std::string comp = read_text("assets/shaders/raytracer.comp");
-	if (comp.empty()) {
-		printf("SHADER_CHECK_FAIL: could not read assets/shaders/raytracer.comp\n");
-		ok = false;
-	} else {
-		// Each of its builds, made as RaytracerSystem::update_build makes them: the
-		// defines after the #version line. The image's, the debug views' (Noise's too),
-		// each without the BVH, and those that trace paths for a sky with an HDR map.
-		using raytrail::render::ComputeProgram;
-		struct Build { const char* name; const char* defines; ComputeProgram program{}; };
+	// --- Compute shaders ---
+	// Each of their builds, made as the engine makes them: the defines after the #version
+	// line. The raytracer's: the image's, the debug views' (Noise's too), each without the
+	// BVH, and those that trace paths for a sky with an HDR map; and the guides' of the
+	// noise filter. The filter's: one for each of its steps.
+	using raytrail::render::ComputeProgram;
+	struct Build { const char* name; const char* defines; ComputeProgram program{}; };
+	const auto check = [&ok](const char* file, std::span<Build> builds) {
+		const std::string comp = read_text((std::string("assets/shaders/") + file).c_str());
+		if (comp.empty()) {
+			printf("SHADER_CHECK_FAIL: could not read assets/shaders/%s\n", file);
+			ok = false;
+			return;
+		}
+		// All handed over before any is waited for: a driver that compiles in the
+		// background does several at a time.
+		for (Build& b : builds) {
+			std::string source = comp;
+			const size_t eol = source.find('\n');
+			if (eol != std::string::npos) source.insert(eol + 1, std::string(b.defines) + "#line 2\n");
+			b.program.start(std::move(source), b.name);
+		}
+		for (Build& b : builds) {
+			const bool ready = b.program.update(true) == ComputeProgram::State::Ready;
+			printf("SHADER_CHECK %s (%s): program_id=%u\n", file, b.name, b.program.id());
+			ok = ok && ready;
+			b.program.unload();
+		}
+	};
+	{
 		Build builds[] = {
 			{ "the image", "" },
 			{ "DEBUG_VIEWS + DEBUG_CAMERA_RAY", "#define DEBUG_VIEWS\n#define DEBUG_CAMERA_RAY\n" },
@@ -64,21 +85,22 @@ int main() {
 			{ "ENV_MAP + NO_BVH", "#define ENV_MAP\n#define NO_BVH\n" },
 			{ "ENV_MAP + NO_BVH + DEBUG_VIEWS", "#define ENV_MAP\n#define NO_BVH\n#define DEBUG_VIEWS\n" },
 			{ "ENV_MAP + NO_BVH + NOISE_VIEW", "#define ENV_MAP\n#define NO_BVH\n#define NOISE_VIEW\n" },
+			{ "GUIDES", "#define GUIDES\n" },
+			{ "ENV_MAP + GUIDES", "#define ENV_MAP\n#define GUIDES\n" },
 		};
-		// All handed over before any is waited for: a driver that compiles in the
-		// background does several at a time.
-		for (Build& b : builds) {
-			std::string source = comp;
-			const size_t eol = source.find('\n');
-			if (eol != std::string::npos) source.insert(eol + 1, std::string(b.defines) + "#line 2\n");
-			b.program.start(std::move(source), b.name);
-		}
-		for (Build& b : builds) {
-			const bool ready = b.program.update(true) == ComputeProgram::State::Ready;
-			printf("SHADER_CHECK raytracer.comp (%s): program_id=%u\n", b.name, b.program.id());
-			ok = ok && ready;
-			b.program.unload();
-		}
+		check("raytracer.comp", builds);
+	}
+	{
+		Build builds[] = {
+			{ "TAKE_APART", "#define TAKE_APART\n" },
+			{ "FIREFLIES", "#define FIREFLIES\n" },
+			{ "HOW_NOISY", "#define HOW_NOISY\n" },
+			{ "BLUR", "#define BLUR\n" },
+			{ "PASS", "#define PASS\n" },
+			{ "CONTOURS", "#define CONTOURS\n" },
+			{ "SHOW", "#define SHOW\n" },
+		};
+		check("noise_filter.comp", builds);
 	}
 
 	// --- Vertex/fragment pairs: the forward renderer (instanced, with shadow
